@@ -159,10 +159,10 @@ export const SurveyingProcessSection: React.FC<SurveyingProcessSectionProps> = (
                   type="button"
                   onClick={() => setActiveIdx(idx)}
                   onMouseEnter={() => setActiveIdx(idx)}
-                  className={`text-left rounded-2xl border p-4 transition-all duration-300 flex flex-col justify-between gap-3 ${
+                  className={`group sr-img-card-hover text-left rounded-2xl border p-4 flex flex-col justify-between gap-3 ${
                     isActive
-                      ? 'border-[#181411] dark:border-[#168BFF] bg-white dark:bg-[#111111] shadow-lg -translate-y-0.5 dark:shadow-glow'
-                      : 'border-[#EAD8C5] dark:border-[#242424] bg-white/90 dark:bg-[#0A0A0A] hover:border-[#D49B2A] dark:hover:border-[#168BFF]/50 hover:-translate-y-0.5'
+                      ? 'border-[#181411] dark:border-[#168BFF] bg-white dark:bg-[#111111] shadow-lg dark:shadow-glow'
+                      : 'border-[#EAD8C5] dark:border-[#242424] bg-white/90 dark:bg-[#0A0A0A] hover:border-[#D49B2A] dark:hover:border-[#168BFF]/50'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -182,13 +182,13 @@ export const SurveyingProcessSection: React.FC<SurveyingProcessSectionProps> = (
                     )}
                   </div>
 
-                  <div className="aspect-[4/3] w-full overflow-hidden rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6] dark:bg-[#000000]">
+                  <div className="sr-img-frame aspect-[4/3] w-full rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6] dark:bg-[#000000]">
                     <img
                       src={step.imageUrl}
                       alt={step.title}
                       loading="lazy"
                       decoding="async"
-                      className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
+                      className="sr-img-zoom h-full w-full object-cover"
                     />
                   </div>
 
@@ -209,13 +209,13 @@ export const SurveyingProcessSection: React.FC<SurveyingProcessSectionProps> = (
         {/* Active Stage Highlight Strip */}
         <div className="rounded-3xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-5 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center shadow-sm dark:shadow-none">
           <div className="lg:col-span-5">
-            <div className="aspect-[4/3] w-full overflow-hidden rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6] dark:bg-[#000000] relative">
+            <div className="group sr-img-frame aspect-[4/3] w-full rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6] dark:bg-[#000000] relative">
               <img
                 src={current.imageUrl}
                 alt={current.title}
                 loading="lazy"
                 decoding="async"
-                className="h-full w-full object-cover transition-opacity duration-300"
+                className="sr-img-zoom h-full w-full object-cover"
               />
               {current.isDemo && (
                 <span className="absolute bottom-2.5 left-2.5 rounded-lg bg-black/80 border border-white/15 px-2.5 py-1 text-[10px] font-medium text-[#E4E4E7] backdrop-blur-sm">

@@ -252,16 +252,16 @@ export const WorkGallerySection: React.FC = () => {
                   <article
                     key={img.id}
                     onClick={() => setModalIdx(idx)}
-                    className="group snap-start shrink-0 w-[84vw] sm:w-[340px] lg:w-[370px] cursor-pointer overflow-hidden rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] hover:border-[#D49B2A] dark:hover:border-[#168BFF] transition-all duration-300 shadow-sm flex flex-col"
+                    className="group sr-img-card-hover snap-start shrink-0 w-[84vw] sm:w-[340px] lg:w-[370px] cursor-pointer overflow-hidden rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] hover:border-[#D49B2A] dark:hover:border-[#168BFF] shadow-sm flex flex-col"
                   >
-                    <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#FDF1E6] dark:bg-[#050505]">
+                    <div className="sr-img-frame relative aspect-[4/3] w-full bg-[#FDF1E6] dark:bg-[#050505]">
                       <img
                         src={img.imageUrl}
                         alt={img.projectTitle}
                         loading="lazy"
                         decoding="async"
                         style={{ objectPosition: img.focalPosition || 'center' }}
-                        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                        className="sr-img-zoom h-full w-full object-cover"
                       />
                       <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
                       <span className="absolute top-3 left-3 rounded-lg bg-[#181411]/85 border border-white/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-white">
@@ -315,16 +315,16 @@ export const WorkGallerySection: React.FC = () => {
                 <article
                   key={img.id}
                   onClick={() => setModalIdx(idx)}
-                  className="group cursor-pointer overflow-hidden rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] hover:border-[#D49B2A] dark:hover:border-[#168BFF] transition-all duration-300 shadow-sm flex flex-col"
+                  className="group sr-img-card-hover cursor-pointer overflow-hidden rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] hover:border-[#D49B2A] dark:hover:border-[#168BFF] shadow-sm flex flex-col"
                 >
-                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#FDF1E6] dark:bg-[#050505]">
+                  <div className="sr-img-frame relative aspect-[4/3] w-full bg-[#FDF1E6] dark:bg-[#050505]">
                     <img
                       src={img.imageUrl}
                       alt={img.projectTitle}
                       loading="lazy"
                       decoding="async"
                       style={{ objectPosition: img.focalPosition || 'center' }}
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      className="sr-img-zoom h-full w-full object-cover"
                     />
                     <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
                     <span className="absolute top-3 left-3 rounded-lg bg-[#181411]/85 border border-white/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-white">

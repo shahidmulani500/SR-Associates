@@ -650,7 +650,18 @@ export { ErrorOverlay, createHotContext, injectQuery, removeStyle, updateStyle }
     if (!fs.existsSync(indexHtmlPath)) {
       throw new Error(`Production build not found at ${indexHtmlPath}. Run "npm run build" first.`);
     }
-    app.use(express.static(staticRoot));
+    app.use(
+      express.static(staticRoot, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith('.webmanifest')) {
+            res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+            res.setHeader('Cache-Control', 'no-cache');
+          } else if (path.basename(filePath) === 'sw.js') {
+            res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+          }
+        },
+      })
+    );
     app.use((req, res, next) => {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         next();

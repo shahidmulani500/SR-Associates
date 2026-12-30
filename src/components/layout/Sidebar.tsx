@@ -10,6 +10,7 @@ import { useApp } from '../../contexts/AppContext';
 import { BUSINESS_CONFIG } from '../../config/business';
 import { SIDEBAR_NAV_GROUPS, ADMIN_NAV_ITEM } from '../../config/navigation';
 import { useUserDisplayPreferences } from '../../hooks/useUserPreferences';
+import { PWAInstallButton } from '../ui/PWAInstallButton';
 import type { LocaleBundle } from '../../content';
 
 interface SidebarProps {
@@ -229,9 +230,14 @@ export const Sidebar: React.FC<SidebarProps> = () => {
         )}
       </div>
 
-      {/* Dark Espresso Footer Contact Card with Golden Phone Icon */}
-      {!collapsed && (
+      {/* Install App / Open App Card + Dark Espresso Footer Contact Card */}
+      {collapsed ? (
+        <div className="shrink-0 mt-3 w-full flex justify-center">
+          <PWAInstallButton variant="icon" />
+        </div>
+      ) : (
         <div className="shrink-0 mt-3 space-y-2 w-full">
+          <PWAInstallButton variant="card" />
           <a
             href={`tel:${(businessSettings.phone || BUSINESS_CONFIG.owner.phoneDisplay).replace(/\s+/g, '')}`}
             className="flex items-center justify-between gap-2 rounded-2xl bg-[#181411] dark:bg-[#0A0A0A] dark:border dark:border-[#242424] p-3 text-white hover:bg-[#2C241E] dark:hover:border-[#168BFF] transition-colors shadow-sm"

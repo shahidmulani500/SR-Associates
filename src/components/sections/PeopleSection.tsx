@@ -425,17 +425,18 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({
                 <article
                   key={member.id}
                   onClick={() => openProfile(member)}
-                  className="group cursor-pointer rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] overflow-hidden shadow-sm hover:-translate-y-1 hover:border-[#D49B2A] dark:hover:border-[#168BFF] hover:shadow-md transition-all duration-300 flex flex-col justify-between"
+                  className="group sr-img-card-hover cursor-pointer rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] overflow-hidden shadow-sm hover:border-[#D49B2A] dark:hover:border-[#168BFF] flex flex-col justify-between"
                 >
                   <div>
                     {/* Dedicated Properly Sized Portrait Area (NEVER uses company logo) */}
-                    <div className="relative aspect-[4/3] w-full bg-[#FDF1E6] dark:bg-[#111111] flex items-center justify-center overflow-hidden">
+                    <div className="sr-img-frame relative aspect-[4/3] w-full bg-[#FDF1E6] dark:bg-[#111111] flex items-center justify-center">
                       {member.photoData ? (
                         <img
                           src={member.photoData}
                           alt={member.name}
                           loading="lazy"
-                          className="h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-105"
+                          decoding="async"
+                          className="sr-img-zoom h-full w-full object-cover object-top"
                         />
                       ) : (
                         <div className="flex flex-col items-center justify-center gap-2">

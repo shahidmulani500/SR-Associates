@@ -1,7 +1,22 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { registerSW } from 'virtual:pwa-register';
 import App from './App';
 import './index.css';
+
+// Register the PWA service worker cleanly (auto-updates silently when new versions ship)
+if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+  try {
+    registerSW({
+      immediate: true,
+      onRegisterError() {
+        // Ignore registration errors in restricted embedded previews
+      },
+    });
+  } catch {
+    // ignore
+  }
+}
 
 // Mandatory Google Maps Platform Quota Defense (Case A):
 // Catch Maps SDK auth & OverQuotaMapError failures early and broadcast 'gmp-quota-exceeded'.

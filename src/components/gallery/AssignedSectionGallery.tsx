@@ -99,16 +99,16 @@ export const AssignedSectionGallery: React.FC<AssignedSectionGalleryProps> = mem
                 <article
                   key={img.id}
                   onClick={() => setModalIdx(idx)}
-                  className="group cursor-pointer overflow-hidden rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#0A0A0A] hover:border-[#B47B1B] dark:hover:border-[#168BFF] transition-all duration-300 shadow-sm dark:shadow-none"
+                  className="group sr-img-card-hover cursor-pointer overflow-hidden rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#0A0A0A] hover:border-[#B47B1B] dark:hover:border-[#168BFF] shadow-sm dark:shadow-none"
                 >
-                  <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#EDE3D0] dark:bg-[#050505]">
+                  <div className="sr-img-frame relative aspect-[4/3] w-full bg-[#EDE3D0] dark:bg-[#050505]">
                     <img
                       src={img.imageUrl}
                       alt={img.projectTitle}
                       loading="lazy"
                       decoding="async"
                       style={{ objectPosition: img.focalPosition || 'center' }}
-                      className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      className="sr-img-zoom h-full w-full object-cover"
                     />
                     <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent" />
                     <span className="absolute top-3 left-3 rounded bg-black/75 border border-white/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white">

@@ -356,7 +356,7 @@ const InstrumentSliderCard: React.FC<InstrumentSliderCardProps> = memo(
                         className={`h-full w-full flex items-center justify-center ${
                           reducedMotion
                             ? ''
-                            : 'transition-transform duration-500 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.048]'
+                            : 'sr-img-zoom group-active:scale-[0.988]'
                         }`}
                       >
                         <img

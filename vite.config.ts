@@ -11,7 +11,7 @@ export default defineConfig({
       manifest: {
         id: '/',
         name: 'S.R. Associates — Land Surveying',
-        short_name: 'SR Associates',
+        short_name: 'SR Survey',
         description:
           'Land surveying platform, client portal, GIS map viewer, and SurveyX AI assistant by S.R. Associates, Daund, Pune.',
         theme_color: '#181411',
@@ -20,6 +20,7 @@ export default defineConfig({
         orientation: 'portrait-primary',
         start_url: '/?source=pwa',
         scope: '/',
+        categories: ['business', 'productivity', 'utilities'],
         icons: [
           {
             src: '/pwa-192x192.png',
@@ -43,10 +44,26 @@ export default defineConfig({
       },
       workbox: {
         importScripts: ['/push-sw.js'],
+        cleanupOutdatedCaches: true,
+        clientsClaim: true,
+        skipWaiting: true,
         navigateFallbackDenylist: [/^\/api\//],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
         runtimeCaching: [
+          {
+            urlPattern: /^\/api\/.*/i,
+            handler: 'NetworkOnly',
+          },
+          {
+            urlPattern: /\/(?:images|assets)\/.*\.(?:png|jpg|jpeg|webp|svg)$/i,
+            handler: 'StaleWhileRevalidate',
+            options: {
+              cacheName: 'sr-static-images-cache',
+              expiration: { maxEntries: 80, maxAgeSeconds: 60 * 60 * 24 * 30 },
+              cacheableResponse: { statuses: [0, 200] },
+            },
+          },
           {
             urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
             handler: 'CacheFirst',
