@@ -6,13 +6,13 @@ export const siteContent = {
   owner: BUSINESS_CONFIG.owner,
   nav: [
     { label: 'Home', to: '/' },
-    { label: 'Services', to: '/services' },
-    { label: 'How We Survey', to: '/how-we-survey' },
-    { label: 'Instrument Lab', to: '/instrument-lab' },
-    { label: 'Tools', to: '/tools' },
     { label: 'Projects', to: '/projects' },
-    { label: 'About & Team', to: '/about' },
+    { label: 'Working', to: '/how-we-survey' },
+    { label: 'Team', to: '/team' },
     { label: 'Contact', to: '/contact' },
+    { label: 'Gallery', to: '/gallery' },
+    { label: 'Services', to: '/services' },
+    { label: 'Tools', to: '/tools' },
   ],
   hero: {
     eyebrow: 'S.R. Associates · Daund, Pune',

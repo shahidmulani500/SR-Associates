@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
   onAuthStateChanged,
   reauthenticateWithPopup,
@@ -32,7 +32,7 @@ import type { LocaleCode } from '../content';
 
 export interface ToastMessage {
   id: string;
-  tone: 'success' | 'error' | 'info';
+  tone: 'success' | 'warning' | 'error' | 'info';
   text: string;
 }
 
@@ -52,7 +52,7 @@ const DEFAULT_USER_SETTINGS = (uid: string): UserSettings => ({
   uid,
   language: 'en',
   theme: 'light',
-  accentColor: '#168BFF',
+  accentColor: '#8C5828',
   defaultAreaUnit: 'guntha',
   notificationsEnabled: true,
   pushEnabled: false,
@@ -137,7 +137,10 @@ function paleHex(hex: string): string {
   return `rgba(${r}, ${g}, ${b}, 0.12)`;
 }
 
-export function applyThemeAndAccent(theme: ThemePreference = 'dark', accentColor = '#168BFF'): void {
+const DEFAULT_LIGHT_ACCENT = '#8C5828';
+const DEFAULT_DARK_ACCENT = '#168BFF';
+
+export function applyThemeAndAccent(theme: ThemePreference = 'light', accentColor?: string): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   root.classList.remove('dark', 'light');
@@ -148,16 +151,37 @@ export function applyThemeAndAccent(theme: ThemePreference = 'dark', accentColor
     effectiveTheme = prefersDark ? 'dark' : 'light';
   }
 
-  if (effectiveTheme === 'light') {
+  const isLight = effectiveTheme === 'light';
+  if (isLight) {
     root.classList.add('light');
   } else {
     root.classList.add('dark');
   }
 
-  const validHex = /^#[0-9A-Fa-f]{6}$/.test(accentColor) ? accentColor : '#168BFF';
-  root.style.setProperty('--accent-peg', validHex);
-  root.style.setProperty('--accent-peg-hover', darkenHex(validHex));
-  root.style.setProperty('--accent-peg-pale', paleHex(validHex));
+  const normalizedInput = typeof accentColor === 'string' && /^#[0-9A-Fa-f]{6}$/.test(accentColor)
+    ? accentColor.toUpperCase()
+    : '';
+  const isGenericDefault =
+    !normalizedInput ||
+    normalizedInput === '#168BFF' ||
+    normalizedInput === '#0284C7' ||
+    normalizedInput === '#8C5828';
+
+  const resolvedAccent = isGenericDefault
+    ? isLight
+      ? DEFAULT_LIGHT_ACCENT
+      : DEFAULT_DARK_ACCENT
+    : normalizedInput;
+
+  root.style.setProperty('--accent-peg', resolvedAccent);
+  root.style.setProperty('--accent-peg-hover', isLight && resolvedAccent === DEFAULT_LIGHT_ACCENT ? '#6E431C' : darkenHex(resolvedAccent));
+  root.style.setProperty('--accent-peg-pale', paleHex(resolvedAccent));
+  root.style.setProperty('--accent-secondary', isLight ? '#C48A3A' : '#00C8FF');
+
+  const meta = document.getElementById('theme-color-meta');
+  if (meta) {
+    meta.setAttribute('content', isLight ? '#F6EFE2' : '#000000');
+  }
 
   try {
     localStorage.setItem('sr_theme_mode', theme);
@@ -322,7 +346,10 @@ interface AppContextValue {
   setAccountPassword: (newPassword: string) => Promise<boolean>;
   reauthSuperAdmin: () => Promise<boolean>;
   signOutUser: () => Promise<void>;
-  saveUserSettings: (patch: Partial<Omit<UserSettings, 'uid' | 'updatedAt'>>) => Promise<boolean>;
+  saveUserSettings: (
+    patch: Partial<Omit<UserSettings, 'uid' | 'updatedAt'>>,
+    options?: { silent?: boolean; message?: string }
+  ) => Promise<boolean>;
   saveProfile: (
     patch: Partial<Pick<UserProfile, 'displayName' | 'phone' | 'companyOrVillage' | 'address' | 'city'>>
   ) => Promise<boolean>;
@@ -390,13 +417,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const settingsRef = useRef<UserSettings | null>(null);
   settingsRef.current = userSettings;
+  const bizSavingRef = useRef(false);
 
   const pushToast = useCallback((text: string, tone: ToastMessage['tone'] = 'info') => {
+    const cleanText = text.trim();
+    if (!cleanText) return;
     const id = `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    setToasts((prev) => [...prev.slice(-3), { id, tone, text }]);
-    setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 4500);
+    let added = false;
+    setToasts((prev) => {
+      // Deduplicate identical active notifications
+      if (prev.some((t) => t.text === cleanText && t.tone === tone)) {
+        return prev;
+      }
+      added = true;
+      return [...prev.slice(-2), { id, tone, text: cleanText }];
+    });
+    if (added) {
+      setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== id));
+      }, tone === 'error' || tone === 'warning' ? 5500 : 4000);
+    }
   }, []);
 
   const dismissToast = useCallback((id: string) => {
@@ -543,12 +583,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
       if (d.siteConfig) {
         setCmsConfig({ ...DEFAULT_CMS_CONFIG, ...d.siteConfig });
-        if (d.siteConfig.primaryAccent) {
-          applyThemeAndAccent(userSettings?.theme || 'light', d.siteConfig.primaryAccent);
-        }
-        if (d.siteConfig.secondaryAccent && typeof document !== 'undefined') {
-          document.documentElement.style.setProperty('--accent-secondary', d.siteConfig.secondaryAccent);
-        }
+        applyThemeAndAccent(settingsRef.current?.theme || 'light', settingsRef.current?.accentColor || d.siteConfig.primaryAccent);
       }
       if (Array.isArray(d.sections)) {
         setCmsSections(d.sections);
@@ -690,7 +725,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (s?.notificationsEnabled !== false) {
           const title = String(rawPayload.title || 'S.R. Associates');
           const msg = String(rawPayload.message || '');
-          pushToast(`${title}: ${msg}`, 'info');
+          // Background updates appear quietly in the Notification Bell without popup spam
           if (s?.soundEnabled) playNotificationTone(s.soundVolume ?? 65);
           if (
             s?.pushEnabled &&
@@ -810,7 +845,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       applyHydratedSession(data, cred.user.photoURL);
       setAuthModalOpen(false);
-      pushToast(`Welcome, ${cred.user.displayName || cred.user.email}!`, 'success');
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Sign-in cancelled.';
       pushToast(msg.includes('popup-closed') ? 'Sign-in popup closed.' : msg, 'error');
@@ -826,7 +860,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
         applyHydratedSession(data);
         setAuthModalOpen(false);
-        pushToast(`Signed in as ${data.user?.displayName || data.user?.email}!`, 'success');
         return true;
       } catch (err) {
         pushToast(err instanceof Error ? err.message : 'Invalid email or password.', 'error');
@@ -974,7 +1007,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Permanent Settings Save (PostgreSQL for signed-in users, localStorage for guests)
   const saveUserSettings = useCallback(
-    async (patch: Partial<Omit<UserSettings, 'uid' | 'updatedAt'>>): Promise<boolean> => {
+    async (
+      patch: Partial<Omit<UserSettings, 'uid' | 'updatedAt'>>,
+      options?: { silent?: boolean; message?: string }
+    ): Promise<boolean> => {
+      const silent = Boolean(options?.silent);
       if (!user) {
         const nextGuest: UserSettings = {
           ...(settingsRef.current || loadGuestPreferences()),
@@ -991,7 +1028,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setLocaleState(nextGuest.language);
         applyPageLanguage(nextGuest.language);
         applyThemeAndAccent(nextGuest.theme, nextGuest.accentColor);
-        pushToast('Preferences saved on this device! (Sign in anytime to sync across devices)', 'success');
+        if (!silent) {
+          pushToast(
+            options?.message || 'System preferences saved on this device.',
+            'success'
+          );
+        }
         return true;
       }
       setSettingsSaving(true);
@@ -1013,7 +1055,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         } catch {
           // ignore
         }
-        pushToast('Preferences saved permanently to your account.', 'success');
+        if (!silent) {
+          pushToast(
+            options?.message || 'Preferences saved to your account.',
+            'success'
+          );
+        }
         return true;
       } catch (err) {
         pushToast(err instanceof Error ? err.message : 'Failed to save preferences.', 'error');
@@ -1041,7 +1088,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ? { ...prev, displayName: patch.displayName ?? prev.displayName }
             : prev
         );
-        pushToast('Profile updated.', 'success');
         return true;
       } catch (err) {
         pushToast(err instanceof Error ? err.message : 'Could not update profile.', 'error');
@@ -1057,6 +1103,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         pushToast('Admin authorization required.', 'error');
         return false;
       }
+      if (bizSavingRef.current) return false;
+      bizSavingRef.current = true;
       try {
         await apiFetch('/api/admin/company', {
           method: 'PATCH',
@@ -1071,11 +1119,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }),
         });
         setBusinessSettings({ ...next, updatedBy: user.uid });
-        pushToast('Global business settings saved permanently.', 'success');
+        pushToast('Global company settings saved.', 'success');
         return true;
       } catch (err) {
         pushToast(err instanceof Error ? err.message : 'Failed to save business settings.', 'error');
         return false;
+      } finally {
+        bizSavingRef.current = false;
       }
     },
     [user, isAdmin, pushToast]
@@ -1134,69 +1184,115 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const toggleTheme = useCallback(() => {
     const nextTheme: ThemePreference = currentTheme === 'dark' ? 'light' : 'dark';
-    void saveUserSettings({ theme: nextTheme });
+    // Quick theme toggle updates immediately and silently without toast spam
+    void saveUserSettings({ theme: nextTheme }, { silent: true });
   }, [currentTheme, saveUserSettings]);
 
   useEffect(() => {
-    applyThemeAndAccent(userSettings?.theme || 'light', userSettings?.accentColor || '#168BFF');
+    applyThemeAndAccent(userSettings?.theme || 'light', userSettings?.accentColor);
   }, [userSettings?.theme, userSettings?.accentColor]);
 
-  const unreadCount = notifications.filter((n) => !n.read).length;
+  const unreadCount = useMemo(() => notifications.filter((n) => !n.read).length, [notifications]);
 
-  return (
-    <AppContext.Provider
-      value={{
-        user,
-        profile,
-        authReady,
-        isAdmin,
-        isSuperAdmin,
-        userSettings,
-        settingsLoaded,
-        settingsSaving,
-        theme: currentTheme,
-        toggleTheme,
-        businessSettings,
-        cmsConfig,
-        cmsSections,
-        cmsPreviewMode,
-        setCmsPreviewMode,
-        refreshCms,
-        locale,
-        setLocale,
-        notifications,
-        unreadCount,
-        realtimeConnected,
-        toasts,
-        pushToast,
-        dismissToast,
-        authModalOpen,
-        authModalMode,
-        openAuthModal,
-        closeAuthModal,
-        signInWithGoogle,
-        signInWithEmail,
-        signUpWithEmail,
-        signInAdmin,
-        claimFirstAdmin,
-        forgotPassword,
-        resetPassword,
-        setAccountPassword,
-        reauthSuperAdmin,
-        signOutUser,
-        saveUserSettings,
-        saveProfile,
-        saveBusinessSettings,
-        refreshNotifications,
-        markNotificationRead,
-        markAllNotificationsRead,
-        deleteNotification,
-        requestPushPermission,
-      }}
-    >
-      {children}
-    </AppContext.Provider>
+  const contextValue = useMemo<AppContextValue>(
+    () => ({
+      user,
+      profile,
+      authReady,
+      isAdmin,
+      isSuperAdmin,
+      userSettings,
+      settingsLoaded,
+      settingsSaving,
+      theme: currentTheme,
+      toggleTheme,
+      businessSettings,
+      cmsConfig,
+      cmsSections,
+      cmsPreviewMode,
+      setCmsPreviewMode,
+      refreshCms,
+      locale,
+      setLocale,
+      notifications,
+      unreadCount,
+      realtimeConnected,
+      toasts,
+      pushToast,
+      dismissToast,
+      authModalOpen,
+      authModalMode,
+      openAuthModal,
+      closeAuthModal,
+      signInWithGoogle,
+      signInWithEmail,
+      signUpWithEmail,
+      signInAdmin,
+      claimFirstAdmin,
+      forgotPassword,
+      resetPassword,
+      setAccountPassword,
+      reauthSuperAdmin,
+      signOutUser,
+      saveUserSettings,
+      saveProfile,
+      saveBusinessSettings,
+      refreshNotifications,
+      markNotificationRead,
+      markAllNotificationsRead,
+      deleteNotification,
+      requestPushPermission,
+    }),
+    [
+      user,
+      profile,
+      authReady,
+      isAdmin,
+      isSuperAdmin,
+      userSettings,
+      settingsLoaded,
+      settingsSaving,
+      currentTheme,
+      toggleTheme,
+      businessSettings,
+      cmsConfig,
+      cmsSections,
+      cmsPreviewMode,
+      refreshCms,
+      locale,
+      setLocale,
+      notifications,
+      unreadCount,
+      realtimeConnected,
+      toasts,
+      pushToast,
+      dismissToast,
+      authModalOpen,
+      authModalMode,
+      openAuthModal,
+      closeAuthModal,
+      signInWithGoogle,
+      signInWithEmail,
+      signUpWithEmail,
+      signInAdmin,
+      claimFirstAdmin,
+      forgotPassword,
+      resetPassword,
+      setAccountPassword,
+      reauthSuperAdmin,
+      signOutUser,
+      saveUserSettings,
+      saveProfile,
+      saveBusinessSettings,
+      refreshNotifications,
+      markNotificationRead,
+      markAllNotificationsRead,
+      deleteNotification,
+      requestPushPermission,
+    ]
   );
+
+  return <AppContext.Provider value={contextValue}>{children}</AppContext.Provider>;
 };
 
 export function useApp(): AppContextValue {

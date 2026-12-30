@@ -57,6 +57,7 @@ export const LanguagePanel: React.FC<LanguagePanelProps> = ({
   const [snippetTarget, setSnippetTarget] = useState<LocaleCode>('hi');
   const [translating, setTranslating] = useState(false);
   const [fromCache, setFromCache] = useState(false);
+  const [snippetCopied, setSnippetCopied] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -228,11 +229,13 @@ export const LanguagePanel: React.FC<LanguagePanelProps> = ({
                     type="button"
                     onClick={() => {
                       void navigator.clipboard?.writeText(snippetOutput);
-                      pushToast('Copied translated text.', 'info');
+                      setSnippetCopied(true);
+                      setTimeout(() => setSnippetCopied(false), 1800);
                     }}
                     className="inline-flex items-center gap-1 text-peg font-semibold hover:underline"
                   >
-                    <Copy className="w-3 h-3" /> Copy
+                    {snippetCopied ? <Check className="w-3 h-3 text-contour" /> : <Copy className="w-3 h-3" />}
+                    {snippetCopied ? 'Copied' : 'Copy'}
                   </button>
                 </div>
                 <p lang={snippetTarget} className="leading-relaxed break-words">

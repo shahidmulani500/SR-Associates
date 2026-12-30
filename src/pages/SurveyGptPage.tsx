@@ -712,18 +712,18 @@ export const SurveyGptPage: React.FC = () => {
   };
 
   return (
-    <section className="bg-slate-50 dark:bg-[#000000] min-h-[calc(100vh-4.5rem)] py-6 lg:py-8 transition-colors duration-200">
+    <section className="bg-[#F6EFE2] dark:bg-[#000000] min-h-[calc(100vh-4.5rem)] py-6 lg:py-8 transition-colors duration-200">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         {/* Header */}
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-5">
           <div>
-            <p className="font-display text-xs font-semibold uppercase tracking-[0.2em] text-sky-600 dark:text-[#00C8FF] flex items-center gap-1.5">
+            <p className="font-display text-xs font-semibold uppercase tracking-[0.2em] text-[#8C5828] dark:text-[#00C8FF] flex items-center gap-1.5">
               <Sparkles className="w-3.5 h-3.5" /> SurveyX AI Multi-Agent Ecosystem
             </p>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-1">
+            <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#241A12] dark:text-white mt-1">
               SurveyX AI — Intelligent Land Surveying Assistant
             </h1>
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-[#A1A1AA] mt-1 max-w-2xl">
+            <p className="text-xs sm:text-sm text-[#614F3D] dark:text-[#A1A1AA] mt-1 max-w-2xl">
               Real-time streaming answers powered by S.R. Associates service knowledge, configured rates, GIS layer checks, and dedicated document analysis.
             </p>
           </div>
@@ -731,7 +731,7 @@ export const SurveyGptPage: React.FC = () => {
             <button
               type="button"
               onClick={() => openAuthModal('login')}
-              className="rounded-lg border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] px-4 py-2 text-xs font-semibold text-slate-800 dark:text-white hover:border-[#168BFF] shrink-0"
+              className="rounded-lg border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] px-4 py-2 text-xs font-semibold text-[#241A12] dark:text-white hover:border-[#8C5828] dark:hover:border-[#168BFF] shrink-0"
             >
               Optional: Sign in to sync history
             </button>
@@ -740,7 +740,7 @@ export const SurveyGptPage: React.FC = () => {
 
         {aiConfigured === false && (
           <div className="mb-4 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2.5">
-            <ShieldAlert className="w-4 h-4 text-amber-500 dark:text-amber-400 shrink-0 mt-0.5" />
+            <ShieldAlert className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
             <span>
               <strong>GEMINI_API_KEY is not configured</strong> in server secrets yet. Live SurveyX AI
               responses and AI translation require it to be configured on the server.
@@ -822,41 +822,41 @@ export const SurveyGptPage: React.FC = () => {
           </aside>
 
           {/* Main Chat Workspace */}
-          <div className="lg:col-span-9 rounded-2xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] shadow-sm dark:shadow-sheet flex flex-col h-[70vh] min-h-[520px] overflow-hidden">
+          <div className="lg:col-span-9 rounded-2xl border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] shadow-sm dark:shadow-sheet flex flex-col h-[70vh] min-h-[520px] overflow-hidden">
             {/* Active Agent Banner */}
-            <div className="px-4 py-3 border-b border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] text-slate-900 dark:text-white flex items-center justify-between gap-3">
+            <div className="px-4 py-3 border-b border-[#DCCCB4] dark:border-[#242424] bg-[#EDE3D0] dark:bg-[#050505] text-[#241A12] dark:text-white flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
-                <div className="h-8 w-8 rounded-lg bg-gradient-to-br from-[#168BFF] to-[#00C8FF] flex items-center justify-center">
+                <div className="h-8 w-8 rounded-lg bg-[#8C5828] dark:bg-gradient-to-br dark:from-[#168BFF] dark:to-[#00C8FF] flex items-center justify-center">
                   <Bot className="w-4 h-4 text-white" />
                 </div>
                 <div>
                   <p className="font-display text-sm font-bold leading-tight">
                     {AGENT_METADATA[requestedAgent].label}
                   </p>
-                  <p className="text-[11px] text-slate-500 dark:text-[#A1A1AA]">
+                  <p className="text-[11px] text-[#614F3D] dark:text-[#A1A1AA]">
                     KB ({kbCount}+ docs) · Streaming enabled ·{' '}
                     {projectContext ? 'Verified project context active' : 'Public knowledge mode'}
                   </p>
                 </div>
               </div>
-              <span className="hidden sm:inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#111111] px-2.5 py-1 text-[10px] font-semibold text-slate-600 dark:text-[#A1A1AA]">
-                <CheckCircle2 className="w-3 h-3 text-sky-600 dark:text-[#00C8FF]" />
+              <span className="hidden sm:inline-flex items-center gap-1 rounded-md border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#111111] px-2.5 py-1 text-[10px] font-semibold text-[#614F3D] dark:text-[#A1A1AA]">
+                <CheckCircle2 className="w-3 h-3 text-[#8C5828] dark:text-[#00C8FF]" />
                 Human verification enforced
               </span>
             </div>
 
             {/* Messages */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-slate-50/70 dark:bg-[#000000] bg-coord-grid">
+            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-[#F6EFE2]/80 dark:bg-[#000000] bg-coord-grid">
               {messages.length === 0 ? (
                 <div className="max-w-xl mx-auto text-center py-8 space-y-5">
-                  <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl border border-[#168BFF]/40 bg-white dark:bg-[#0A0A0A] text-sky-600 dark:text-[#00C8FF] shadow-sm">
+                  <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl border border-[#8C5828]/40 dark:border-[#168BFF]/40 bg-[#FCF8F0] dark:bg-[#0A0A0A] text-[#8C5828] dark:text-[#00C8FF] shadow-sm">
                     <Sparkles className="w-6 h-6" />
                   </div>
                   <div>
-                    <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+                    <h2 className="font-display text-xl font-bold text-[#241A12] dark:text-white">
                       Ask SurveyX AI anything about your survey
                     </h2>
-                    <p className="text-xs text-slate-600 dark:text-[#A1A1AA] mt-1.5">
+                    <p className="text-xs text-[#614F3D] dark:text-[#A1A1AA] mt-1.5">
                       Choose a quick prompt below, attach a GIS file (.geojson/.kml/.kmz/.csv/.xlsx) or 7/12 PDF/photo, or use the dedicated Site Document Analyzer below.
                     </p>
                   </div>
@@ -866,12 +866,12 @@ export const SurveyGptPage: React.FC = () => {
                         key={qp.label}
                         type="button"
                         onClick={() => void handleSend(qp.text, qp.agent)}
-                        className="rounded-xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-3.5 hover:border-[#168BFF] transition-colors shadow-sm dark:shadow-none"
+                        className="rounded-xl border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] p-3.5 hover:border-[#8C5828] dark:hover:border-[#168BFF] transition-colors shadow-sm dark:shadow-none"
                       >
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-sky-600 dark:text-[#00C8FF]">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#8C5828] dark:text-[#00C8FF]">
                           {AGENT_METADATA[qp.agent].shortLabel}
                         </p>
-                        <p className="text-xs font-semibold text-slate-900 dark:text-white mt-1">{qp.label}</p>
+                        <p className="text-xs font-semibold text-[#241A12] dark:text-white mt-1">{qp.label}</p>
                       </button>
                     ))}
                   </div>
@@ -891,36 +891,36 @@ export const SurveyGptPage: React.FC = () => {
                       <div
                         className={`max-w-[92%] sm:max-w-[82%] rounded-2xl px-4 py-3.5 text-sm leading-relaxed ${
                           isUser
-                            ? 'bg-gradient-to-r from-[#168BFF] to-[#0E74E0] text-white shadow-sm'
-                            : 'bg-white dark:bg-[#0A0A0A] border border-slate-200 dark:border-[#242424] text-slate-900 dark:text-white shadow-sm dark:shadow-none'
+                            ? 'bg-gradient-to-r from-[#8C5828] to-[#6E431C] dark:from-[#168BFF] dark:to-[#0E74E0] text-white shadow-sm'
+                            : 'bg-[#FCF8F0] dark:bg-[#0A0A0A] border border-[#DCCCB4] dark:border-[#242424] text-[#2E2218] dark:text-white shadow-sm dark:shadow-none'
                         }`}
                       >
                         {!isUser && (
-                          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2.5 border-b border-slate-200 dark:border-[#242424] text-[11px]">
-                            <span className="font-display font-bold text-slate-900 dark:text-white flex flex-wrap items-center gap-1.5">
+                          <div className="flex flex-wrap items-center justify-between gap-2 pb-2 mb-2.5 border-b border-[#DCCCB4] dark:border-[#242424] text-[11px]">
+                            <span className="font-display font-bold text-[#241A12] dark:text-white flex flex-wrap items-center gap-1.5">
                               <span
                                 className="h-2 w-2 rounded-full"
                                 style={{ backgroundColor: agentMeta.color }}
                               />
                               {agentMeta.label}
                               {m.coordinatedAgents && m.coordinatedAgents.length > 1 && (
-                                <span className="rounded bg-slate-100 dark:bg-[#111111] border border-slate-200 dark:border-[#242424] px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:text-[#A1A1AA]">
+                                <span className="rounded bg-[#EDE3D0] dark:bg-[#111111] border border-[#DCCCB4] dark:border-[#242424] px-1.5 py-0.5 text-[10px] font-semibold text-[#614F3D] dark:text-[#A1A1AA]">
                                   + {AGENT_METADATA[m.coordinatedAgents[1] as AgentId]?.shortLabel || m.coordinatedAgents[1]}
                                 </span>
                               )}
                               {m.cached && (
-                                <span className="rounded bg-[#00C8FF]/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-600 dark:text-[#00C8FF]">
+                                <span className="rounded bg-[#8C5828]/15 dark:bg-[#00C8FF]/15 px-1.5 py-0.5 text-[10px] font-semibold text-[#8C5828] dark:text-[#00C8FF]">
                                   Instant KB
                                 </span>
                               )}
                               {m.latencyMs ? (
-                                <span className="text-slate-400 dark:text-[#71717A] font-normal tabular-nums">
+                                <span className="text-[#85705B] dark:text-[#71717A] font-normal tabular-nums">
                                   ({(m.latencyMs / 1000).toFixed(1)}s)
                                 </span>
                               ) : null}
                             </span>
                             {m.requiresHumanVerification && (
-                              <span className="inline-flex items-center gap-1 rounded bg-[#168BFF]/15 px-1.5 py-0.5 text-[10px] font-bold text-sky-600 dark:text-[#00C8FF]">
+                              <span className="inline-flex items-center gap-1 rounded bg-[#8C5828]/15 dark:bg-[#168BFF]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#8C5828] dark:text-[#00C8FF]">
                                 <ShieldAlert className="w-3 h-3" /> Pending human verification
                               </span>
                             )}
@@ -928,11 +928,11 @@ export const SurveyGptPage: React.FC = () => {
                         )}
 
                         {!isUser && m.streaming && !m.text ? (
-                          <div className="flex items-center gap-2 py-1 text-xs text-slate-600 dark:text-[#A1A1AA]">
+                          <div className="flex items-center gap-2 py-1 text-xs text-[#614F3D] dark:text-[#A1A1AA]">
                             <span className="inline-flex gap-1 items-center">
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#168BFF] animate-bounce" />
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#168BFF] animate-bounce [animation-delay:120ms]" />
-                              <span className="w-1.5 h-1.5 rounded-full bg-[#168BFF] animate-bounce [animation-delay:240ms]" />
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#8C5828] dark:bg-[#168BFF] animate-bounce" />
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#8C5828] dark:bg-[#168BFF] animate-bounce [animation-delay:120ms]" />
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#8C5828] dark:bg-[#168BFF] animate-bounce [animation-delay:240ms]" />
                             </span>
                             <span>
                               {streamStage === 'routing'
@@ -948,7 +948,7 @@ export const SurveyGptPage: React.FC = () => {
                           <div>
                             <CleanAiMessage text={getDisplayedText(m)} lang={m.activeViewLang || locale} />
                             {m.streaming && (
-                              <span className="inline-block w-1.5 h-3.5 ml-1 align-middle bg-[#00C8FF] animate-pulse" />
+                              <span className="inline-block w-1.5 h-3.5 ml-1 align-middle bg-[#8C5828] dark:bg-[#00C8FF] animate-pulse" />
                             )}
                           </div>
                         )}

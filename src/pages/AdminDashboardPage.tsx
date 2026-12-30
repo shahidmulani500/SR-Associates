@@ -50,6 +50,8 @@ import {
 import { GisMapExplorer } from '../components/gis/GisMapExplorer';
 import { ResetManagementPanel } from '../components/admin/ResetManagementPanel';
 import { CmsManagerPanel } from '../components/admin/CmsManagerPanel';
+import { VisualAdminStudio } from '../components/admin/VisualAdminStudio';
+import { TeamProfilesManager } from '../components/admin/TeamProfilesManager';
 import type {
   GisLayer,
   Project,
@@ -62,6 +64,7 @@ import type {
 } from '../types/platform';
 
 type AdminTab =
+  | 'studio'
   | 'overview'
   | 'website_cms'
   | 'requests'
@@ -81,8 +84,8 @@ type AdminTab =
   | 'reset';
 
 const ADMIN_TABS: Array<{ id: AdminTab; label: string; icon: React.ReactNode }> = [
-  { id: 'overview', label: 'Overview', icon: <BarChart3 className="w-4 h-4" /> },
-  { id: 'website_cms', label: 'Website CMS', icon: <ImageIcon className="w-4 h-4" /> },
+  { id: 'overview', label: 'Analytics', icon: <BarChart3 className="w-4 h-4" /> },
+  { id: 'website_cms', label: 'Advanced CMS', icon: <ImageIcon className="w-4 h-4" /> },
   { id: 'requests', label: 'Requests', icon: <ClipboardList className="w-4 h-4" /> },
   { id: 'clients', label: 'Clients', icon: <Users className="w-4 h-4" /> },
   { id: 'projects', label: 'Projects', icon: <Briefcase className="w-4 h-4" /> },
@@ -204,7 +207,8 @@ export const AdminDashboardPage: React.FC = () => {
   } = useApp();
   const isDarkTheme = theme === 'dark' || (theme === 'system' && typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches);
 
-  const [tab, setTab] = useState<AdminTab>('overview');
+  const [tab, setTab] = useState<AdminTab>('studio');
+  const [showMoreOps, setShowMoreOps] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const [requests, setRequests] = useState<SurveyRequest[]>([]);
@@ -271,9 +275,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [conflictMsg, setConflictMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   // Team & Equipment forms
-  const [newStaffName, setNewStaffName] = useState('');
-  const [newStaffRole, setNewStaffRole] = useState('Senior Surveyor');
-  const [newStaffPhone, setNewStaffPhone] = useState('');
+  // Team profiles managed via TeamProfilesManager modal
 
   const [newEqName, setNewEqName] = useState('');
   const [newEqModel, setNewEqModel] = useState('');
@@ -639,7 +641,6 @@ export const AdminDashboardPage: React.FC = () => {
       });
       setNewProjTitle('');
       setNewProjLoc('');
-      pushToast(`Created project ${res.project.code}.`, 'success');
       await loadAll();
       setSelectedProjectId(String(res.project.id));
     } catch (err) {
@@ -652,7 +653,7 @@ export const AdminDashboardPage: React.FC = () => {
     const targetClient = users.find((u) => String(u.id) === newQuoteClientId);
     if (!targetClient || !newQuoteLocation.trim()) return;
     try {
-      const res = await apiFetch<{ quotation: { quoteNumber: string } }>('/api/quotations', {
+      await apiFetch('/api/quotations', {
         method: 'POST',
         body: JSON.stringify({
           clientUserId: targetClient.id,
@@ -666,7 +667,6 @@ export const AdminDashboardPage: React.FC = () => {
           items: newQuoteItems,
         }),
       });
-      pushToast(`Quotation ${res.quotation.quoteNumber} saved.`, 'success');
       setNewQuoteLocation('');
       await loadAll();
     } catch (err) {
@@ -723,7 +723,6 @@ export const AdminDashboardPage: React.FC = () => {
       });
       setSchedTitle('');
       setConflictMsg(null);
-      pushToast('Site visit scheduled & client notified.', 'success');
       await loadAll();
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Could not schedule visit.', 'error');
@@ -757,7 +756,6 @@ export const AdminDashboardPage: React.FC = () => {
           contentData,
         }),
       });
-      pushToast(`Uploaded & verified "${file.name}".`, 'success');
       await loadAll();
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Upload failed.', 'error');
@@ -780,56 +778,97 @@ export const AdminDashboardPage: React.FC = () => {
   return (
     <section className="bg-paper min-h-[calc(100vh-4.5rem)] py-6">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-5">
-        {/* Banner */}
-        <div className="rounded-2xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-slate-900 dark:text-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm dark:shadow-none">
+        {/* Simple Admin Banner */}
+        <div className="rounded-3xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-[#181411] dark:text-white p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm">
           <div>
-            <p className="text-[11px] font-display font-semibold uppercase tracking-[0.2em] text-[#168BFF] dark:text-[#00C8FF]">
-              S.R. Associates · {isSuperAdmin ? 'Super Admin' : 'Admin'} Console (17 Modules)
+            <p className="text-[11px] font-display font-bold uppercase tracking-[0.2em] text-[#B47B1B] dark:text-[#00C8FF]">
+              S.R. Associates · {isSuperAdmin ? 'Super Admin' : 'Admin'} Panel
             </p>
-            <h1 className="font-display text-2xl font-bold mt-0.5 text-slate-900 dark:text-white">
-              Operations, Website CMS, Commercial &amp; GIS Control
+            <h1 className="font-display text-2xl font-bold mt-0.5 text-[#181411] dark:text-white">
+              Manage Website &amp; Operations
             </h1>
+            <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] mt-0.5">
+              Edit homepage text, projects, team photos, gallery, working steps, and contact details visually.
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setTab('website_cms')}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#168BFF] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0E74E0] shrink-0"
+              onClick={() => setTab('studio')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-bold shrink-0 transition-colors ${
+                tab === 'studio'
+                  ? 'bg-[#181411] dark:bg-[#168BFF] text-white'
+                  : 'border border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6] dark:bg-[#111111] text-[#181411] dark:text-white'
+              }`}
             >
-              <ImageIcon className="w-3.5 h-3.5" /> Edit Website CMS
+              <ImageIcon className="w-3.5 h-3.5 text-[#D49B2A] dark:text-white" /> Easy Visual Editor
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowMoreOps((v) => !v)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#111111] px-3.5 py-2.5 text-xs font-semibold text-[#181411] dark:text-white hover:border-[#D49B2A] shrink-0"
+            >
+              <Settings className="w-3.5 h-3.5 text-[#B47B1B] dark:text-[#00C8FF]" />
+              {showMoreOps ? 'Hide More Tools' : 'More Operations'}
             </button>
             <button
               type="button"
               onClick={() => void loadAll()}
               disabled={loading}
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#111111] px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-white hover:border-[#168BFF] shrink-0"
+              className="inline-flex items-center gap-2 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#111111] px-3.5 py-2.5 text-xs font-semibold text-[#181411] dark:text-white hover:border-[#D49B2A] shrink-0"
             >
               {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-              Sync Live Data
+              Refresh
             </button>
           </div>
         </div>
 
-        {/* 17-Tab Navigation Strip */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-          {ADMIN_TABS.map((t) => (
+        {/* Collapsible Secondary Operations Navigation */}
+        {(showMoreOps || tab !== 'studio') && (
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
             <button
-              key={t.id}
               type="button"
-              onClick={() => setTab(t.id)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold whitespace-nowrap border transition-colors ${
-                tab === t.id
-                  ? 'bg-[#168BFF] text-white border-[#168BFF]'
-                  : 'bg-white dark:bg-[#0A0A0A] text-slate-600 dark:text-[#A1A1AA] border-slate-200 dark:border-[#242424] hover:text-slate-900 dark:hover:text-white hover:border-[#168BFF]/50'
+              onClick={() => setTab('studio')}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold whitespace-nowrap border transition-colors ${
+                tab === 'studio'
+                  ? 'bg-[#181411] dark:bg-[#168BFF] text-white border-[#181411] dark:border-[#168BFF]'
+                  : 'bg-white dark:bg-[#0A0A0A] text-[#6E5A49] dark:text-[#A1A1AA] border-[#EAD8C5] dark:border-[#242424] hover:text-[#181411]'
               }`}
             >
-              {t.icon}
-              <span>{t.label}</span>
+              <ImageIcon className="w-4 h-4 text-[#D49B2A] dark:text-white" />
+              <span>Visual Studio</span>
             </button>
-          ))}
-        </div>
+            {ADMIN_TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold whitespace-nowrap border transition-colors ${
+                  tab === t.id
+                    ? 'bg-[#181411] dark:bg-[#168BFF] text-white border-[#181411] dark:border-[#168BFF]'
+                    : 'bg-white dark:bg-[#0A0A0A] text-[#6E5A49] dark:text-[#A1A1AA] border-[#EAD8C5] dark:border-[#242424] hover:text-[#181411] dark:hover:text-white'
+                }`}
+              >
+                {t.icon}
+                <span>{t.label}</span>
+              </button>
+            ))}
+          </div>
+        )}
 
-        {/* 1B. WEBSITE CMS */}
+        {/* 1A. SIMPLE VISUAL CONTENT STUDIO (DEFAULT) */}
+        {tab === 'studio' && (
+          <VisualAdminStudio
+            projects={projects}
+            onOpenFullProjects={() => {
+              setShowMoreOps(true);
+              setTab('projects');
+            }}
+            onRefreshAll={() => void loadAll()}
+          />
+        )}
+
+        {/* 1B. ADVANCED WEBSITE CMS */}
         {tab === 'website_cms' && <CmsManagerPanel />}
 
         {/* 1. OVERVIEW */}
@@ -844,30 +883,30 @@ export const AdminDashboardPage: React.FC = () => {
                 { label: 'Registered Users', val: users.length },
                 { label: 'Documents & GIS', val: docs.length + gisLayers.length },
               ].map((k) => (
-                <div key={k.label} className="rounded-xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-4 shadow-sm dark:shadow-sheet">
-                  <p className="text-[11px] font-semibold text-slate-500 dark:text-[#A1A1AA]">{k.label}</p>
-                  <p className="font-display text-2xl font-bold text-slate-900 dark:text-white mt-1 tabular-nums">{k.val}</p>
+                <div key={k.label} className="rounded-xl border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] p-4 shadow-sm dark:shadow-sheet">
+                  <p className="text-[11px] font-semibold text-[#614F3D] dark:text-[#A1A1AA]">{k.label}</p>
+                  <p className="font-display text-2xl font-bold text-[#241A12] dark:text-white mt-1 tabular-nums">{k.val}</p>
                 </div>
               ))}
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-5 shadow-sm dark:shadow-sheet">
-                <h2 className="font-display text-base font-bold text-slate-900 dark:text-white mb-4">Projects by Workflow Stage</h2>
+              <div className="lg:col-span-7 rounded-xl border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] p-5 shadow-sm dark:shadow-sheet">
+                <h2 className="font-display text-base font-bold text-[#241A12] dark:text-white mb-4">Projects by Workflow Stage</h2>
                 <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={chartData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke={isDarkTheme ? '#242424' : '#E2E8F0'} />
-                      <XAxis dataKey="stage" tick={{ fontSize: 11, fill: isDarkTheme ? '#A1A1AA' : '#475569' }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: isDarkTheme ? '#A1A1AA' : '#475569' }} />
+                      <CartesianGrid strokeDasharray="3 3" stroke={isDarkTheme ? '#242424' : '#DCCCB4'} />
+                      <XAxis dataKey="stage" tick={{ fontSize: 11, fill: isDarkTheme ? '#A1A1AA' : '#614F3D' }} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: isDarkTheme ? '#A1A1AA' : '#614F3D' }} />
                       <Tooltip
                         contentStyle={{
-                          backgroundColor: isDarkTheme ? '#0A0A0A' : '#FFFFFF',
-                          borderColor: isDarkTheme ? '#242424' : '#CBD5E1',
-                          color: isDarkTheme ? '#FFFFFF' : '#0F172A',
+                          backgroundColor: isDarkTheme ? '#0A0A0A' : '#FCF8F0',
+                          borderColor: isDarkTheme ? '#242424' : '#DCCCB4',
+                          color: isDarkTheme ? '#FFFFFF' : '#241A12',
                         }}
                       />
-                      <Bar dataKey="count" fill="#168BFF" radius={[4, 4, 0, 0]} />
+                      <Bar dataKey="count" fill={isDarkTheme ? '#168BFF' : '#8C5828'} radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
                 </div>
@@ -957,7 +996,6 @@ export const AdminDashboardPage: React.FC = () => {
                                     method: 'PATCH',
                                     body: JSON.stringify({ status: 'approved' }),
                                   });
-                                  pushToast('Request approved.', 'success');
                                   await loadAll();
                                 }}
                                 className="rounded border border-contour px-2.5 py-1 text-[11px] font-semibold text-contour"
@@ -971,7 +1009,6 @@ export const AdminDashboardPage: React.FC = () => {
                                     method: 'PATCH',
                                     body: JSON.stringify({ status: 'rejected' }),
                                   });
-                                  pushToast('Request rejected.', 'info');
                                   await loadAll();
                                 }}
                                 className="rounded border border-peg px-2.5 py-1 text-[11px] font-semibold text-peg"
@@ -1123,7 +1160,6 @@ export const AdminDashboardPage: React.FC = () => {
                               method: 'PATCH',
                               body: JSON.stringify({ status: nextStatus }),
                             });
-                            pushToast(`Project moved to ${nextStatus}.`, 'success');
                             await loadAll();
                           }}
                           className="rounded-md border border-gridline bg-paper px-2.5 py-1.5 text-xs font-semibold text-navy"
@@ -1162,7 +1198,6 @@ export const AdminDashboardPage: React.FC = () => {
                             method: 'POST',
                             body: JSON.stringify({ surveyorName: e.target.value }),
                           });
-                          pushToast('Assigned surveyor updated.', 'success');
                           await loadAll();
                         }}
                         className="rounded border border-gridline bg-paper px-2.5 py-1.5"
@@ -1180,7 +1215,6 @@ export const AdminDashboardPage: React.FC = () => {
                             method: 'POST',
                             body: JSON.stringify({ equipmentName: e.target.value }),
                           });
-                          pushToast('Assigned equipment updated.', 'success');
                           await loadAll();
                         }}
                         className="rounded border border-gridline bg-paper px-2.5 py-1.5"
@@ -1221,7 +1255,6 @@ export const AdminDashboardPage: React.FC = () => {
                                   method: 'PATCH',
                                   body: JSON.stringify({ milestoneId: ms.id, status: e.target.value }),
                                 });
-                                pushToast('Milestone updated & progress recalculated.', 'success');
                                 await Promise.all([loadProjectDetail(), loadAll()]);
                               }}
                               className="w-full rounded border border-gridline bg-paper-pure px-2 py-1 text-[11px] font-semibold"
@@ -1257,7 +1290,6 @@ export const AdminDashboardPage: React.FC = () => {
                             }),
                           });
                           setProjNoteInput('');
-                          pushToast('Field update posted & client notified.', 'success');
                         }}
                         className="rounded-md bg-navy px-4 py-2 text-xs font-semibold text-paper"
                       >
@@ -1295,7 +1327,6 @@ export const AdminDashboardPage: React.FC = () => {
                           setObsNorthing('');
                           setObsRl('');
                           setObsRemarks('');
-                          pushToast('Observation saved.', 'success');
                           await loadProjectDetail();
                         }}
                         className="rounded bg-contour px-3 py-1.5 font-semibold text-white"
@@ -1475,7 +1506,6 @@ export const AdminDashboardPage: React.FC = () => {
                               method: 'PATCH',
                               body: JSON.stringify({ status: 'sent', humanVerified: true }),
                             });
-                            pushToast('Quotation verified & sent to client.', 'success');
                             await loadAll();
                           }}
                           className="rounded bg-contour px-2.5 py-1 text-[11px] font-semibold text-white"
@@ -1603,58 +1633,8 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
         )}
 
-        {/* 7. TEAM */}
-        {tab === 'team' && (
-          <div className="rounded-xl border border-gridline bg-paper-pure p-5 shadow-sheet space-y-4">
-            <h2 className="font-display text-lg font-bold text-navy">Field Surveyors &amp; Staff Directory</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-4 gap-2 text-xs">
-              <input value={newStaffName} onChange={(e) => setNewStaffName(e.target.value)} placeholder="Full name" className="rounded border border-gridline bg-paper px-3 py-2" />
-              <input value={newStaffRole} onChange={(e) => setNewStaffRole(e.target.value)} placeholder="Role title" className="rounded border border-gridline bg-paper px-3 py-2" />
-              <input value={newStaffPhone} onChange={(e) => setNewStaffPhone(e.target.value)} placeholder="Phone (+91...)" className="rounded border border-gridline bg-paper px-3 py-2" />
-              <button
-                type="button"
-                onClick={async () => {
-                  if (!newStaffName.trim() || !newStaffPhone.trim()) return;
-                  await apiFetch('/api/admin/team', {
-                    method: 'POST',
-                    body: JSON.stringify({ name: newStaffName.trim(), roleTitle: newStaffRole.trim(), phone: newStaffPhone.trim() }),
-                  });
-                  setNewStaffName('');
-                  setNewStaffPhone('');
-                  pushToast('Team member saved.', 'success');
-                  await loadAll();
-                }}
-                className="rounded bg-peg px-4 py-2 font-semibold text-white"
-              >
-                + Add Team Member
-              </button>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {team.map((m) => (
-                <div key={m.id} className="rounded-lg border border-gridline bg-paper p-3.5 flex items-center justify-between gap-2 text-xs">
-                  <div>
-                    <p className="font-bold text-navy">{m.name}</p>
-                    <p className="text-ink-muted">{m.roleTitle} · {m.phone}</p>
-                    {m.specialization && <p className="text-[11px] text-ink-subtle">{m.specialization}</p>}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={async () => {
-                      await apiFetch('/api/admin/team', {
-                        method: 'POST',
-                        body: JSON.stringify({ id: m.id, active: !m.active }),
-                      });
-                      await loadAll();
-                    }}
-                    className={`rounded px-2.5 py-1 text-[10px] font-bold uppercase ${m.active ? 'bg-contour-pale text-contour' : 'bg-paper-warm text-ink-subtle'}`}
-                  >
-                    {m.active ? 'ACTIVE' : 'INACTIVE'}
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+        {/* 7. TEAM PROFILES MANAGER */}
+        {tab === 'team' && <TeamProfilesManager onUpdated={() => void loadAll()} />}
 
         {/* 8. EQUIPMENT & CALIBRATION */}
         {tab === 'equipment' && (
@@ -1680,7 +1660,6 @@ export const AdminDashboardPage: React.FC = () => {
                     });
                     setNewEqName('');
                     setNewEqModel('');
-                    pushToast('Equipment added.', 'success');
                     await loadAll();
                   }}
                   className="w-full rounded bg-peg px-4 py-2 font-semibold text-white"
@@ -1720,7 +1699,6 @@ export const AdminDashboardPage: React.FC = () => {
                         assignedToMemberId: assignMemberId ? Number(assignMemberId) : undefined,
                       }),
                     });
-                    pushToast('Instrument dispatched & marked in_field.', 'success');
                     await loadAll();
                   }}
                   className="w-full rounded bg-navy px-4 py-2 font-semibold text-paper"
@@ -1788,7 +1766,6 @@ export const AdminDashboardPage: React.FC = () => {
                     equipmentUsed: equip,
                   }),
                 });
-                pushToast('Verified GIS layer saved to PostgreSQL.', 'success');
                 await loadAll();
               }}
               heightClass="h-[440px]"
@@ -1809,7 +1786,6 @@ export const AdminDashboardPage: React.FC = () => {
                         method: 'PATCH',
                         body: JSON.stringify({ verified: !l.verified }),
                       });
-                      pushToast(`Layer ${!l.verified ? 'verified' : 'marked pending'}.`, 'success');
                       await loadAll();
                     }}
                     className={`rounded px-3 py-1 text-[11px] font-bold ${l.verified ? 'bg-contour text-white' : 'bg-peg-pale text-peg'}`}
@@ -1924,7 +1900,6 @@ export const AdminDashboardPage: React.FC = () => {
                   });
                   setNewKbTitle('');
                   setNewKbContent('');
-                  pushToast('Knowledge source added to SurveyX AI.', 'success');
                   await loadAll();
                 }}
                 className="rounded bg-navy px-4 py-2 font-semibold text-paper"
@@ -2072,7 +2047,6 @@ export const AdminDashboardPage: React.FC = () => {
                       method: 'POST',
                       body: JSON.stringify({ serviceName: priceServiceName, unitLabel: priceUnitLabel, basePriceInr: Number(priceBaseInr) || 0 }),
                     });
-                    pushToast('Service pricing updated.', 'success');
                     await loadAll();
                   }}
                   className="rounded bg-navy px-3 py-1.5 font-semibold text-paper"
@@ -2095,7 +2069,6 @@ export const AdminDashboardPage: React.FC = () => {
                     });
                     setNewServiceTitle('');
                     setNewServiceDesc('');
-                    pushToast('Service added to catalogue.', 'success');
                     await loadAll();
                   }}
                   className="rounded bg-contour px-3 py-1.5 font-semibold text-white"

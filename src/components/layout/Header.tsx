@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { Menu, Phone, X, Sparkles, UserCheck, Shield, LogOut, Sun, Moon, Images } from 'lucide-react';
+import { Menu, Phone, X, Sparkles, UserCheck, Shield, LogOut, Sun, Moon, Images, Smartphone, Settings } from 'lucide-react';
 import { Logo } from '../ui/Logo';
 import { PWAInstallButton } from '../ui/PWAInstallButton';
 import { NotificationBell } from '../ui/NotificationBell';
@@ -40,12 +40,11 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
     };
   }, [menuOpen]);
 
-  // Strict 6 primary navigation links as required by user prompt
   const primaryNavLinks = [
     { to: '/', label: 'Home', end: true },
     { to: '/projects', label: 'Projects' },
-    { to: '/about', label: 'About' },
-    { to: '/about#team', label: 'Team' },
+    { to: '/how-we-survey', label: 'Working' },
+    { to: '/team', label: 'Team', matchPaths: ['/team', '/about'] },
     { to: '/contact', label: 'Contact' },
     { to: '/gallery', label: 'Gallery', highlight: true },
   ];
@@ -55,49 +54,41 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
       <header
         className={`sticky top-0 z-40 w-full transition-colors duration-200 ${
           scrolled
-            ? 'bg-white/95 dark:bg-[#000000]/95 backdrop-blur-md border-b border-slate-200 dark:border-[#242424] shadow-sm'
-            : 'bg-white/90 dark:bg-[#000000]/90 backdrop-blur-sm border-b border-slate-200/80 dark:border-[#242424]/70'
+            ? 'bg-white/95 dark:bg-[#000000]/95 backdrop-blur-md border-b border-[#EAD8C5] dark:border-[#242424] shadow-sm'
+            : 'bg-white/90 dark:bg-[#000000]/90 backdrop-blur-sm border-b border-[#EAD8C5]/90 dark:border-[#242424]/70'
         }`}
       >
         <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8 h-16 sm:h-[72px]">
-          {/* Logo */}
           <Link to="/" className="shrink-0" aria-label="S.R. Associates home">
             <Logo />
           </Link>
 
-          {/* Desktop 6 Primary Horizontal Navigation Links */}
-          <nav aria-label="Primary site navigation" className="hidden min-[960px]:flex items-center gap-1 lg:gap-2">
+          <nav aria-label="Primary site navigation" className="hidden min-[960px]:flex items-center gap-1 lg:gap-1.5">
             {primaryNavLinks.map((item) => {
-              if (item.to.includes('#')) {
-                return (
-                  <a
-                    key={item.to}
-                    href={item.to}
-                    className="px-3 py-2 text-xs lg:text-sm font-semibold text-slate-700 dark:text-[#A1A1AA] hover:text-[#168BFF] dark:hover:text-white rounded-lg transition-colors"
-                  >
-                    {item.label}
-                  </a>
-                );
-              }
+              const isMatched = item.matchPaths
+                ? item.matchPaths.some((p) => location.pathname === p || location.pathname.startsWith(`${p}/`))
+                : item.end
+                ? location.pathname === item.to
+                : location.pathname.startsWith(item.to);
+
               return (
                 <NavLink
                   key={item.to}
                   to={item.to}
                   end={item.end}
-                  className={({ isActive }) =>
-                    `px-3 py-2 text-xs lg:text-sm font-semibold rounded-lg transition-all ${
-                      item.highlight
-                        ? isActive
-                          ? 'bg-[#168BFF] text-white shadow-sm'
-                          : 'border border-[#168BFF]/40 text-[#168BFF] dark:text-[#00C8FF] hover:bg-[#168BFF]/10'
-                        : isActive
-                        ? 'text-[#168BFF] dark:text-white bg-slate-100 dark:bg-white/10 font-bold'
-                        : 'text-slate-700 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-white/5'
+                  data-active={isMatched ? 'true' : 'false'}
+                  className={() =>
+                    `sr-nav-link px-3.5 py-2 text-xs lg:text-sm font-semibold rounded-xl whitespace-nowrap border ${
+                      isMatched
+                        ? 'bg-[#181411] dark:bg-[#168BFF] border-[#181411] dark:border-[#38A0FF] text-white'
+                        : item.highlight
+                        ? 'border-[#EAD8C5] dark:border-[#168BFF]/40 bg-[#FDF1E6] dark:bg-[#168BFF]/10 text-[#181411] dark:text-[#00C8FF] hover:border-[#D49B2A] dark:hover:border-[#00C8FF] hover:bg-white dark:hover:bg-[#168BFF]/18'
+                        : 'border-transparent text-[#6E5A49] dark:text-[#A1A1AA] hover:text-[#181411] dark:hover:text-white hover:bg-[#FFF9F2] dark:hover:bg-white/[0.06] hover:border-[#EAD8C5] dark:hover:border-[#168BFF]/35'
                     }`
                   }
                 >
-                  <span className="flex items-center gap-1.5">
-                    {item.highlight && <Images className="w-3.5 h-3.5" />}
+                  <span className="relative z-10 flex items-center gap-1.5">
+                    {item.highlight && <Images className={`w-3.5 h-3.5 ${isMatched ? 'text-[#D49B2A] dark:text-white' : 'text-[#B47B1B] dark:text-[#00C8FF]'}`} />}
                     {item.label}
                   </span>
                 </NavLink>
@@ -105,27 +96,23 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
             })}
           </nav>
 
-          {/* Top Right Actions: Theme Switcher, Language, Notification, Auth */}
           <div className="hidden min-[840px]:flex items-center gap-2 shrink-0">
-            {/* Sun / Moon Light & Dark Theme Toggle Button */}
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
-              title={theme === 'dark' ? 'Switch to Light Theme (Sun)' : 'Switch to Dark Theme (Moon)'}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#0A0A0A] text-slate-700 dark:text-[#A1A1AA] hover:text-[#168BFF] dark:hover:text-white hover:border-[#168BFF] transition-all"
+              title={theme === 'dark' ? 'Switch to Warm Cream Light Theme' : 'Switch to Dark Theme'}
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] text-[#6E5A49] dark:text-[#A1A1AA] hover:text-[#181411] dark:hover:text-white hover:border-[#D49B2A] dark:hover:border-[#168BFF] transition-all"
             >
               {theme === 'dark' ? (
-                <Sun className="w-4 h-4 text-amber-400 animate-in fade-in duration-200" />
+                <Sun className="w-4 h-4 text-amber-400" />
               ) : (
-                <Moon className="w-4 h-4 text-[#168BFF] animate-in fade-in duration-200" />
+                <Moon className="w-4 h-4 text-[#181411]" />
               )}
             </button>
 
             <LanguagePanel locale={locale} onChangeLocale={onChangeLocale} compact />
-
             <PWAInstallButton compact />
-
             <NotificationBell />
 
             {user ? (
@@ -134,14 +121,14 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
                   <NavLink
                     to="/admin"
                     className={({ isActive }) =>
-                      `inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-xs font-bold transition-colors ${
+                      `inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition-colors ${
                         isActive
-                          ? 'border-[#168BFF] bg-[#168BFF] text-white'
-                          : 'border-[#168BFF]/40 bg-[#168BFF]/10 text-[#168BFF] dark:text-[#00C8FF] hover:border-[#168BFF]'
+                          ? 'border-[#181411] dark:border-[#168BFF] bg-[#181411] dark:bg-[#168BFF] text-white'
+                          : 'border-[#EAD8C5] dark:border-[#168BFF]/40 bg-[#FDF1E6] dark:bg-[#168BFF]/10 text-[#181411] dark:text-[#00C8FF] hover:border-[#D49B2A] dark:hover:border-[#168BFF]'
                       }`
                     }
                   >
-                    <Shield className="w-3.5 h-3.5 text-[#168BFF]" />
+                    <Shield className="w-3.5 h-3.5 text-[#D49B2A] dark:text-[#168BFF]" />
                     <span>Admin</span>
                   </NavLink>
                 )}
@@ -149,9 +136,9 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
                   type="button"
                   onClick={() => void signOutUser()}
                   title={`Signed in as ${profile?.displayName || user.email} — Click to sign out`}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#0A0A0A] px-2.5 py-1.5 text-xs font-semibold text-slate-800 dark:text-white hover:border-[#168BFF] transition-colors"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] px-2.5 py-1.5 text-xs font-semibold text-[#181411] dark:text-white hover:border-[#D49B2A] dark:hover:border-[#168BFF] transition-colors"
                 >
-                  <LogOut className="w-3.5 h-3.5 text-slate-500 dark:text-[#A1A1AA]" />
+                  <LogOut className="w-3.5 h-3.5 text-[#6E5A49] dark:text-[#A1A1AA]" />
                   <span>Sign Out</span>
                 </button>
               </div>
@@ -159,28 +146,25 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
               <button
                 type="button"
                 onClick={() => openAuthModal('login')}
-                title="Optional sign-in for cross-device sync or staff access"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#0A0A0A] px-3 py-1.5 text-xs font-semibold text-slate-800 dark:text-white hover:border-[#168BFF] transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#181411] hover:bg-[#2C241E] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-3.5 py-1.5 text-xs font-semibold text-white transition-colors whitespace-nowrap"
               >
-                <UserCheck className="w-3.5 h-3.5 text-[#168BFF]" />
-                <span>Account</span>
+                <UserCheck className="w-3.5 h-3.5 text-[#D49B2A] dark:text-white" />
+                <span>Sign In</span>
               </button>
             )}
           </div>
 
-          {/* Mobile (<840px) Top Bar Actions */}
           <div className="flex items-center gap-1.5 min-[840px]:hidden">
-            {/* Mobile Theme Toggle Button */}
             <button
               type="button"
               onClick={toggleTheme}
               aria-label={theme === 'dark' ? 'Switch to Light Theme' : 'Switch to Dark Theme'}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#0A0A0A] text-slate-700 dark:text-[#A1A1AA]"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] text-[#181411] dark:text-[#A1A1AA]"
             >
               {theme === 'dark' ? (
                 <Sun className="w-4 h-4 text-amber-400" />
               ) : (
-                <Moon className="w-4 h-4 text-[#168BFF]" />
+                <Moon className="w-4 h-4 text-[#181411]" />
               )}
             </button>
             <LanguagePanel locale={locale} onChangeLocale={onChangeLocale} compact />
@@ -189,14 +173,14 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
               href={BUSINESS_CONFIG.owner.phoneHref}
               onClick={() => trackEvent('call_tap', 'header_mobile')}
               aria-label={`Call ${BUSINESS_CONFIG.owner.name}`}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-[#242424] text-slate-800 dark:text-white bg-slate-50 dark:bg-[#0A0A0A]"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#EAD8C5] dark:border-[#242424] text-[#181411] dark:text-white bg-[#FFF9F2] dark:bg-[#0A0A0A]"
             >
-              <Phone className="w-4 h-4 text-[#168BFF]" />
+              <Phone className="w-4 h-4 text-[#B47B1B] dark:text-[#168BFF]" />
             </a>
             <button
               type="button"
               onClick={() => setMenuOpen((prev) => !prev)}
-              className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-slate-900 dark:bg-white text-white dark:text-slate-900"
+              className="inline-flex h-9 w-9 items-center justify-center rounded-xl bg-[#181411] dark:bg-white text-white dark:text-slate-900"
               aria-label={menuOpen ? 'Close navigation menu' : 'Open navigation menu'}
               aria-expanded={menuOpen}
             >
@@ -208,7 +192,7 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
 
       {menuOpen && (
         <div
-          className="min-[840px]:hidden fixed inset-x-0 top-16 sm:top-[72px] bottom-0 z-50 bg-white dark:bg-[#000000] border-t border-slate-200 dark:border-[#242424] overflow-y-auto px-5 py-6 pb-20 text-slate-900 dark:text-white"
+          className="min-[840px]:hidden fixed inset-x-0 top-16 sm:top-[72px] bottom-0 z-50 bg-[#FFF9F2] dark:bg-[#000000] border-t border-[#EAD8C5] dark:border-[#242424] overflow-y-auto px-5 py-6 pb-20 text-[#1C1612] dark:text-white"
           role="dialog"
           aria-modal="true"
           aria-label="Navigation menu"
@@ -219,76 +203,89 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
                 <Link
                   to="/survey-gpt"
                   onClick={() => setMenuOpen(false)}
-                  className="flex items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-[#168BFF] to-[#00C8FF] px-3 py-3 text-xs font-bold text-white shadow-sm"
+                  className="flex items-center justify-center gap-1.5 rounded-xl bg-[#181411] hover:bg-[#2C241E] dark:bg-gradient-to-r dark:from-[#168BFF] dark:to-[#00C8FF] px-3 py-3 text-xs font-bold text-white shadow-sm"
                 >
-                  <Sparkles className="w-4 h-4" /> SurveyX AI
+                  <Sparkles className="w-4 h-4 text-[#D49B2A] dark:text-white" /> SurveyX AI
                 </Link>
               )}
               <Link
                 to="/gallery"
                 onClick={() => setMenuOpen(false)}
-                className="flex items-center justify-center gap-1.5 rounded-lg border border-[#168BFF]/40 bg-[#168BFF]/10 px-3 py-3 text-xs font-bold text-[#168BFF] dark:text-[#00C8FF] hover:border-[#168BFF]"
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-[#EAD8C5] dark:border-[#168BFF]/40 bg-[#FDF1E6] dark:bg-[#168BFF]/10 px-3 py-3 text-xs font-bold text-[#181411] dark:text-[#00C8FF]"
               >
-                <Images className="w-4 h-4" /> Project Gallery
+                <Images className="w-4 h-4 text-[#B47B1B] dark:text-[#00C8FF]" /> Gallery
+              </Link>
+              <Link
+                to="/app"
+                onClick={() => setMenuOpen(false)}
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] px-3 py-2.5 text-xs font-bold text-[#181411] dark:text-white"
+              >
+                <Smartphone className="w-4 h-4 text-[#B47B1B] dark:text-[#168BFF]" /> App View
               </Link>
               <Link
                 to="/portal"
                 onClick={() => setMenuOpen(false)}
-                className="flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#0A0A0A] px-3 py-2.5 text-xs font-bold text-slate-800 dark:text-white hover:border-[#168BFF]"
+                className="flex items-center justify-center gap-1.5 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] px-3 py-2.5 text-xs font-bold text-[#181411] dark:text-white"
               >
-                <UserCheck className="w-4 h-4 text-[#168BFF]" /> Client Portal
+                <UserCheck className="w-4 h-4 text-blue-600 dark:text-blue-400" /> Client Portal
               </Link>
               <Link
-                to="/gis"
+                to="/settings"
                 onClick={() => setMenuOpen(false)}
-                className="flex items-center justify-center rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#0A0A0A] px-3 py-2.5 text-xs font-semibold text-slate-800 dark:text-white"
+                className="col-span-2 flex items-center justify-center gap-1.5 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] px-3 py-2.5 text-xs font-bold text-[#181411] dark:text-white"
               >
-                GIS Map Explorer
+                <Settings className="w-4 h-4 text-amber-600 dark:text-amber-400" /> Personal Settings (Theme, Text Size, Motion)
               </Link>
-              {isAdmin ? (
+              {isAdmin && (
                 <Link
                   to="/admin"
                   onClick={() => setMenuOpen(false)}
-                  className="flex items-center justify-center gap-1 rounded-lg border border-[#168BFF] bg-[#168BFF]/15 px-3 py-2.5 text-xs font-bold text-[#00C8FF]"
+                  className="col-span-2 flex items-center justify-center gap-1.5 rounded-xl border border-[#181411] dark:border-[#168BFF] bg-[#181411] dark:bg-[#168BFF]/15 px-3 py-2.5 text-xs font-bold text-white dark:text-[#00C8FF]"
                 >
-                  <Shield className="w-3.5 h-3.5" /> Admin Panel
+                  <Shield className="w-3.5 h-3.5 text-[#D49B2A] dark:text-[#00C8FF]" /> Admin Panel
                 </Link>
-              ) : (
-                <PWAInstallButton className="w-full col-span-2" />
               )}
+              <PWAInstallButton className="w-full col-span-2" />
             </div>
 
-            {isAdmin && <PWAInstallButton className="w-full" />}
-
-            <nav aria-label="Mobile navigation" className="flex flex-col divide-y divide-slate-100 dark:divide-[#242424]">
+            <nav aria-label="Mobile navigation" className="flex flex-col divide-y divide-[#EAD8C5] dark:divide-[#242424]">
               {[
-                { to: '/', label: 'Home' },
+                { to: '/', label: 'Home', end: true },
                 { to: '/projects', label: 'Projects' },
-                { to: '/about', label: 'About & Team' },
-                { to: '/gallery', label: 'Work Gallery' },
+                { to: '/how-we-survey', label: 'Working' },
+                { to: '/team', label: 'Team', matchAbout: true },
+                { to: '/contact', label: 'Contact' },
+                { to: '/gallery', label: 'Gallery' },
                 { to: '/services', label: 'Survey Services' },
-                { to: '/how-we-survey', label: 'Working Process' },
                 { to: '/instrument-lab', label: 'Hardware Lab' },
                 { to: '/tools', label: 'Area Calculator' },
-                { to: '/contact', label: 'Contact & Quote' },
-              ].map((item, idx) => (
-                <NavLink
-                  key={item.to}
-                  to={item.to}
-                  end={item.to === '/'}
-                  onClick={() => setMenuOpen(false)}
-                  className={({ isActive }) =>
-                    `flex items-center justify-between py-3 font-display text-base font-semibold transition-colors ${
-                      isActive ? 'text-[#168BFF] font-bold' : 'text-slate-800 dark:text-white hover:text-[#168BFF]'
-                    }`
-                  }
-                >
-                  <span>{item.label}</span>
-                  <span className="text-xs font-medium text-slate-400 dark:text-zinc-500 tabular-nums">
-                    0{idx + 1}
-                  </span>
-                </NavLink>
-              ))}
+              ].map((item, idx) => {
+                const isActive = item.end
+                  ? location.pathname === item.to
+                  : item.matchAbout
+                  ? location.pathname.startsWith('/team') || location.pathname === '/about'
+                  : location.pathname.startsWith(item.to);
+                return (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.end}
+                    onClick={() => setMenuOpen(false)}
+                    className={() =>
+                      `flex items-center justify-between py-3 font-display text-base font-semibold transition-colors ${
+                        isActive
+                          ? 'text-[#181411] dark:text-[#168BFF] font-bold'
+                          : 'text-[#6E5A49] dark:text-white hover:text-[#181411] dark:hover:text-[#168BFF]'
+                      }`
+                    }
+                  >
+                    <span>{item.label}</span>
+                    <span className="text-xs font-medium text-[#8E7763] dark:text-zinc-500 tabular-nums">
+                      0{idx + 1}
+                    </span>
+                  </NavLink>
+                );
+              })}
             </nav>
 
             <div className="space-y-3 pt-2">
@@ -299,7 +296,7 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
                     void signOutUser();
                     setMenuOpen(false);
                   }}
-                  className="flex w-full items-center justify-center gap-2 rounded-md border border-navy px-5 py-3 text-xs font-semibold text-navy"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] px-5 py-3 text-xs font-semibold text-[#181411] dark:text-white"
                 >
                   <LogOut className="w-4 h-4" /> Sign Out ({user.email})
                 </button>
@@ -310,9 +307,9 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
                     openAuthModal('login');
                     setMenuOpen(false);
                   }}
-                  className="flex w-full items-center justify-center gap-2 rounded-md bg-peg px-5 py-3 text-sm font-semibold text-white"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#181411] dark:bg-[#168BFF] px-5 py-3 text-sm font-semibold text-white"
                 >
-                  <UserCheck className="w-4 h-4" /> Sign In / Create Account
+                  <UserCheck className="w-4 h-4 text-[#D49B2A] dark:text-white" /> Sign In / Create Account
                 </button>
               )}
             </div>

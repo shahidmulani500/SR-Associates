@@ -67,7 +67,13 @@ const DEFAULT_STEPS: ProcessStepItem[] = [
   },
 ];
 
-export const SurveyingProcessSection: React.FC = () => {
+interface SurveyingProcessSectionProps {
+  standalone?: boolean;
+}
+
+export const SurveyingProcessSection: React.FC<SurveyingProcessSectionProps> = ({
+  standalone = false,
+}) => {
   const { cmsConfig } = useApp();
   const [steps, setSteps] = useState<ProcessStepItem[]>(DEFAULT_STEPS);
   const [activeIdx, setActiveIdx] = useState(0);
@@ -95,42 +101,49 @@ export const SurveyingProcessSection: React.FC = () => {
   const safeIdx = Math.min(activeIdx, Math.max(0, steps.length - 1));
   const current = steps[safeIdx] || DEFAULT_STEPS[0];
   const progressPct = steps.length > 1 ? Math.round((safeIdx / (steps.length - 1)) * 100) : 100;
+  const HeadingTag = standalone ? 'h1' : 'h2';
 
   return (
     <section
       id="surveying-process"
-      className="relative bg-slate-50 dark:bg-[#050505] border-b border-slate-200 dark:border-[#242424] py-14 lg:py-20 transition-colors duration-200"
+      className={`relative border-b border-[#EAD8C5] dark:border-[#242424] transition-colors duration-200 ${
+        standalone
+          ? 'bg-[#FFF9F2] dark:bg-[#000000] py-12 sm:py-16 lg:py-20'
+          : 'bg-[#FDF1E6]/60 dark:bg-[#050505] py-14 lg:py-20'
+      }`}
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-10">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-          <div className="max-w-2xl space-y-2.5">
-            <p className="font-display text-[11px] font-bold uppercase tracking-[0.22em] text-sky-600 dark:text-[#00C8FF]">
+          <div className="max-w-3xl space-y-2.5">
+            <p className="font-display text-[11px] font-bold uppercase tracking-[0.22em] text-[#B47B1B] dark:text-[#00C8FF]">
               Five-Stage Engineering Methodology
             </p>
-            <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-white">
+            <HeadingTag className="font-display text-3xl sm:text-4xl lg:text-[2.65rem] font-bold tracking-tight text-[#181411] dark:text-white leading-tight">
               {cmsConfig.processTitle || 'How Our Surveying Process Works'}
-            </h2>
-            <p className="text-sm sm:text-base text-slate-600 dark:text-[#A1A1AA] leading-relaxed">
+            </HeadingTag>
+            <p className="text-sm sm:text-base text-[#6E5A49] dark:text-[#A1A1AA] leading-relaxed">
               {cmsConfig.processSubtitle ||
                 'Every survey follows a disciplined five-step engineering sequence from document verification to signed CAD/GIS delivery.'}
             </p>
           </div>
-          <Link
-            to="/how-we-survey"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-600 dark:text-[#00C8FF] hover:text-[#168BFF] dark:hover:text-white transition-colors shrink-0"
-          >
-            Full Interactive Walkthrough <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
+          {!standalone && (
+            <Link
+              to="/how-we-survey"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#B47B1B] dark:text-[#00C8FF] hover:text-[#181411] dark:hover:text-white transition-colors shrink-0"
+            >
+              Full Interactive Walkthrough <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          )}
         </div>
 
         {/* Connected Progress Track + 5 Numbered Step Cards */}
         <div className="relative">
           <div
-            className="hidden lg:block absolute top-6 left-10 right-10 h-0.5 bg-slate-200 dark:bg-[#242424]"
+            className="hidden lg:block absolute top-6 left-10 right-10 h-0.5 bg-[#EAD8C5] dark:bg-[#242424]"
             aria-hidden="true"
           >
             <div
-              className="h-full bg-gradient-to-r from-[#168BFF] to-[#00C8FF] transition-all duration-500"
+              className="h-full bg-gradient-to-r from-[#B47B1B] to-[#D49B2A] dark:from-[#168BFF] dark:to-[#00C8FF] transition-all duration-500"
               style={{ width: `${progressPct}%` }}
             />
           </div>
@@ -146,43 +159,44 @@ export const SurveyingProcessSection: React.FC = () => {
                   type="button"
                   onClick={() => setActiveIdx(idx)}
                   onMouseEnter={() => setActiveIdx(idx)}
-                  className={`text-left rounded-2xl border p-4 transition-all duration-200 flex flex-col justify-between gap-3 ${
+                  className={`text-left rounded-2xl border p-4 transition-all duration-300 flex flex-col justify-between gap-3 ${
                     isActive
-                      ? 'border-[#168BFF] bg-white dark:bg-[#111111] shadow-md dark:shadow-glow'
-                      : 'border-slate-200 dark:border-[#242424] bg-white/80 dark:bg-[#0A0A0A] hover:border-[#168BFF]/50'
+                      ? 'border-[#181411] dark:border-[#168BFF] bg-white dark:bg-[#111111] shadow-lg -translate-y-0.5 dark:shadow-glow'
+                      : 'border-[#EAD8C5] dark:border-[#242424] bg-white/90 dark:bg-[#0A0A0A] hover:border-[#D49B2A] dark:hover:border-[#168BFF]/50 hover:-translate-y-0.5'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span
                       className={`inline-flex h-8 w-8 items-center justify-center rounded-lg font-display text-xs font-bold tabular-nums transition-colors ${
                         isActive
-                          ? 'bg-gradient-to-br from-[#168BFF] to-[#00C8FF] text-white'
+                          ? 'bg-[#181411] dark:bg-gradient-to-br dark:from-[#168BFF] dark:to-[#00C8FF] text-[#D49B2A] dark:text-white'
                           : isPast
-                          ? 'bg-[#168BFF]/15 text-sky-600 dark:text-[#00C8FF]'
-                          : 'bg-slate-100 dark:bg-[#050505] border border-slate-200 dark:border-[#242424] text-slate-600 dark:text-[#A1A1AA]'
+                          ? 'bg-[#FDF1E6] dark:bg-[#168BFF]/15 text-[#B47B1B] dark:text-[#00C8FF]'
+                          : 'bg-[#FFF9F2] dark:bg-[#050505] border border-[#EAD8C5] dark:border-[#242424] text-[#6E5A49] dark:text-[#A1A1AA]'
                       }`}
                     >
                       {num}
                     </span>
                     {isActive && (
-                      <CheckCircle2 className="w-4 h-4 text-[#168BFF] dark:text-[#00C8FF] shrink-0" />
+                      <CheckCircle2 className="w-4 h-4 text-[#B47B1B] dark:text-[#00C8FF] shrink-0" />
                     )}
                   </div>
 
-                  <div className="aspect-[16/10] w-full overflow-hidden rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-100 dark:bg-[#000000]">
+                  <div className="aspect-[4/3] w-full overflow-hidden rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6] dark:bg-[#000000]">
                     <img
                       src={step.imageUrl}
                       alt={step.title}
                       loading="lazy"
+                      decoding="async"
                       className="h-full w-full object-cover transition-transform duration-300 hover:scale-105"
                     />
                   </div>
 
                   <div>
-                    <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white leading-snug">
+                    <h3 className="font-display text-sm font-bold text-[#181411] dark:text-white leading-snug">
                       {step.title}
                     </h3>
-                    <p className="text-[11px] text-slate-600 dark:text-[#A1A1AA] line-clamp-2 mt-1">
+                    <p className="text-[11px] text-[#6E5A49] dark:text-[#A1A1AA] line-clamp-2 mt-1">
                       {step.caption}
                     </p>
                   </div>
@@ -193,43 +207,59 @@ export const SurveyingProcessSection: React.FC = () => {
         </div>
 
         {/* Active Stage Highlight Strip */}
-        <div className="rounded-2xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center shadow-sm dark:shadow-none">
+        <div className="rounded-3xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-5 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center shadow-sm dark:shadow-none">
           <div className="lg:col-span-5">
-            <div className="aspect-[16/10] w-full overflow-hidden rounded-xl border border-slate-200 dark:border-[#242424] bg-slate-100 dark:bg-[#000000] relative">
+            <div className="aspect-[4/3] w-full overflow-hidden rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6] dark:bg-[#000000] relative">
               <img
                 src={current.imageUrl}
                 alt={current.title}
-                className="h-full w-full object-cover"
+                loading="lazy"
+                decoding="async"
+                className="h-full w-full object-cover transition-opacity duration-300"
               />
               {current.isDemo && (
-                <span className="absolute bottom-2.5 left-2.5 rounded bg-black/80 border border-[#242424] px-2.5 py-1 text-[10px] text-[#E4E4E7]">
+                <span className="absolute bottom-2.5 left-2.5 rounded-lg bg-black/80 border border-white/15 px-2.5 py-1 text-[10px] font-medium text-[#E4E4E7] backdrop-blur-sm">
                   Sample Workflow Illustration
                 </span>
               )}
             </div>
           </div>
-          <div className="lg:col-span-7 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sky-600 dark:text-[#00C8FF]">
+          <div className="lg:col-span-7 space-y-3.5">
+            <div className="flex flex-wrap items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#B47B1B] dark:text-[#00C8FF]">
               <span>Stage {String(current.stepNumber).padStart(2, '0')}</span>
-              <span className="text-slate-300 dark:text-[#242424]">•</span>
-              <span className="text-slate-600 dark:text-[#A1A1AA]">{current.subtitle}</span>
+              <span className="text-[#EAD8C5] dark:text-[#242424]">•</span>
+              <span className="text-[#6E5A49] dark:text-[#A1A1AA]">{current.subtitle}</span>
             </div>
-            <h3 className="font-display text-2xl font-bold text-slate-900 dark:text-white">{current.title}</h3>
-            <p className="text-sm text-slate-700 dark:text-white/90 leading-relaxed">{current.caption}</p>
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-[#A1A1AA] leading-relaxed">{current.detail}</p>
+            <h3 className="font-display text-2xl sm:text-3xl font-bold text-[#181411] dark:text-white">
+              {current.title}
+            </h3>
+            <p className="text-sm sm:text-base font-medium text-[#2E2218] dark:text-white/90 leading-relaxed">
+              {current.caption}
+            </p>
+            <p className="text-xs sm:text-sm text-[#6E5A49] dark:text-[#A1A1AA] leading-relaxed">
+              {current.detail}
+            </p>
             <div className="pt-2 flex flex-wrap gap-3">
               <Link
                 to="/contact"
-                className="inline-flex items-center gap-1.5 rounded-lg bg-[#168BFF] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0E74E0] transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#181411] hover:bg-[#2C241E] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-5 py-2.5 text-xs font-bold text-white shadow-sm transition-colors"
               >
-                Book This Survey Workflow <ArrowRight className="w-3.5 h-3.5" />
+                Book This Survey Workflow <ArrowRight className="w-3.5 h-3.5 text-[#D49B2A] dark:text-white" />
               </Link>
               <Link
                 to="/portal"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-4 py-2.5 text-xs font-semibold text-slate-800 dark:text-white hover:border-[#168BFF] transition-colors"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-5 py-2.5 text-xs font-bold text-[#181411] dark:text-white hover:border-[#D49B2A] dark:hover:border-[#168BFF] transition-colors"
               >
                 Track Live Milestones in Portal
               </Link>
+              {standalone && (
+                <Link
+                  to="/instrument-lab"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] px-5 py-2.5 text-xs font-bold text-[#181411] dark:text-white hover:border-[#D49B2A] dark:hover:border-[#168BFF] transition-colors"
+                >
+                  Try Instrument Lab
+                </Link>
+              )}
             </div>
           </div>
         </div>
@@ -237,3 +267,4 @@ export const SurveyingProcessSection: React.FC = () => {
     </section>
   );
 };
+

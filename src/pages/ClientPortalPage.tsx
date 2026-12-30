@@ -902,7 +902,6 @@ export const ClientPortalPage: React.FC = () => {
                 onSelectCoordinate={(lat, lng) => {
                   setReqLat(lat);
                   setReqLng(lng);
-                  pushToast(`Selected GPS ${lat}, ${lng} for your survey request.`, 'info');
                 }}
               />
             </div>
@@ -1573,7 +1572,7 @@ export const ClientPortalPage: React.FC = () => {
                 <iframe
                   title={previewDoc.fileName}
                   src={previewDoc.contentData}
-                  className="w-full h-[65vh] rounded border border-gridline bg-white"
+                  className="w-full h-[65vh] rounded border border-gridline bg-[#FCF8F0]"
                 />
               ) : (
                 <pre className="text-xs font-mono text-navy whitespace-pre-wrap break-words bg-paper-pure p-4 rounded border border-gridline">

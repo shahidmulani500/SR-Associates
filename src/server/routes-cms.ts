@@ -1,5 +1,5 @@
 import crypto from 'node:crypto';
-import type { Express, Request, RequestHandler, Response } from 'express';
+import express, { type Express, type Request, type RequestHandler, type Response } from 'express';
 import { asc, desc, eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
@@ -7,6 +7,7 @@ import {
   cmsRevisions,
   cmsSections,
   cmsSiteConfig,
+  equipmentModels,
   galleryCategories,
   galleryImages,
   processSteps,
@@ -46,6 +47,7 @@ export interface CmsSiteConfigPayload {
   whatsappPrefill: string;
   navVisibility: Record<string, boolean>;
   navLabels: Record<string, string>;
+  equipmentShowcase?: unknown;
 }
 
 export const DEFAULT_CMS_SITE_CONFIG: CmsSiteConfigPayload = {
@@ -94,52 +96,80 @@ const SEED_GALLERY_CATEGORIES = [
   {
     slug: 'total-station-survey',
     title: 'Total Station Survey',
-    description: 'Optical total station angular, prism and reflectorless boundary traversing.',
+    description:
+      'High-precision optical angular and distance measurement for boundary traversing, prism observations, and pinpoint stakeout.',
     sortOrder: 1,
   },
   {
     slug: 'gnss-gps-survey',
     title: 'GNSS / GPS Survey',
-    description: 'Trimble GNSS RTK and DGPS control points and topographical mapping.',
+    description:
+      'Centimeter-accurate Trimble R12i GNSS/RTK and DGPS satellite positioning, control network setup, and rapid terrain capture.',
     sortOrder: 2,
-  },
-  {
-    slug: 'land-measurement',
-    title: 'Land Measurement',
-    description: 'Acre, guntha, hectare, and sq.ft land extent measurement and perimeter demarcation.',
-    sortOrder: 3,
   },
   {
     slug: 'topographic-survey',
     title: 'Topographic Survey',
-    description: 'Ground relief, spot levels, contour intervals, and drainage terrain capture.',
-    sortOrder: 4,
+    description:
+      'Detailed elevation spot levels, contour generation, drainage slopes, and natural or built-feature terrain mapping.',
+    sortOrder: 3,
   },
   {
     slug: 'boundary-survey',
-    title: 'Boundary Survey',
-    description: 'Property boundaries, corner pegging, legal layout verification and setback checks.',
-    sortOrder: 5,
+    title: 'Land and Boundary Survey',
+    description:
+      'Verified acre, guntha, and hectare land measurement, corner pegging, plot demarcation, and 7/12 layout checks.',
+    sortOrder: 4,
   },
   {
     slug: 'construction-survey',
     title: 'Construction Survey',
-    description: 'Centerline layout, column marking, plinth levels, and structural grid stakeout.',
-    sortOrder: 6,
+    description:
+      'Column centerline marking, plinth level transfer, structural grid alignment, and road or canal earthwork levels.',
+    sortOrder: 5,
   },
   {
     slug: 'field-operations',
-    title: 'Field Operations',
-    description: 'On-site surveying deployment, instrument stationing, and client verification.',
-    sortOrder: 7,
-  },
-  {
-    slug: 'completed-projects',
-    title: 'Completed Projects',
-    description: 'Delivered AutoCAD DXF drawings, certified survey blueprints, and verified handovers.',
-    sortOrder: 8,
+    title: 'Field Survey Operations',
+    description:
+      'On-site S.R. Associates field crew deployments, instrument stationing, quality verification, and signed CAD/GIS delivery.',
+    sortOrder: 6,
   },
 ];
+
+const ALLOWED_SECTION_PLACEMENTS = new Set([
+  'homepage',
+  'about',
+  'projects',
+  'team',
+  'gallery',
+  'working_process',
+  'field_operations',
+]);
+
+function parseAssignedSections(raw?: string | null): string[] {
+  if (!raw) return ['gallery'];
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      const cleaned = parsed
+        .map((v) => String(v))
+        .filter((v) => ALLOWED_SECTION_PLACEMENTS.has(v));
+      return cleaned.length > 0 ? Array.from(new Set(cleaned)) : [];
+    }
+  } catch {
+    // ignore malformed json
+  }
+  return ['gallery'];
+}
+
+function normalizeAssignedSectionsInput(input: unknown): string[] {
+  if (!Array.isArray(input)) return ['gallery'];
+  const cleaned = input
+    .map((v) => String(v))
+    .filter((v) => ALLOWED_SECTION_PLACEMENTS.has(v));
+  return Array.from(new Set(cleaned));
+}
 
 const SEED_PROCESS_STEPS = [
   {
@@ -309,12 +339,48 @@ export async function ensureCmsSeeded(): Promise<void> {
           await db.insert(cmsSections).values(SEED_SECTIONS);
         }
 
-        // Ensure the 8 predefined categories exist without preloading any fake/sample images
+        // Ensure the 6 predefined canonical surveying categories exist and stay up to date
         const existingCats = await db.select().from(galleryCategories);
-        const existingSlugs = new Set(existingCats.map((c) => c.slug));
-        const missingCats = SEED_GALLERY_CATEGORIES.filter((c) => !existingSlugs.has(c.slug));
+        const existingBySlug = new Map(existingCats.map((c) => [c.slug, c]));
+        const missingCats = SEED_GALLERY_CATEGORIES.filter((c) => !existingBySlug.has(c.slug));
         if (missingCats.length > 0) {
           await db.insert(galleryCategories).values(missingCats);
+        }
+        for (const cat of SEED_GALLERY_CATEGORIES) {
+          const cur = existingBySlug.get(cat.slug);
+          if (cur && (cur.title !== cat.title || cur.description !== cat.description || cur.sortOrder !== cat.sortOrder || !cur.visible)) {
+            await db
+              .update(galleryCategories)
+              .set({ title: cat.title, description: cat.description, sortOrder: cat.sortOrder, visible: true })
+              .where(eq(galleryCategories.id, cur.id));
+          }
+        }
+        // Hide redundant legacy categories only when they contain zero uploaded images
+        const legacySlugs = [
+          'land-measurement',
+          'completed-projects',
+          'gis-mapping',
+          'topographical-survey',
+          'gps-dgps-survey',
+          'construction-site-survey',
+          'field-team-operations',
+          'contour-survey',
+        ];
+        for (const legacySlug of legacySlugs) {
+          const legacyRow = existingBySlug.get(legacySlug);
+          if (legacyRow && legacyRow.visible) {
+            const imgsInLegacy = await db
+              .select({ id: galleryImages.id })
+              .from(galleryImages)
+              .where(eq(galleryImages.categoryId, legacyRow.id))
+              .limit(1);
+            if (imgsInLegacy.length === 0) {
+              await db
+                .update(galleryCategories)
+                .set({ visible: false })
+                .where(eq(galleryCategories.id, legacyRow.id));
+            }
+          }
         }
 
         // Purge any demo or template images so gallery is genuinely clean and empty by default
@@ -343,12 +409,10 @@ export async function ensureCmsSeeded(): Promise<void> {
 const PRIMARY_GALLERY_SLUG_ORDER: Record<string, number> = {
   'total-station-survey': 1,
   'gnss-gps-survey': 2,
-  'land-measurement': 3,
-  'topographic-survey': 4,
-  'boundary-survey': 5,
-  'construction-survey': 6,
-  'field-operations': 7,
-  'completed-projects': 8,
+  'topographic-survey': 3,
+  'boundary-survey': 4,
+  'construction-survey': 5,
+  'field-operations': 6,
 };
 
 const LEGACY_GALLERY_SLUG_ALIAS: Record<string, string> = {
@@ -357,7 +421,6 @@ const LEGACY_GALLERY_SLUG_ALIAS: Record<string, string> = {
   'construction-site-survey': 'construction-survey',
   'field-team-operations': 'field-operations',
   'contour-survey': 'topographic-survey',
-  'gis-mapping': 'completed-projects',
 };
 
 function dedupeAndOrderGalleryCategories<T extends { slug: string; sortOrder: number }>(cats: T[]): T[] {
@@ -365,18 +428,23 @@ function dedupeAndOrderGalleryCategories<T extends { slug: string; sortOrder: nu
   return cats
     .map((row) => {
       const canonical = LEGACY_GALLERY_SLUG_ALIAS[row.slug] || row.slug;
+      const isCanonical = row.slug === canonical;
       return {
         row,
         canonicalSlug: canonical,
+        isCanonical,
         order: PRIMARY_GALLERY_SLUG_ORDER[canonical] ?? 100 + row.sortOrder,
       };
+    })
+    .sort((a, b) => {
+      if (a.order !== b.order) return a.order - b.order;
+      return a.isCanonical === b.isCanonical ? 0 : a.isCanonical ? -1 : 1;
     })
     .filter((item) => {
       if (seenSlugs.has(item.canonicalSlug)) return false;
       seenSlugs.add(item.canonicalSlug);
       return true;
     })
-    .sort((a, b) => a.order - b.order)
     .map((item) => item.row);
 }
 
@@ -583,8 +651,15 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
             id: galleryImages.id,
             categoryId: galleryImages.categoryId,
             projectTitle: galleryImages.projectTitle,
+            projectName: galleryImages.projectName,
             caption: galleryImages.caption,
             location: galleryImages.location,
+            surveyType: galleryImages.surveyType,
+            dateOfWork: galleryImages.dateOfWork,
+            equipmentUsed: galleryImages.equipmentUsed,
+            additionalInfo: galleryImages.additionalInfo,
+            focalPosition: galleryImages.focalPosition,
+            assignedSections: galleryImages.assignedSections,
             mimeType: galleryImages.mimeType,
             sizeBytes: galleryImages.sizeBytes,
             width: galleryImages.width,
@@ -608,8 +683,15 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
           id: img.id,
           categoryId: img.categoryId,
           projectTitle: img.projectTitle,
+          projectName: img.projectName || '',
           caption: img.caption,
           location: img.location,
+          surveyType: img.surveyType || '',
+          dateOfWork: img.dateOfWork || '',
+          equipmentUsed: img.equipmentUsed || '',
+          additionalInfo: img.additionalInfo || '',
+          focalPosition: img.focalPosition || 'center',
+          assignedSections: parseAssignedSections(img.assignedSections),
           mimeType: img.mimeType,
           sizeBytes: img.sizeBytes,
           width: img.width,
@@ -625,6 +707,7 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
 
       const orderedCats = dedupeAndOrderGalleryCategories(cats);
 
+      res.setHeader('Cache-Control', wantDraft ? 'no-store' : 'public, max-age=15, stale-while-revalidate=60');
       res.json({ categories: orderedCats, images: filteredImages });
     } catch (err) {
       console.error('Public gallery load failed:', err);
@@ -706,8 +789,14 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
         return;
       }
       const buf = Buffer.from(item.dataBase64, 'base64');
+      const etag = `"gal-${id}-${crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16)}"`;
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+      if (req.headers['if-none-match'] === etag) {
+        res.status(304).end();
+        return;
+      }
       res.setHeader('Content-Type', item.mimeType || 'image/webp');
-      res.setHeader('Cache-Control', 'public, max-age=86400');
       res.send(buf);
     } catch {
       res.status(500).end();
@@ -745,8 +834,14 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
         return;
       }
       const buf = Buffer.from(item.dataBase64, 'base64');
+      const etag = `"proc-${id}-${crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16)}"`;
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
+      if (req.headers['if-none-match'] === etag) {
+        res.status(304).end();
+        return;
+      }
       res.setHeader('Content-Type', item.mimeType || 'image/webp');
-      res.setHeader('Cache-Control', 'public, max-age=86400');
       res.send(buf);
     } catch {
       res.status(500).end();
@@ -768,8 +863,15 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
             id: galleryImages.id,
             categoryId: galleryImages.categoryId,
             projectTitle: galleryImages.projectTitle,
+            projectName: galleryImages.projectName,
             caption: galleryImages.caption,
             location: galleryImages.location,
+            surveyType: galleryImages.surveyType,
+            dateOfWork: galleryImages.dateOfWork,
+            equipmentUsed: galleryImages.equipmentUsed,
+            additionalInfo: galleryImages.additionalInfo,
+            focalPosition: galleryImages.focalPosition,
+            assignedSections: galleryImages.assignedSections,
             mimeType: galleryImages.mimeType,
             sizeBytes: galleryImages.sizeBytes,
             width: galleryImages.width,
@@ -827,6 +929,7 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
         images: imgs.map((img) => ({
           ...img,
           hasBinary: undefined,
+          assignedSections: parseAssignedSections(img.assignedSections),
           imageUrl: img.hasBinary ? `/api/media/gallery/${img.id}` : img.imageUrl || '/assets/aistudio/image_3_c3acd1b2.png',
         })),
         processSteps: steps.map((s) => ({
@@ -1164,8 +1267,15 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
       const b = req.body as {
         categoryId?: number;
         projectTitle?: string;
+        projectName?: string;
         caption?: string;
         location?: string;
+        surveyType?: string;
+        dateOfWork?: string;
+        equipmentUsed?: string;
+        additionalInfo?: string;
+        focalPosition?: string;
+        assignedSections?: string[];
         imageBase64?: string;
         mimeType?: string;
         width?: number;
@@ -1199,14 +1309,22 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
         .from(galleryImages)
         .where(eq(galleryImages.categoryId, categoryId));
 
+      const sectionsList = normalizeAssignedSectionsInput(b.assignedSections);
       const cleanBase64 = validation.buffer.toString('base64');
       const inserted = await db
         .insert(galleryImages)
         .values({
           categoryId,
           projectTitle,
-          caption: String(b.caption || '').slice(0, 500),
-          location: String(b.location || 'Daund, Pune').slice(0, 120),
+          projectName: String(b.projectName || '').trim().slice(0, 140),
+          caption: String(b.caption || '').slice(0, 800),
+          location: String(b.location || 'Daund, Pune').slice(0, 140),
+          surveyType: String(b.surveyType || '').slice(0, 120),
+          dateOfWork: String(b.dateOfWork || '').slice(0, 80),
+          equipmentUsed: String(b.equipmentUsed || '').slice(0, 160),
+          additionalInfo: String(b.additionalInfo || '').slice(0, 1000),
+          focalPosition: String(b.focalPosition || 'center').slice(0, 40),
+          assignedSections: JSON.stringify(sectionsList),
           mimeType: validation.mimeType,
           sizeBytes: validation.buffer.length,
           width: typeof b.width === 'number' ? b.width : null,
@@ -1223,8 +1341,15 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
           id: galleryImages.id,
           categoryId: galleryImages.categoryId,
           projectTitle: galleryImages.projectTitle,
+          projectName: galleryImages.projectName,
           caption: galleryImages.caption,
           location: galleryImages.location,
+          surveyType: galleryImages.surveyType,
+          dateOfWork: galleryImages.dateOfWork,
+          equipmentUsed: galleryImages.equipmentUsed,
+          additionalInfo: galleryImages.additionalInfo,
+          focalPosition: galleryImages.focalPosition,
+          assignedSections: galleryImages.assignedSections,
           mimeType: galleryImages.mimeType,
           sizeBytes: galleryImages.sizeBytes,
           width: galleryImages.width,
@@ -1250,6 +1375,7 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
       res.status(201).json({
         image: {
           ...inserted[0],
+          assignedSections: parseAssignedSections(inserted[0].assignedSections),
           imageUrl: `/api/media/gallery/${inserted[0].id}`,
         },
       });
@@ -1276,8 +1402,17 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
       const patch: Partial<typeof galleryImages.$inferInsert> = {};
       if (typeof b.categoryId === 'number' && Number.isFinite(b.categoryId)) patch.categoryId = b.categoryId;
       if (typeof b.projectTitle === 'string' && b.projectTitle.trim()) patch.projectTitle = b.projectTitle.trim().slice(0, 140);
-      if (typeof b.caption === 'string') patch.caption = b.caption.slice(0, 500);
-      if (typeof b.location === 'string') patch.location = b.location.slice(0, 120);
+      if (typeof b.projectName === 'string') patch.projectName = b.projectName.trim().slice(0, 140);
+      if (typeof b.caption === 'string') patch.caption = b.caption.slice(0, 800);
+      if (typeof b.location === 'string') patch.location = b.location.slice(0, 140);
+      if (typeof b.surveyType === 'string') patch.surveyType = b.surveyType.slice(0, 120);
+      if (typeof b.dateOfWork === 'string') patch.dateOfWork = b.dateOfWork.slice(0, 80);
+      if (typeof b.equipmentUsed === 'string') patch.equipmentUsed = b.equipmentUsed.slice(0, 160);
+      if (typeof b.additionalInfo === 'string') patch.additionalInfo = b.additionalInfo.slice(0, 1000);
+      if (typeof b.focalPosition === 'string') patch.focalPosition = b.focalPosition.slice(0, 40);
+      if (Array.isArray(b.assignedSections)) {
+        patch.assignedSections = JSON.stringify(normalizeAssignedSectionsInput(b.assignedSections));
+      }
       if (typeof b.visible === 'boolean') patch.visible = b.visible;
       if (typeof b.isDemo === 'boolean') patch.isDemo = b.isDemo;
       if (b.status === 'draft' || b.status === 'published') patch.status = b.status;
@@ -1300,6 +1435,8 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
         patch.dataBase64 = validation.buffer.toString('base64');
         patch.mimeType = validation.mimeType;
         patch.sizeBytes = validation.buffer.length;
+        if (typeof b.width === 'number') patch.width = b.width;
+        if (typeof b.height === 'number') patch.height = b.height;
         patch.isDemo = false;
       }
 
@@ -1311,10 +1448,19 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
           id: galleryImages.id,
           categoryId: galleryImages.categoryId,
           projectTitle: galleryImages.projectTitle,
+          projectName: galleryImages.projectName,
           caption: galleryImages.caption,
           location: galleryImages.location,
+          surveyType: galleryImages.surveyType,
+          dateOfWork: galleryImages.dateOfWork,
+          equipmentUsed: galleryImages.equipmentUsed,
+          additionalInfo: galleryImages.additionalInfo,
+          focalPosition: galleryImages.focalPosition,
+          assignedSections: galleryImages.assignedSections,
           mimeType: galleryImages.mimeType,
           sizeBytes: galleryImages.sizeBytes,
+          width: galleryImages.width,
+          height: galleryImages.height,
           imageUrl: galleryImages.imageUrl,
           dataBase64: galleryImages.dataBase64,
           isCover: galleryImages.isCover,
@@ -1322,6 +1468,7 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
           visible: galleryImages.visible,
           status: galleryImages.status,
           sortOrder: galleryImages.sortOrder,
+          createdAt: galleryImages.createdAt,
         });
 
       emitRealtimeEvent('cms:updated', { scope: 'gallery' });
@@ -1330,6 +1477,7 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
         image: {
           ...row,
           dataBase64: undefined,
+          assignedSections: parseAssignedSections(row.assignedSections),
           imageUrl: row.dataBase64 ? `/api/media/gallery/${row.id}` : row.imageUrl,
         },
       });
@@ -1734,6 +1882,259 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
       });
     } catch {
       res.status(500).json({ error: 'Could not load document analysis history.' });
+    }
+  });
+
+  // ---------------------------------------------------------------------------
+  // Genuine Equipment 3D Model (.glb / .gltf) Persistent PostgreSQL Storage
+  // ---------------------------------------------------------------------------
+  const MAX_MODEL_BYTES = 16 * 1024 * 1024;
+
+  function parseInstrumentParam(raw: unknown): 'leica' | 'trimble' | null {
+    const val = String(raw || '').toLowerCase();
+    if (val === 'leica' || val === 'trimble') return val;
+    return null;
+  }
+
+  function sanitizeModelFilename(raw: string, instrument: 'leica' | 'trimble', ext: 'glb' | 'gltf'): string {
+    const base = raw
+      .replace(/[/\\]/g, '')
+      .replace(/[^a-zA-Z0-9._-]+/g, '-')
+      .replace(/^-+|-+$/g, '')
+      .slice(0, 80);
+    if (!base) return `${instrument}-model.${ext}`;
+    const lower = base.toLowerCase();
+    if (lower.endsWith(`.${ext}`)) return base;
+    return `${base.replace(/\.(glb|gltf)$/i, '')}.${ext}`;
+  }
+
+  // Public metadata endpoint (never returns binary base64)
+  app.get('/api/equipment/models', async (_req: Request, res: Response) => {
+    try {
+      const rows = await db
+        .select({
+          instrument: equipmentModels.instrument,
+          filename: equipmentModels.filename,
+          format: equipmentModels.format,
+          mimeType: equipmentModels.mimeType,
+          sizeBytes: equipmentModels.sizeBytes,
+          updatedAt: equipmentModels.updatedAt,
+        })
+        .from(equipmentModels);
+
+      res.setHeader('Cache-Control', 'no-store');
+      res.json({
+        models: rows.map((row) => ({
+          instrument: row.instrument,
+          filename: row.filename,
+          format: row.format,
+          mimeType: row.mimeType,
+          sizeBytes: row.sizeBytes,
+          updatedAt: row.updatedAt,
+          url: `/api/equipment/models/${row.instrument}?v=${new Date(row.updatedAt).getTime()}`,
+        })),
+      });
+    } catch (err) {
+      console.error('List 3D models error:', err);
+      res.status(500).json({ error: 'Could not load 3D model records.' });
+    }
+  });
+
+  app.post(
+    '/api/admin/equipment/model/:instrument',
+    requireRole(ADMIN_ROLES),
+    express.raw({
+      type: () => true,
+      limit: '16mb',
+    }),
+    async (req: SessionRequest, res: Response) => {
+      const instrument = parseInstrumentParam(req.params.instrument);
+      if (!instrument) {
+        res.status(400).json({ error: 'Invalid instrument identifier. Use leica or trimble.' });
+        return;
+      }
+      const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      if (buf.length < 16) {
+        res.status(400).json({ error: 'Uploaded file is empty or too small to be a valid 3D model.' });
+        return;
+      }
+      if (buf.length > MAX_MODEL_BYTES) {
+        res.status(400).json({ error: '3D model must be 16 MB or smaller.' });
+        return;
+      }
+
+      const origHeader = String(req.headers['x-model-filename'] || '');
+      let decodedHeader = origHeader;
+      try {
+        decodedHeader = decodeURIComponent(origHeader);
+      } catch {
+        decodedHeader = origHeader;
+      }
+      const origLower = decodedHeader.toLowerCase();
+      const contentTypeHeader = String(req.headers['content-type'] || '').toLowerCase();
+      const isGlbMagic = buf.subarray(0, 4).toString('ascii') === 'glTF';
+      let ext: 'glb' | 'gltf' | null = null;
+
+      if (isGlbMagic) {
+        ext = 'glb';
+      } else if (
+        origLower.endsWith('.gltf') ||
+        contentTypeHeader.includes('gltf+json') ||
+        contentTypeHeader.includes('json')
+      ) {
+        try {
+          const parsed = JSON.parse(buf.toString('utf8')) as { asset?: { version?: string } };
+          if (parsed && typeof parsed === 'object' && typeof parsed.asset?.version === 'string') {
+            ext = 'gltf';
+          }
+        } catch {
+          ext = null;
+        }
+      }
+
+      if (!ext) {
+        res.status(400).json({
+          error: 'Invalid 3D model file. Please upload a genuine binary .glb or valid JSON .gltf file.',
+        });
+        return;
+      }
+
+      const filename = sanitizeModelFilename(decodedHeader, instrument, ext);
+      const mimeType = ext === 'glb' ? 'model/gltf-binary' : 'model/gltf+json';
+      const now = new Date();
+      const dataBase64 = buf.toString('base64');
+
+      try {
+        await db
+          .insert(equipmentModels)
+          .values({
+            instrument,
+            filename,
+            format: ext,
+            mimeType,
+            sizeBytes: buf.length,
+            dataBase64,
+            uploadedByUid: req.sqlUser?.uid || null,
+            updatedAt: now,
+          })
+          .onConflictDoUpdate({
+            target: equipmentModels.instrument,
+            set: {
+              filename,
+              format: ext,
+              mimeType,
+              sizeBytes: buf.length,
+              dataBase64,
+              uploadedByUid: req.sqlUser?.uid || null,
+              updatedAt: now,
+            },
+          });
+
+        const url = `/api/equipment/models/${instrument}?v=${now.getTime()}`;
+
+        await db.insert(adminActionLogs).values({
+          adminUid: req.sqlUser!.uid,
+          adminEmail: req.sqlUser!.email,
+          action: 'UPLOAD_EQUIPMENT_MODEL',
+          targetType: 'equipment_model',
+          targetId: instrument,
+          payloadSummary: `${filename} (${Math.round(buf.length / 1024)} KB, persisted in DB)`,
+        });
+
+        emitRealtimeEvent('cms:updated', { scope: 'equipment', instrument });
+
+        res.json({
+          ok: true,
+          url,
+          filename,
+          sizeBytes: buf.length,
+          format: ext,
+          mimeType,
+          updatedAt: now.toISOString(),
+          instrument,
+        });
+      } catch (err) {
+        console.error('Upload 3D model error:', err);
+        res.status(500).json({ error: 'Could not persist uploaded 3D model to database.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/admin/equipment/model/:instrument',
+    requireRole(ADMIN_ROLES),
+    async (req: SessionRequest, res: Response) => {
+      const instrument = parseInstrumentParam(req.params.instrument);
+      if (!instrument) {
+        res.status(400).json({ error: 'Invalid instrument identifier.' });
+        return;
+      }
+      try {
+        await db.delete(equipmentModels).where(eq(equipmentModels.instrument, instrument));
+        await db.insert(adminActionLogs).values({
+          adminUid: req.sqlUser!.uid,
+          adminEmail: req.sqlUser!.email,
+          action: 'DELETE_EQUIPMENT_MODEL',
+          targetType: 'equipment_model',
+          targetId: instrument,
+          payloadSummary: `Deleted persisted 3D model for ${instrument}`,
+        });
+        emitRealtimeEvent('cms:updated', { scope: 'equipment', instrument });
+        res.json({ ok: true });
+      } catch (err) {
+        console.error('Delete 3D model error:', err);
+        res.status(500).json({ error: 'Could not remove 3D model.' });
+      }
+    }
+  );
+
+  app.get('/api/equipment/models/:name', async (req: Request, res: Response) => {
+    const rawName = String(req.params.name || '').trim().toLowerCase();
+    let instrument: 'leica' | 'trimble' | null = null;
+    if (rawName === 'leica' || rawName.startsWith('leica-')) instrument = 'leica';
+    else if (rawName === 'trimble' || rawName.startsWith('trimble-')) instrument = 'trimble';
+
+    if (!instrument) {
+      res.status(404).json({ error: 'Model not found.' });
+      return;
+    }
+
+    try {
+      const rows = await db
+        .select({
+          filename: equipmentModels.filename,
+          mimeType: equipmentModels.mimeType,
+          format: equipmentModels.format,
+          dataBase64: equipmentModels.dataBase64,
+          updatedAt: equipmentModels.updatedAt,
+        })
+        .from(equipmentModels)
+        .where(eq(equipmentModels.instrument, instrument))
+        .limit(1);
+
+      const row = rows[0];
+      if (!row || !row.dataBase64) {
+        res.status(404).json({ error: 'No 3D model uploaded yet for this instrument.' });
+        return;
+      }
+
+      const buf = Buffer.from(row.dataBase64, 'base64');
+      const etag = `"model-${instrument}-${new Date(row.updatedAt).getTime()}"`;
+      res.setHeader('ETag', etag);
+      res.setHeader('Cache-Control', 'public, max-age=3600, must-revalidate');
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader(
+        'Content-Type',
+        row.mimeType || (row.format === 'glb' ? 'model/gltf-binary' : 'model/gltf+json')
+      );
+      if (req.headers['if-none-match'] === etag) {
+        res.status(304).end();
+        return;
+      }
+      res.send(buf);
+    } catch (err) {
+      console.error('Serve 3D model error:', err);
+      res.status(500).json({ error: 'Failed to retrieve 3D model.' });
     }
   });
 }

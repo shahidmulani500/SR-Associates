@@ -20,9 +20,11 @@ import {
   Trash2,
   Undo2,
   Upload,
+  X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { apiFetch } from '../../lib/api';
+import { invalidateGalleryCache } from '../../lib/galleryCache';
 import type {
   CmsRevisionItem,
   CmsSectionItem,
@@ -30,6 +32,7 @@ import type {
   GalleryCategoryItem,
   GalleryImageItem,
   ProcessStepItem,
+  WebsiteSectionPlacement,
 } from '../../types/platform';
 
 type CmsSubTab = 'site' | 'sections' | 'gallery' | 'process' | 'revisions';
@@ -41,7 +44,31 @@ interface ProcessedImageResult {
   height: number;
 }
 
-async function optimizeImageFile(file: File, maxWidth = 1600): Promise<ProcessedImageResult> {
+const FOCAL_POSITIONS = [
+  { value: 'center', label: 'Center (Balanced)' },
+  { value: 'top', label: 'Top' },
+  { value: 'center 25%', label: 'Upper Center' },
+  { value: 'center 75%', label: 'Lower Center' },
+  { value: 'bottom', label: 'Bottom' },
+  { value: 'left', label: 'Left' },
+  { value: 'right', label: 'Right' },
+];
+
+const WEBSITE_PLACEMENTS: Array<{ id: WebsiteSectionPlacement; label: string }> = [
+  { id: 'gallery', label: 'Work Gallery' },
+  { id: 'homepage', label: 'Homepage' },
+  { id: 'field_operations', label: 'Explore Work' },
+  { id: 'projects', label: 'Projects Page' },
+  { id: 'about', label: 'About Section' },
+  { id: 'team', label: 'Team Section' },
+  { id: 'working_process', label: 'Working Process' },
+];
+
+/**
+ * Resize overly large camera originals without cropping (preserves exact original aspect ratio).
+ * Display-time 4:3 framing is controlled non-destructively via focalPosition + aspect-[4/3].
+ */
+async function optimizeImageFile(file: File, maxWidth = 1800): Promise<ProcessedImageResult> {
   const validTypes = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
   if (!validTypes.has(file.type)) {
     throw new Error(`Unsupported file type "${file.type}". Please choose JPG, PNG, or WebP.`);
@@ -67,10 +94,10 @@ async function optimizeImageFile(file: File, maxWidth = 1600): Promise<Processed
     new Promise<Blob | null>((resolve) => canvas.toBlob((blob) => resolve(blob), mime, quality));
 
   let outMime = 'image/webp';
-  let blob = await tryEncode('image/webp', 0.86);
+  let blob = await tryEncode('image/webp', 0.88);
   if (!blob || blob.type !== 'image/webp') {
     outMime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-    blob = await tryEncode(outMime, 0.88);
+    blob = await tryEncode(outMime, 0.9);
   }
   if (!blob) {
     throw new Error('Could not encode image.');
@@ -134,20 +161,38 @@ export const CmsManagerPanel: React.FC = () => {
   const [confirmDeleteSecId, setConfirmDeleteSecId] = useState<number | null>(null);
   const [dragSecId, setDragSecId] = useState<number | null>(null);
 
-  // Gallery state
+  // Gallery upload & management state
   const [activeCatFilter, setActiveCatFilter] = useState<number | 'all'>('all');
   const [newCatTitle, setNewCatTitle] = useState('');
   const [newCatDesc, setNewCatDesc] = useState('');
   const [uploadCatId, setUploadCatId] = useState<number>(0);
+  const [uploadProjectName, setUploadProjectName] = useState('');
   const [uploadTitle, setUploadTitle] = useState('');
+  const [uploadSurveyType, setUploadSurveyType] = useState('');
+  const [uploadDateOfWork, setUploadDateOfWork] = useState('');
+  const [uploadEquipmentUsed, setUploadEquipmentUsed] = useState('Leica TS10 / Trimble GPS R12i');
   const [uploadLocation, setUploadLocation] = useState('Daund, Pune');
   const [uploadCaption, setUploadCaption] = useState('');
+  const [uploadAdditionalInfo, setUploadAdditionalInfo] = useState('');
+  const [uploadFocalPosition, setUploadFocalPosition] = useState('center');
+  const [uploadAssignedSections, setUploadAssignedSections] = useState<WebsiteSectionPlacement[]>([
+    'gallery',
+    'field_operations',
+  ]);
   const [uploadIsCover, setUploadIsCover] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<'published' | 'draft'>('published');
+  const [stagedFiles, setStagedFiles] = useState<Array<{ file: File; previewUrl: string }>>([]);
   const [uploadingCount, setUploadingCount] = useState(0);
   const [confirmDeleteImgId, setConfirmDeleteImgId] = useState<number | null>(null);
   const [dragImgId, setDragImgId] = useState<number | null>(null);
   const [dragStepId, setDragStepId] = useState<number | null>(null);
+
+  // Cleanup staged file preview URLs on unmount
+  useEffect(() => {
+    return () => {
+      stagedFiles.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+    };
+  }, [stagedFiles]);
 
   const loadCms = useCallback(async () => {
     setLoading(true);
@@ -165,7 +210,16 @@ export const CmsManagerPanel: React.FC = () => {
       setDraftConfig(data.draftConfig);
       setSections(data.sections || []);
       setCategories(data.categories || []);
-      setImages(data.images || []);
+      setImages(
+        (data.images || []).map((img) => ({
+          ...img,
+          focalPosition: img.focalPosition || 'center',
+          assignedSections:
+            Array.isArray(img.assignedSections) && img.assignedSections.length > 0
+              ? img.assignedSections
+              : ['gallery'],
+        }))
+      );
       setSteps(data.processSteps || []);
       setRevisions(data.revisions || []);
       if (data.categories?.length && !uploadCatId) {
@@ -183,19 +237,18 @@ export const CmsManagerPanel: React.FC = () => {
   }, [loadCms]);
 
   const saveConfig = async (publishNow: boolean) => {
+    if (saving) return;
     setSaving(true);
     try {
       await apiFetch('/api/admin/cms/config', {
         method: 'PATCH',
         body: JSON.stringify({ config: draftConfig, publishNow }),
       });
+      invalidateGalleryCache();
       await Promise.all([loadCms(), refreshCms()]);
-      pushToast(
-        publishNow
-          ? 'Website CMS changes saved and published live.'
-          : 'Website CMS edits saved to Draft.',
-        'success'
-      );
+      if (publishNow) {
+        pushToast('Website CMS changes published live.', 'success');
+      }
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Save failed.', 'error');
     } finally {
@@ -204,9 +257,11 @@ export const CmsManagerPanel: React.FC = () => {
   };
 
   const publishAllLive = async () => {
+    if (saving) return;
     setSaving(true);
     try {
       await apiFetch('/api/admin/cms/publish', { method: 'POST' });
+      invalidateGalleryCache();
       await Promise.all([loadCms(), refreshCms()]);
       pushToast('All draft website sections, gallery items, and settings published live.', 'success');
     } catch (err) {
@@ -217,11 +272,13 @@ export const CmsManagerPanel: React.FC = () => {
   };
 
   const undoLastChange = async () => {
+    if (saving) return;
     setSaving(true);
     try {
       const res = await apiFetch<{ restoredSummary?: string }>('/api/admin/cms/undo', {
         method: 'POST',
       });
+      invalidateGalleryCache();
       await Promise.all([loadCms(), refreshCms()]);
       pushToast(`Restored revision: ${res.restoredSummary || 'Previous draft'}`, 'info');
     } catch (err) {
@@ -231,21 +288,41 @@ export const CmsManagerPanel: React.FC = () => {
     }
   };
 
-  // Multi-image upload handler (JPG, PNG, WebP -> compressed WebP/JPEG stored in Cloud SQL)
-  const handleMultiGalleryUpload = async (fileList: FileList | null) => {
+  const stageFilesForPreview = (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
+    const valid = Array.from(fileList).filter((f) =>
+      ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(f.type)
+    );
+    if (valid.length === 0) {
+      pushToast('Please choose JPG, PNG, or WebP surveying photographs.', 'error');
+      return;
+    }
+    const entries = valid.map((file) => ({
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }));
+    setStagedFiles((prev) => [...prev, ...entries]);
+  };
+
+  const clearStagedFiles = () => {
+    stagedFiles.forEach((s) => URL.revokeObjectURL(s.previewUrl));
+    setStagedFiles([]);
+  };
+
+  const uploadStagedFiles = async () => {
+    if (stagedFiles.length === 0) return;
     const catId = uploadCatId || categories[0]?.id;
     if (!catId) {
       pushToast('Select a gallery category first.', 'error');
       return;
     }
 
-    const files = Array.from(fileList);
-    setUploadingCount(files.length);
+    const catTitle = categories.find((c) => c.id === catId)?.title || '';
+    setUploadingCount(stagedFiles.length);
     let successCount = 0;
 
-    for (let i = 0; i < files.length; i++) {
-      const file = files[i];
+    for (let i = 0; i < stagedFiles.length; i++) {
+      const { file } = stagedFiles[i];
       try {
         const optimized = await optimizeImageFile(file);
         const derivedTitle =
@@ -257,9 +334,20 @@ export const CmsManagerPanel: React.FC = () => {
           method: 'POST',
           body: JSON.stringify({
             categoryId: catId,
-            projectTitle: files.length > 1 && uploadTitle.trim() ? `${uploadTitle.trim()} (${i + 1})` : derivedTitle,
+            projectTitle:
+              stagedFiles.length > 1 && uploadTitle.trim()
+                ? `${uploadTitle.trim()} (${i + 1})`
+                : derivedTitle,
+            projectName: uploadProjectName.trim() || derivedTitle,
+            surveyType: uploadSurveyType.trim() || catTitle,
+            dateOfWork: uploadDateOfWork.trim(),
+            equipmentUsed: uploadEquipmentUsed.trim(),
             caption: uploadCaption.trim() || 'Uploaded field surveying photograph.',
+            additionalInfo: uploadAdditionalInfo.trim(),
             location: uploadLocation.trim() || 'Daund, Pune',
+            focalPosition: uploadFocalPosition || 'center',
+            assignedSections:
+              uploadAssignedSections.length > 0 ? uploadAssignedSections : ['gallery'],
             imageBase64: optimized.base64,
             mimeType: optimized.mimeType,
             width: optimized.width,
@@ -279,9 +367,12 @@ export const CmsManagerPanel: React.FC = () => {
 
     setUploadingCount(0);
     if (successCount > 0) {
+      clearStagedFiles();
       setUploadTitle('');
+      setUploadProjectName('');
       setUploadCaption('');
-      pushToast(`Uploaded ${successCount} image(s) into Cloud SQL gallery.`, 'success');
+      setUploadAdditionalInfo('');
+      invalidateGalleryCache();
       await Promise.all([loadCms(), refreshCms()]);
     }
   };
@@ -296,7 +387,7 @@ export const CmsManagerPanel: React.FC = () => {
           mimeType: optimized.mimeType,
         }),
       });
-      pushToast('Replaced gallery photo successfully.', 'success');
+      invalidateGalleryCache();
       await Promise.all([loadCms(), refreshCms()]);
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Replace image failed.', 'error');
@@ -313,7 +404,6 @@ export const CmsManagerPanel: React.FC = () => {
           mimeType: optimized.mimeType,
         }),
       });
-      pushToast('Replaced process step illustration.', 'success');
       await loadCms();
     } catch (err) {
       pushToast(err instanceof Error ? err.message : 'Could not replace step photo.', 'error');
@@ -329,12 +419,16 @@ export const CmsManagerPanel: React.FC = () => {
     const [moved] = next.splice(fromIdx, 1);
     next.splice(toIdx, 0, moved);
     setSections(next);
-    await apiFetch('/api/admin/cms/sections/reorder', {
-      method: 'POST',
-      body: JSON.stringify({ orderedIds: next.map((s) => s.id) }),
-    });
-    await refreshCms();
-    pushToast('Updated section order.', 'success');
+    try {
+      await apiFetch('/api/admin/cms/sections/reorder', {
+        method: 'POST',
+        body: JSON.stringify({ orderedIds: next.map((s) => s.id) }),
+      });
+      await refreshCms();
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Could not update section order.', 'error');
+      await loadCms();
+    }
   };
 
   const moveSectionOffset = async (idx: number, delta: -1 | 1) => {
@@ -352,11 +446,22 @@ export const CmsManagerPanel: React.FC = () => {
     const [moved] = next.splice(fromIdx, 1);
     next.splice(toIdx, 0, moved);
     setImages(next);
-    await apiFetch('/api/admin/gallery/images/reorder', {
-      method: 'POST',
-      body: JSON.stringify({ orderedIds: next.map((i) => i.id) }),
-    });
-    pushToast('Updated gallery display order.', 'success');
+    try {
+      await apiFetch('/api/admin/gallery/images/reorder', {
+        method: 'POST',
+        body: JSON.stringify({ orderedIds: next.map((i) => i.id) }),
+      });
+      invalidateGalleryCache();
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Could not reorder gallery photos.', 'error');
+      await loadCms();
+    }
+  };
+
+  const moveGalleryOffset = async (idx: number, delta: -1 | 1, subset: GalleryImageItem[]) => {
+    const target = idx + delta;
+    if (target < 0 || target >= subset.length) return;
+    await reorderGalleryImages(subset[idx].id, subset[target].id);
   };
 
   const reorderProcessSteps = async (fromId: number, toId: number) => {
@@ -369,17 +474,21 @@ export const CmsManagerPanel: React.FC = () => {
     next.splice(toIdx, 0, moved);
     const renumbered = next.map((s, idx) => ({ ...s, stepNumber: idx + 1 }));
     setSteps(renumbered);
-    await apiFetch('/api/admin/process-steps/reorder', {
-      method: 'POST',
-      body: JSON.stringify({ orderedIds: renumbered.map((s) => s.id) }),
-    });
-    pushToast('Reordered surveying process steps.', 'success');
+    try {
+      await apiFetch('/api/admin/process-steps/reorder', {
+        method: 'POST',
+        body: JSON.stringify({ orderedIds: renumbered.map((s) => s.id) }),
+      });
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Could not reorder process steps.', 'error');
+      await loadCms();
+    }
   };
 
   if (loading) {
     return (
-      <div className="rounded-2xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-12 flex items-center justify-center gap-2 text-xs text-slate-600 dark:text-[#A1A1AA]">
-        <Loader2 className="w-4 h-4 animate-spin text-[#168BFF]" />
+      <div className="rounded-2xl border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] p-12 flex items-center justify-center gap-2 text-xs text-[#614F3D] dark:text-[#A1A1AA]">
+        <Loader2 className="w-4 h-4 animate-spin text-[#8C5828] dark:text-[#168BFF]" />
         Loading Website CMS Studio…
       </div>
     );
@@ -391,25 +500,31 @@ export const CmsManagerPanel: React.FC = () => {
       : images.filter((img) => img.categoryId === activeCatFilter);
 
   const inputClass =
-    'rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-3 py-2 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-[#168BFF] focus:outline-none';
+    'rounded-lg border border-[#DCCCB4] dark:border-[#242424] bg-[#F6EFE2] dark:bg-[#050505] px-3 py-2 text-[#241A12] dark:text-white placeholder:text-[#85705B] dark:placeholder:text-zinc-500 focus:border-[#8C5828] dark:focus:border-[#168BFF] focus:outline-none';
   const compactInputClass =
-    'rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-2.5 py-1.5 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-[#168BFF] focus:outline-none';
+    'rounded-lg border border-[#DCCCB4] dark:border-[#242424] bg-[#F6EFE2] dark:bg-[#050505] px-2.5 py-1.5 text-[#241A12] dark:text-white placeholder:text-[#85705B] dark:placeholder:text-zinc-500 focus:border-[#8C5828] dark:focus:border-[#168BFF] focus:outline-none';
   const cardClass =
-    'rounded-2xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] shadow-sm dark:shadow-none';
-  const labelTextClass = 'text-[11px] font-semibold text-slate-600 dark:text-[#A1A1AA]';
+    'rounded-2xl border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] shadow-sm dark:shadow-none';
+  const labelTextClass = 'text-[11px] font-semibold text-[#614F3D] dark:text-[#A1A1AA]';
+
+  const toggleUploadPlacement = (placement: WebsiteSectionPlacement) => {
+    setUploadAssignedSections((prev) =>
+      prev.includes(placement) ? prev.filter((p) => p !== placement) : [...prev, placement]
+    );
+  };
 
   return (
     <div className="space-y-5 text-xs">
       {/* Top CMS Publishing & Draft Preview Bar */}
       <div className={`${cardClass} p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4`}>
         <div className="space-y-1">
-          <p className="font-display text-[11px] font-bold uppercase tracking-[0.2em] text-[#168BFF] dark:text-[#00C8FF]">
+          <p className="font-display text-[11px] font-bold uppercase tracking-[0.2em] text-[#8C5828] dark:text-[#00C8FF]">
             Website Control Studio
           </p>
-          <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
-            Edit Website Copy, 8-Category Gallery, Process Steps &amp; Visibility
+          <h2 className="font-display text-lg font-bold text-[#241A12] dark:text-white">
+            Edit Website Copy, 6-Category Gallery, Photo Placements &amp; Visibility
           </h2>
-          <p className="text-[11px] text-slate-600 dark:text-[#A1A1AA]">
+          <p className="text-[11px] text-[#614F3D] dark:text-[#A1A1AA]">
             Save edits to Draft first, preview live on the site without affecting visitors, then publish when verified.
           </p>
         </div>
@@ -429,8 +544,8 @@ export const CmsManagerPanel: React.FC = () => {
             }}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 font-semibold transition-colors ${
               cmsPreviewMode === 'draft'
-                ? 'border-[#168BFF] dark:border-[#00C8FF] bg-[#168BFF]/10 dark:bg-[#00C8FF]/15 text-[#168BFF] dark:text-[#00C8FF]'
-                : 'border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#111111] text-slate-800 dark:text-white hover:border-[#168BFF]'
+                ? 'border-[#8C5828] dark:border-[#00C8FF] bg-[#8C5828]/15 dark:bg-[#00C8FF]/15 text-[#8C5828] dark:text-[#00C8FF]'
+                : 'border-[#DCCCB4] dark:border-[#242424] bg-[#EDE3D0] dark:bg-[#111111] text-[#241A12] dark:text-white hover:border-[#8C5828] dark:hover:border-[#168BFF]'
             }`}
           >
             <Eye className="w-3.5 h-3.5" />
@@ -439,7 +554,7 @@ export const CmsManagerPanel: React.FC = () => {
 
           <Link
             to="/"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#111111] px-3 py-2 font-semibold text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCCCB4] dark:border-[#242424] bg-[#EDE3D0] dark:bg-[#111111] px-3 py-2 font-semibold text-[#614F3D] dark:text-[#A1A1AA] hover:text-[#241A12] dark:hover:text-white"
           >
             Open Public Site
           </Link>
@@ -448,16 +563,16 @@ export const CmsManagerPanel: React.FC = () => {
             type="button"
             disabled={saving}
             onClick={() => void undoLastChange()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#111111] px-3 py-2 font-semibold text-slate-800 dark:text-white hover:border-[#168BFF] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCCCB4] dark:border-[#242424] bg-[#EDE3D0] dark:bg-[#111111] px-3 py-2 font-semibold text-[#241A12] dark:text-white hover:border-[#8C5828] dark:hover:border-[#168BFF] disabled:opacity-50"
           >
-            <Undo2 className="w-3.5 h-3.5 text-slate-500 dark:text-[#A1A1AA]" /> Undo
+            <Undo2 className="w-3.5 h-3.5 text-[#614F3D] dark:text-[#A1A1AA]" /> Undo
           </button>
 
           <button
             type="button"
             disabled={saving}
             onClick={() => void saveConfig(false)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#168BFF]/50 bg-sky-50 dark:bg-[#050505] px-3.5 py-2 font-semibold text-[#168BFF] dark:text-[#00C8FF] hover:bg-[#168BFF]/15 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#8C5828]/50 dark:border-[#168BFF]/50 bg-[#EDE3D0] dark:bg-[#050505] px-3.5 py-2 font-semibold text-[#8C5828] dark:text-[#00C8FF] hover:bg-[#8C5828]/15 dark:hover:bg-[#168BFF]/15 disabled:opacity-50"
           >
             <Save className="w-3.5 h-3.5" /> Save Draft
           </button>
@@ -466,7 +581,7 @@ export const CmsManagerPanel: React.FC = () => {
             type="button"
             disabled={saving}
             onClick={() => void publishAllLive()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-[#168BFF] px-4 py-2 font-semibold text-white hover:bg-[#0E74E0] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#8C5828] hover:bg-[#6E431C] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-4 py-2 font-semibold text-white disabled:opacity-50"
           >
             {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Rocket className="w-3.5 h-3.5" />}
             Publish Live
@@ -475,12 +590,12 @@ export const CmsManagerPanel: React.FC = () => {
       </div>
 
       {/* CMS Sub-Navigation */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 dark:border-[#242424] pb-3">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-[#DCCCB4] dark:border-[#242424] pb-3">
         {(
           [
             { id: 'site', label: 'Hero, Accents & WhatsApp', icon: <Layers className="w-3.5 h-3.5" /> },
             { id: 'sections', label: `Sections & Order (${sections.length})`, icon: <ListOrdered className="w-3.5 h-3.5" /> },
-            { id: 'gallery', label: `Work Gallery (${images.length})`, icon: <ImageIcon className="w-3.5 h-3.5" /> },
+            { id: 'gallery', label: `Work Gallery & Photos (${images.length})`, icon: <ImageIcon className="w-3.5 h-3.5" /> },
             { id: 'process', label: `5-Step Process (${steps.length})`, icon: <CheckCircle2 className="w-3.5 h-3.5" /> },
             { id: 'revisions', label: `Revisions (${revisions.length})`, icon: <History className="w-3.5 h-3.5" /> },
           ] as Array<{ id: CmsSubTab; label: string; icon: React.ReactNode }>
@@ -491,8 +606,8 @@ export const CmsManagerPanel: React.FC = () => {
             onClick={() => setSubTab(t.id)}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 font-semibold border transition-colors ${
               subTab === t.id
-                ? 'border-[#168BFF] bg-[#168BFF]/10 dark:bg-[#168BFF]/15 text-[#168BFF] dark:text-white'
-                : 'border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white'
+                ? 'border-[#8C5828] dark:border-[#168BFF] bg-[#8C5828]/15 dark:bg-[#168BFF]/15 text-[#8C5828] dark:text-white'
+                : 'border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] text-[#614F3D] dark:text-[#A1A1AA] hover:text-[#241A12] dark:hover:text-white'
             }`}
           >
             {t.icon}
@@ -503,7 +618,7 @@ export const CmsManagerPanel: React.FC = () => {
         <button
           type="button"
           onClick={() => void loadCms()}
-          className="ml-auto inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] px-3 py-2 text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white"
+          className="ml-auto inline-flex items-center gap-1 rounded-lg border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] px-3 py-2 text-[#614F3D] dark:text-[#A1A1AA] hover:text-[#241A12] dark:hover:text-white"
         >
           <RefreshCw className="w-3.5 h-3.5" /> Reload
         </button>
@@ -513,7 +628,7 @@ export const CmsManagerPanel: React.FC = () => {
       {subTab === 'site' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
           <div className={`lg:col-span-7 ${cardClass} p-5 space-y-4`}>
-            <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">Hero, Titles &amp; Core Copy</h3>
+            <h3 className="font-display text-base font-bold text-[#241A12] dark:text-white">Hero, Titles &amp; Core Copy</h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="block space-y-1">
@@ -588,7 +703,7 @@ export const CmsManagerPanel: React.FC = () => {
               </label>
             </div>
 
-            <div className="border-t border-slate-200 dark:border-[#242424] pt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="border-t border-[#DCCCB4] dark:border-[#242424] pt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="block space-y-1">
                 <span className={labelTextClass}>Gallery Heading</span>
                 <input
@@ -624,46 +739,46 @@ export const CmsManagerPanel: React.FC = () => {
           <div className="lg:col-span-5 space-y-5">
             {/* Accent Colors & Feature Toggles */}
             <div className={`${cardClass} p-5 space-y-4`}>
-              <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">Brand Accents &amp; Features</h3>
+              <h3 className="font-display text-base font-bold text-[#241A12] dark:text-white">Brand Accents &amp; Features</h3>
 
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1">
                   <span className={labelTextClass}>Primary Accent</span>
-                  <div className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-2.5 py-1.5">
+                  <div className="flex items-center gap-2 rounded-lg border border-[#DCCCB4] dark:border-[#242424] bg-[#F6EFE2] dark:bg-[#050505] px-2.5 py-1.5">
                     <input
                       type="color"
                       value={draftConfig.primaryAccent}
                       onChange={(e) => setDraftConfig({ ...draftConfig, primaryAccent: e.target.value })}
                       className="h-6 w-8 cursor-pointer bg-transparent border-0"
                     />
-                    <span className="font-mono text-slate-800 dark:text-white">{draftConfig.primaryAccent}</span>
+                    <span className="font-mono text-[#241A12] dark:text-white">{draftConfig.primaryAccent}</span>
                   </div>
                 </label>
 
                 <label className="block space-y-1">
                   <span className={labelTextClass}>Secondary Accent</span>
-                  <div className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-2.5 py-1.5">
+                  <div className="flex items-center gap-2 rounded-lg border border-[#DCCCB4] dark:border-[#242424] bg-[#F6EFE2] dark:bg-[#050505] px-2.5 py-1.5">
                     <input
                       type="color"
                       value={draftConfig.secondaryAccent}
                       onChange={(e) => setDraftConfig({ ...draftConfig, secondaryAccent: e.target.value })}
                       className="h-6 w-8 cursor-pointer bg-transparent border-0"
                     />
-                    <span className="font-mono text-slate-800 dark:text-white">{draftConfig.secondaryAccent}</span>
+                    <span className="font-mono text-[#241A12] dark:text-white">{draftConfig.secondaryAccent}</span>
                   </div>
                 </label>
               </div>
 
-              <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-3.5 py-2.5 cursor-pointer">
+              <label className="flex items-center justify-between gap-3 rounded-xl border border-[#DCCCB4] dark:border-[#242424] bg-[#F6EFE2] dark:bg-[#050505] px-3.5 py-2.5 cursor-pointer">
                 <div>
-                  <p className="font-semibold text-slate-900 dark:text-white">Enable SurveyX AI Hub</p>
-                  <p className="text-[11px] text-slate-500 dark:text-[#A1A1AA]">Show SurveyX AI &amp; Site Document Analysis cards</p>
+                  <p className="font-semibold text-[#241A12] dark:text-white">Enable SurveyX AI Hub</p>
+                  <p className="text-[11px] text-[#614F3D] dark:text-[#A1A1AA]">Show SurveyX AI &amp; Site Document Analysis cards</p>
                 </div>
                 <input
                   type="checkbox"
                   checked={draftConfig.surveyGptEnabled}
                   onChange={(e) => setDraftConfig({ ...draftConfig, surveyGptEnabled: e.target.checked })}
-                  className="h-4 w-4 accent-[#168BFF]"
+                  className="h-4 w-4 accent-[#8C5828] dark:accent-[#168BFF]"
                 />
               </label>
 
@@ -680,13 +795,13 @@ export const CmsManagerPanel: React.FC = () => {
             {/* WhatsApp Float Controls */}
             <div className={`${cardClass} p-5 space-y-3`}>
               <div className="flex items-center justify-between">
-                <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">WhatsApp Action Button</h3>
-                <label className="inline-flex items-center gap-2 cursor-pointer text-slate-800 dark:text-white font-semibold">
+                <h3 className="font-display text-base font-bold text-[#241A12] dark:text-white">WhatsApp Action Button</h3>
+                <label className="inline-flex items-center gap-2 cursor-pointer text-[#241A12] dark:text-white font-semibold">
                   <input
                     type="checkbox"
                     checked={draftConfig.whatsappVisible}
                     onChange={(e) => setDraftConfig({ ...draftConfig, whatsappVisible: e.target.checked })}
-                    className="h-4 w-4 accent-[#168BFF]"
+                    className="h-4 w-4 accent-[#8C5828] dark:accent-[#168BFF]"
                   />
                   Visible
                 </label>
@@ -715,7 +830,7 @@ export const CmsManagerPanel: React.FC = () => {
 
             {/* Navigation Labels & Visibility */}
             <div className={`${cardClass} p-5 space-y-2.5`}>
-              <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">Navigation Visibility &amp; Labels</h3>
+              <h3 className="font-display text-base font-bold text-[#241A12] dark:text-white">Navigation Visibility &amp; Labels</h3>
               <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
                 {NAV_ITEMS.map((nav) => (
                   <div key={nav.key} className="flex items-center gap-2">
@@ -728,7 +843,7 @@ export const CmsManagerPanel: React.FC = () => {
                           navVisibility: { ...draftConfig.navVisibility, [nav.key]: e.target.checked },
                         })
                       }
-                      className="h-4 w-4 accent-[#168BFF]"
+                      className="h-4 w-4 accent-[#8C5828] dark:accent-[#168BFF]"
                     />
                     <input
                       value={draftConfig.navLabels?.[nav.key] ?? nav.defaultLabel}
@@ -773,12 +888,11 @@ export const CmsManagerPanel: React.FC = () => {
               setNewSecSubtitle('');
               setNewSecBody('');
               setNewSecNavLabel('');
-              pushToast('Custom section added as Draft.', 'success');
               await Promise.all([loadCms(), refreshCms()]);
             }}
             className={`lg:col-span-4 ${cardClass} p-5 space-y-3 h-fit`}
           >
-            <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">Add Website Section</h3>
+            <h3 className="font-display text-base font-bold text-[#241A12] dark:text-white">Add Website Section</h3>
             <input
               value={newSecEyebrow}
               onChange={(e) => setNewSecEyebrow(e.target.value)}
@@ -812,19 +926,19 @@ export const CmsManagerPanel: React.FC = () => {
                 placeholder="Optional Nav Label"
                 className={`flex-1 ${compactInputClass}`}
               />
-              <label className="inline-flex items-center gap-1.5 text-slate-600 dark:text-[#A1A1AA]">
+              <label className="inline-flex items-center gap-1.5 text-[#614F3D] dark:text-[#A1A1AA]">
                 <input
                   type="checkbox"
                   checked={newSecShowInNav}
                   onChange={(e) => setNewSecShowInNav(e.target.checked)}
-                  className="accent-[#168BFF]"
+                  className="accent-[#8C5828] dark:accent-[#168BFF]"
                 />
                 In Nav
               </label>
             </div>
             <button
               type="submit"
-              className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#168BFF] px-4 py-2.5 font-semibold text-white hover:bg-[#0E74E0]"
+              className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#8C5828] hover:bg-[#6E431C] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-4 py-2.5 font-semibold text-white"
             >
               <Plus className="w-3.5 h-3.5" /> Add Section (Draft)
             </button>
@@ -845,8 +959,8 @@ export const CmsManagerPanel: React.FC = () => {
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <GripVertical className="w-4 h-4 text-slate-400 dark:text-[#A1A1AA] cursor-grab shrink-0" />
-                    <span className="rounded bg-slate-100 dark:bg-[#111111] border border-slate-200 dark:border-[#242424] px-2 py-0.5 font-mono text-[10px] text-[#168BFF] dark:text-[#00C8FF]">
+                    <GripVertical className="w-4 h-4 text-[#85705B] dark:text-[#A1A1AA] cursor-grab shrink-0" />
+                    <span className="rounded bg-[#EDE3D0] dark:bg-[#111111] border border-[#DCCCB4] dark:border-[#242424] px-2 py-0.5 font-mono text-[10px] text-[#8C5828] dark:text-[#00C8FF]">
                       #{idx + 1} · {sec.sectionType}
                     </span>
                     <input
@@ -856,7 +970,7 @@ export const CmsManagerPanel: React.FC = () => {
                           prev.map((item) => (item.id === sec.id ? { ...item, title: e.target.value } : item))
                         )
                       }
-                      className="font-display font-bold text-sm text-slate-900 dark:text-white bg-transparent border-b border-transparent focus:border-[#168BFF] outline-none"
+                      className="font-display font-bold text-sm text-[#241A12] dark:text-white bg-transparent border-b border-transparent focus:border-[#8C5828] dark:focus:border-[#168BFF] outline-none"
                     />
                   </div>
 
@@ -865,7 +979,7 @@ export const CmsManagerPanel: React.FC = () => {
                       type="button"
                       disabled={idx === 0}
                       onClick={() => void moveSectionOffset(idx, -1)}
-                      className="rounded border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#111111] p-1.5 text-slate-700 dark:text-white disabled:opacity-40"
+                      className="rounded border border-[#DCCCB4] dark:border-[#242424] bg-[#EDE3D0] dark:bg-[#111111] p-1.5 text-[#241A12] dark:text-white disabled:opacity-40"
                       title="Move up"
                     >
                       <ArrowUp className="w-3.5 h-3.5" />
@@ -874,7 +988,7 @@ export const CmsManagerPanel: React.FC = () => {
                       type="button"
                       disabled={idx === sections.length - 1}
                       onClick={() => void moveSectionOffset(idx, 1)}
-                      className="rounded border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#111111] p-1.5 text-slate-700 dark:text-white disabled:opacity-40"
+                      className="rounded border border-[#DCCCB4] dark:border-[#242424] bg-[#EDE3D0] dark:bg-[#111111] p-1.5 text-[#241A12] dark:text-white disabled:opacity-40"
                       title="Move down"
                     >
                       <ArrowDown className="w-3.5 h-3.5" />
@@ -890,8 +1004,8 @@ export const CmsManagerPanel: React.FC = () => {
                       }}
                       className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 font-semibold ${
                         sec.visible
-                          ? 'border-[#168BFF]/50 text-[#168BFF] dark:text-[#00C8FF]'
-                          : 'border-slate-200 dark:border-[#242424] text-slate-500 dark:text-[#A1A1AA]'
+                          ? 'border-[#8C5828]/50 dark:border-[#168BFF]/50 text-[#8C5828] dark:text-[#00C8FF]'
+                          : 'border-[#DCCCB4] dark:border-[#242424] text-[#614F3D] dark:text-[#A1A1AA]'
                       }`}
                     >
                       {sec.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
@@ -909,8 +1023,8 @@ export const CmsManagerPanel: React.FC = () => {
                       }}
                       className={`rounded px-2.5 py-1 font-semibold ${
                         sec.status === 'published'
-                          ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/30'
-                          : 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-500/30'
+                          ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                          : 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30'
                       }`}
                     >
                       {sec.status}
@@ -966,10 +1080,9 @@ export const CmsManagerPanel: React.FC = () => {
                           body: sec.body,
                         }),
                       });
-                      pushToast(`Saved "${sec.title}".`, 'success');
                       await refreshCms();
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg bg-[#168BFF] px-3 py-1.5 font-semibold text-white hover:bg-[#0E74E0]"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#8C5828] hover:bg-[#6E431C] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-3 py-1.5 font-semibold text-white"
                   >
                     <Save className="w-3 h-3" /> Save Text
                   </button>
@@ -991,7 +1104,7 @@ export const CmsManagerPanel: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteSecId(null)}
-                        className="rounded border border-slate-200 dark:border-[#242424] px-2 py-1 text-slate-600 dark:text-[#A1A1AA]"
+                        className="rounded border border-[#DCCCB4] dark:border-[#242424] px-2 py-1 text-[#614F3D] dark:text-[#A1A1AA]"
                       >
                         Cancel
                       </button>
@@ -1000,7 +1113,7 @@ export const CmsManagerPanel: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteSecId(sec.id)}
-                      className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-[#242424] px-2.5 py-1 text-slate-600 dark:text-[#A1A1AA] hover:text-red-500 dark:hover:text-red-400"
+                      className="inline-flex items-center gap-1 rounded border border-[#DCCCB4] dark:border-[#242424] px-2.5 py-1 text-[#614F3D] dark:text-[#A1A1AA] hover:text-red-600 dark:hover:text-red-400"
                     >
                       <Trash2 className="w-3 h-3" /> Delete
                     </button>
@@ -1012,56 +1125,172 @@ export const CmsManagerPanel: React.FC = () => {
         </div>
       )}
 
-      {/* 3. 8-CATEGORY WORK GALLERY & MULTI-IMAGE UPLOAD */}
+      {/* 3. 6-CATEGORY WORK GALLERY, 4:3 FRAMING & MULTI-SECTION PLACEMENT */}
       {subTab === 'gallery' && (
         <div className="space-y-5">
           {/* Upload + Category Creation */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div className={`lg:col-span-7 ${cardClass} p-5 space-y-3`}>
-              <div className="flex items-center justify-between">
-                <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">Multi-Image Work Photo Uploader</h3>
-                <span className="text-[11px] font-semibold text-[#168BFF] dark:text-[#00C8FF]">JPG / PNG / WebP · Auto-optimized</span>
+            <div className={`lg:col-span-7 ${cardClass} p-5 space-y-3.5`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display text-base font-bold text-[#241A12] dark:text-white">
+                  Photo Uploader &amp; 4:3 Framing Preview
+                </h3>
+                <span className="text-[11px] font-semibold text-[#8C5828] dark:text-[#00C8FF]">
+                  Preserves Original File Ratio · 4:3 Display Alignment
+                </span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <select
-                  value={uploadCatId}
-                  onChange={(e) => setUploadCatId(Number(e.target.value))}
-                  className={inputClass}
-                >
-                  {categories.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.title}
-                    </option>
-                  ))}
-                </select>
-                <input
-                  value={uploadLocation}
-                  onChange={(e) => setUploadLocation(e.target.value)}
-                  placeholder="Site location (e.g. Daund, Pune)"
-                  className={inputClass}
-                />
-                <input
-                  value={uploadTitle}
-                  onChange={(e) => setUploadTitle(e.target.value)}
-                  placeholder="Project / Photo Title (optional for batch)"
-                  className={inputClass}
-                />
-                <input
-                  value={uploadCaption}
-                  onChange={(e) => setUploadCaption(e.target.value)}
-                  placeholder="Short caption / equipment note"
-                  className={inputClass}
-                />
+                <label className="block space-y-1">
+                  <span className={labelTextClass}>Category</span>
+                  <select
+                    value={uploadCatId}
+                    onChange={(e) => setUploadCatId(Number(e.target.value))}
+                    className={`w-full ${inputClass}`}
+                  >
+                    {categories.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block space-y-1">
+                  <span className={labelTextClass}>Photo Title</span>
+                  <input
+                    value={uploadTitle}
+                    onChange={(e) => setUploadTitle(e.target.value)}
+                    placeholder="e.g. Daund Parcel Demarcation"
+                    className={`w-full ${inputClass}`}
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className={labelTextClass}>Project Name</span>
+                  <input
+                    value={uploadProjectName}
+                    onChange={(e) => setUploadProjectName(e.target.value)}
+                    placeholder="Client / Site Project Name"
+                    className={`w-full ${inputClass}`}
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className={labelTextClass}>Survey Type</span>
+                  <input
+                    value={uploadSurveyType}
+                    onChange={(e) => setUploadSurveyType(e.target.value)}
+                    placeholder="e.g. Total Station / GNSS RTK"
+                    className={`w-full ${inputClass}`}
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className={labelTextClass}>Date of Work</span>
+                  <input
+                    value={uploadDateOfWork}
+                    onChange={(e) => setUploadDateOfWork(e.target.value)}
+                    placeholder="e.g. Dec 2026 or 2026-12-18"
+                    className={`w-full ${inputClass}`}
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className={labelTextClass}>Equipment Used</span>
+                  <input
+                    value={uploadEquipmentUsed}
+                    onChange={(e) => setUploadEquipmentUsed(e.target.value)}
+                    placeholder="Leica TS10 / Trimble R12i"
+                    className={`w-full ${inputClass}`}
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className={labelTextClass}>Site Location</span>
+                  <input
+                    value={uploadLocation}
+                    onChange={(e) => setUploadLocation(e.target.value)}
+                    placeholder="Daund, Pune"
+                    className={`w-full ${inputClass}`}
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className={labelTextClass}>4:3 Focal Alignment</span>
+                  <select
+                    value={uploadFocalPosition}
+                    onChange={(e) => setUploadFocalPosition(e.target.value)}
+                    className={`w-full ${inputClass}`}
+                  >
+                    {FOCAL_POSITIONS.map((fp) => (
+                      <option key={fp.value} value={fp.value}>
+                        {fp.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
               </div>
 
-              <div className="flex flex-wrap items-center gap-4 text-slate-600 dark:text-[#A1A1AA]">
-                <label className="inline-flex items-center gap-2 cursor-pointer text-slate-800 dark:text-white">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <label className="block space-y-1">
+                  <span className={labelTextClass}>Description / Caption</span>
+                  <textarea
+                    rows={2}
+                    value={uploadCaption}
+                    onChange={(e) => setUploadCaption(e.target.value)}
+                    placeholder="Short field operation description"
+                    className={`w-full ${inputClass}`}
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className={labelTextClass}>Additional Technical Notes</span>
+                  <textarea
+                    rows={2}
+                    value={uploadAdditionalInfo}
+                    onChange={(e) => setUploadAdditionalInfo(e.target.value)}
+                    placeholder="Survey accuracy, control datum, plot area, etc."
+                    className={`w-full ${inputClass}`}
+                  />
+                </label>
+              </div>
+
+              {/* Assign Photo to Website Sections */}
+              <div className="space-y-1.5">
+                <span className={labelTextClass}>Assign Photo to Website Sections</span>
+                <div className="flex flex-wrap gap-2">
+                  {WEBSITE_PLACEMENTS.map((place) => {
+                    const checked = uploadAssignedSections.includes(place.id);
+                    return (
+                      <label
+                        key={place.id}
+                        className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold cursor-pointer transition-colors ${
+                          checked
+                            ? 'border-[#8C5828] dark:border-[#168BFF] bg-[#8C5828]/15 dark:bg-[#168BFF]/15 text-[#241A12] dark:text-white'
+                            : 'border-[#DCCCB4] dark:border-[#242424] bg-[#F6EFE2] dark:bg-[#050505] text-[#614F3D] dark:text-[#A1A1AA]'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleUploadPlacement(place.id)}
+                          className="accent-[#8C5828] dark:accent-[#168BFF]"
+                        />
+                        {place.label}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4 text-[#614F3D] dark:text-[#A1A1AA]">
+                <label className="inline-flex items-center gap-2 cursor-pointer text-[#241A12] dark:text-white">
                   <input
                     type="checkbox"
                     checked={uploadIsCover}
                     onChange={(e) => setUploadIsCover(e.target.checked)}
-                    className="accent-[#168BFF]"
+                    className="accent-[#8C5828] dark:accent-[#168BFF]"
                   />
                   Set first photo as Category Cover
                 </label>
@@ -1075,45 +1304,106 @@ export const CmsManagerPanel: React.FC = () => {
                 </select>
               </div>
 
+              {/* Dropzone & Staged 4:3 Live Preview */}
               <label
                 onDragOver={(e) => e.preventDefault()}
                 onDrop={(e) => {
                   e.preventDefault();
-                  void handleMultiGalleryUpload(e.dataTransfer.files);
+                  stageFilesForPreview(e.dataTransfer.files);
                 }}
-                className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#168BFF]/50 bg-slate-50 dark:bg-[#050505] p-6 text-center cursor-pointer hover:border-[#168BFF] dark:hover:border-[#00C8FF] transition-colors"
+                className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#8C5828]/50 dark:border-[#168BFF]/50 bg-[#F6EFE2] dark:bg-[#050505] p-5 text-center cursor-pointer hover:border-[#8C5828] dark:hover:border-[#00C8FF] transition-colors"
               >
-                {uploadingCount > 0 ? (
-                  <div className="flex items-center gap-2 text-[#168BFF] dark:text-[#00C8FF]">
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    Optimizing &amp; uploading {uploadingCount} photo(s)…
-                  </div>
-                ) : (
-                  <>
-                    <Upload className="w-5 h-5 text-[#168BFF] mb-2" />
-                    <p className="font-semibold text-slate-900 dark:text-white">
-                      Drag &amp; drop multiple surveying photos here, or click to select
-                    </p>
-                    <p className="text-[11px] text-slate-500 dark:text-[#A1A1AA] mt-0.5">
-                      Automatically resized &amp; compressed to WebP/JPEG before Cloud SQL storage
-                    </p>
-                  </>
-                )}
+                <Upload className="w-5 h-5 text-[#8C5828] dark:text-[#168BFF] mb-1.5" />
+                <p className="font-semibold text-[#241A12] dark:text-white">
+                  Select or drag &amp; drop surveying photographs (JPG, PNG, WebP)
+                </p>
+                <p className="text-[11px] text-[#614F3D] dark:text-[#A1A1AA] mt-0.5">
+                  Preview exact 4:3 framing below before publishing to Cloud SQL
+                </p>
                 <input
                   type="file"
                   multiple
                   accept="image/jpeg,image/jpg,image/png,image/webp"
                   onChange={(e) => {
-                    void handleMultiGalleryUpload(e.target.files);
+                    stageFilesForPreview(e.target.files);
                     e.target.value = '';
                   }}
                   className="hidden"
                 />
               </label>
+
+              {stagedFiles.length > 0 && (
+                <div className="rounded-xl border border-[#DCCCB4] dark:border-[#242424] bg-[#EDE3D0]/70 dark:bg-[#050505] p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold text-[#241A12] dark:text-white">
+                      Live 4:3 Framing Preview ({stagedFiles.length} file{stagedFiles.length > 1 ? 's' : ''})
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={clearStagedFiles}
+                        className="rounded-lg border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#111111] px-2.5 py-1.5 text-[11px] font-semibold text-[#614F3D] dark:text-[#A1A1AA]"
+                      >
+                        Clear Queue
+                      </button>
+                      <button
+                        type="button"
+                        disabled={uploadingCount > 0}
+                        onClick={() => void uploadStagedFiles()}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#8C5828] hover:bg-[#6E431C] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-4 py-1.5 text-xs font-bold text-white disabled:opacity-50"
+                      >
+                        {uploadingCount > 0 ? (
+                          <>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            Uploading…
+                          </>
+                        ) : (
+                          <>
+                            <Upload className="w-3.5 h-3.5" />
+                            Upload {stagedFiles.length} Photo{stagedFiles.length > 1 ? 's' : ''}
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                    {stagedFiles.map((entry, idx) => (
+                      <div
+                        key={entry.previewUrl}
+                        className="relative aspect-[4/3] overflow-hidden rounded-xl border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A]"
+                      >
+                        <img
+                          src={entry.previewUrl}
+                          alt={entry.file.name}
+                          style={{ objectPosition: uploadFocalPosition }}
+                          className="h-full w-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            URL.revokeObjectURL(entry.previewUrl);
+                            setStagedFiles((prev) => prev.filter((_, pIdx) => pIdx !== idx));
+                          }}
+                          className="absolute top-1.5 right-1.5 inline-flex h-6 w-6 items-center justify-center rounded-full bg-black/75 text-white hover:bg-red-600"
+                          aria-label="Remove staged photo"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                        <span className="absolute bottom-1.5 left-1.5 rounded bg-black/70 px-1.5 py-0.5 text-[10px] text-white truncate max-w-[85%]">
+                          {entry.file.name}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
 
-            <div className={`lg:col-span-5 ${cardClass} p-5 space-y-3`}>
-              <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">Gallery Categories ({categories.length})</h3>
+            <div className={`lg:col-span-5 ${cardClass} p-5 space-y-3 h-fit`}>
+              <h3 className="font-display text-base font-bold text-[#241A12] dark:text-white">
+                Surveying Categories ({categories.length})
+              </h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
                   value={newCatTitle}
@@ -1131,10 +1421,10 @@ export const CmsManagerPanel: React.FC = () => {
                     });
                     setNewCatTitle('');
                     setNewCatDesc('');
-                    pushToast('Gallery category added.', 'success');
+                    invalidateGalleryCache();
                     await loadCms();
                   }}
-                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#168BFF] px-3 py-1.5 font-semibold text-white hover:bg-[#0E74E0]"
+                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#8C5828] hover:bg-[#6E431C] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-3 py-1.5 font-semibold text-white"
                 >
                   <Plus className="w-3.5 h-3.5" /> Add Category
                 </button>
@@ -1145,17 +1435,19 @@ export const CmsManagerPanel: React.FC = () => {
                 placeholder="Category description"
                 className={`w-full ${compactInputClass}`}
               />
-              <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+              <div className="space-y-1.5 max-h-72 overflow-y-auto pr-1">
                 {categories.map((cat) => (
                   <div
                     key={cat.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-3 py-2"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-[#DCCCB4] dark:border-[#242424] bg-[#F6EFE2] dark:bg-[#050505] px-3 py-2"
                   >
                     <button
                       type="button"
                       onClick={() => setActiveCatFilter(cat.id)}
                       className={`text-left font-semibold truncate ${
-                        activeCatFilter === cat.id ? 'text-[#168BFF] dark:text-[#00C8FF]' : 'text-slate-900 dark:text-white'
+                        activeCatFilter === cat.id
+                          ? 'text-[#8C5828] dark:text-[#00C8FF]'
+                          : 'text-[#241A12] dark:text-white'
                       }`}
                     >
                       {cat.title}
@@ -1167,10 +1459,11 @@ export const CmsManagerPanel: React.FC = () => {
                           method: 'PATCH',
                           body: JSON.stringify({ visible: !cat.visible }),
                         });
+                        invalidateGalleryCache();
                         await Promise.all([loadCms(), refreshCms()]);
                       }}
                       className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
-                        cat.visible ? 'text-[#168BFF] dark:text-[#00C8FF]' : 'text-slate-500 dark:text-[#A1A1AA]'
+                        cat.visible ? 'text-[#8C5828] dark:text-[#00C8FF]' : 'text-[#85705B] dark:text-[#A1A1AA]'
                       }`}
                     >
                       {cat.visible ? 'Visible' : 'Hidden'}
@@ -1181,15 +1474,15 @@ export const CmsManagerPanel: React.FC = () => {
             </div>
           </div>
 
-          {/* Filter Strip + Gallery Cards */}
+          {/* Filter Strip + Uploaded Photo Cards */}
           <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => setActiveCatFilter('all')}
               className={`rounded-lg px-3 py-1.5 font-semibold border ${
                 activeCatFilter === 'all'
-                  ? 'border-[#168BFF] bg-[#168BFF]/10 dark:bg-[#168BFF]/15 text-[#168BFF] dark:text-white'
-                  : 'border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-slate-600 dark:text-[#A1A1AA]'
+                  ? 'border-[#8C5828] dark:border-[#168BFF] bg-[#8C5828]/15 dark:bg-[#168BFF]/15 text-[#8C5828] dark:text-white'
+                  : 'border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] text-[#614F3D] dark:text-[#A1A1AA]'
               }`}
             >
               All ({images.length})
@@ -1201,8 +1494,8 @@ export const CmsManagerPanel: React.FC = () => {
                 onClick={() => setActiveCatFilter(cat.id)}
                 className={`rounded-lg px-3 py-1.5 font-semibold border ${
                   activeCatFilter === cat.id
-                    ? 'border-[#168BFF] bg-[#168BFF]/10 dark:bg-[#168BFF]/15 text-[#168BFF] dark:text-white'
-                    : 'border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-slate-600 dark:text-[#A1A1AA]'
+                    ? 'border-[#8C5828] dark:border-[#168BFF] bg-[#8C5828]/15 dark:bg-[#168BFF]/15 text-[#8C5828] dark:text-white'
+                    : 'border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] text-[#614F3D] dark:text-[#A1A1AA]'
                 }`}
               >
                 {cat.title}
@@ -1210,175 +1503,409 @@ export const CmsManagerPanel: React.FC = () => {
             ))}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-            {displayedImages.map((img) => (
-              <div
-                key={img.id}
-                draggable
-                onDragStart={() => setDragImgId(img.id)}
-                onDragOver={(e) => e.preventDefault()}
-                onDrop={() => {
-                  if (dragImgId !== null) void reorderGalleryImages(dragImgId, img.id);
-                  setDragImgId(null);
-                }}
-                className={`${cardClass} overflow-hidden flex flex-col`}
-              >
-                <div className="relative aspect-[16/10] bg-slate-100 dark:bg-[#050505]">
-                  <img src={img.imageUrl} alt={img.projectTitle} className="h-full w-full object-cover" />
-                  <div className="absolute top-2 left-2 flex items-center gap-1.5">
-                    {img.isCover && (
-                      <span className="rounded bg-[#168BFF] px-2 py-0.5 text-[10px] font-bold text-white">
-                        COVER
-                      </span>
-                    )}
-                    {img.isDemo && (
-                      <span className="rounded bg-black/80 border border-[#242424] px-2 py-0.5 text-[10px] text-[#A1A1AA]">
-                        Sample Visual
-                      </span>
-                    )}
-                  </div>
-                  <label className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg border border-[#242424] bg-black/80 px-2.5 py-1 text-[10px] font-semibold text-white cursor-pointer hover:border-[#168BFF]">
-                    <Upload className="w-3 h-3 text-[#00C8FF]" /> Replace Photo
-                    <input
-                      type="file"
-                      accept="image/jpeg,image/jpg,image/png,image/webp"
-                      onChange={(e) => {
-                        const f = e.target.files?.[0];
-                        if (f) void replaceGalleryImageFile(img.id, f);
-                        e.target.value = '';
-                      }}
-                      className="hidden"
-                    />
-                  </label>
-                </div>
+          {displayedImages.length === 0 ? (
+            <div className={`${cardClass} p-10 text-center space-y-2`}>
+              <p className="font-display text-base font-bold text-[#241A12] dark:text-white">
+                No uploaded photos in this category yet
+              </p>
+              <p className="text-xs text-[#614F3D] dark:text-[#A1A1AA]">
+                Use the Photo Uploader above to add real surveying photographs with full metadata and section placement.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {displayedImages.map((img, idx) => {
+                const placements = img.assignedSections && img.assignedSections.length > 0 ? img.assignedSections : ['gallery'];
+                return (
+                  <div
+                    key={img.id}
+                    draggable
+                    onDragStart={() => setDragImgId(img.id)}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => {
+                      if (dragImgId !== null) void reorderGalleryImages(dragImgId, img.id);
+                      setDragImgId(null);
+                    }}
+                    className={`${cardClass} overflow-hidden flex flex-col`}
+                  >
+                    <div className="relative aspect-[4/3] bg-[#EDE3D0] dark:bg-[#050505]">
+                      <img
+                        src={img.imageUrl}
+                        alt={img.projectTitle}
+                        style={{ objectPosition: img.focalPosition || 'center' }}
+                        className="h-full w-full object-cover"
+                      />
+                      <div className="absolute top-2 left-2 flex flex-wrap items-center gap-1.5">
+                        {img.isCover && (
+                          <span className="rounded bg-[#8C5828] dark:bg-[#168BFF] px-2 py-0.5 text-[10px] font-bold text-white">
+                            COVER
+                          </span>
+                        )}
+                        <span
+                          className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase ${
+                            img.status === 'published'
+                              ? 'bg-emerald-600/90 text-white'
+                              : 'bg-amber-600/90 text-white'
+                          }`}
+                        >
+                          {img.status}
+                        </span>
+                      </div>
 
-                <div className="p-4 space-y-2.5 flex-1 flex flex-col justify-between">
-                  <div className="space-y-2">
-                    <input
-                      value={img.projectTitle}
-                      onChange={(e) =>
-                        setImages((prev) =>
-                          prev.map((item) =>
-                            item.id === img.id ? { ...item, projectTitle: e.target.value } : item
-                          )
-                        )
-                      }
-                      className={`w-full rounded border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-2.5 py-1.5 font-semibold text-slate-900 dark:text-white`}
-                    />
-                    <input
-                      value={img.location}
-                      onChange={(e) =>
-                        setImages((prev) =>
-                          prev.map((item) =>
-                            item.id === img.id ? { ...item, location: e.target.value } : item
-                          )
-                        )
-                      }
-                      placeholder="Location"
-                      className="w-full rounded border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-2.5 py-1 text-slate-600 dark:text-[#A1A1AA]"
-                    />
-                    <textarea
-                      rows={2}
-                      value={img.caption}
-                      onChange={(e) =>
-                        setImages((prev) =>
-                          prev.map((item) =>
-                            item.id === img.id ? { ...item, caption: e.target.value } : item
-                          )
-                        )
-                      }
-                      className="w-full rounded border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-2.5 py-1 text-slate-600 dark:text-[#A1A1AA]"
-                    />
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-slate-200 dark:border-[#242424]">
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await apiFetch(`/api/admin/gallery/images/${img.id}`, {
-                            method: 'PATCH',
-                            body: JSON.stringify({
-                              projectTitle: img.projectTitle,
-                              location: img.location,
-                              caption: img.caption,
-                            }),
-                          });
-                          pushToast('Saved photo details.', 'success');
-                          await refreshCms();
-                        }}
-                        className="rounded bg-[#168BFF] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0E74E0]"
-                      >
-                        Save
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await apiFetch(`/api/admin/gallery/images/${img.id}`, {
-                            method: 'PATCH',
-                            body: JSON.stringify({ isCover: !img.isCover }),
-                          });
-                          await loadCms();
-                        }}
-                        className={`rounded border px-2 py-1 text-[11px] ${
-                          img.isCover ? 'border-[#168BFF] text-[#168BFF] dark:text-[#00C8FF]' : 'border-slate-200 dark:border-[#242424] text-slate-500 dark:text-[#A1A1AA]'
-                        }`}
-                        title="Toggle category cover"
-                      >
-                        <Star className="w-3 h-3 inline" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={async () => {
-                          await apiFetch(`/api/admin/gallery/images/${img.id}`, {
-                            method: 'PATCH',
-                            body: JSON.stringify({ visible: !img.visible }),
-                          });
-                          await Promise.all([loadCms(), refreshCms()]);
-                        }}
-                        className="rounded border border-slate-200 dark:border-[#242424] px-2 py-1 text-[11px] text-slate-500 dark:text-[#A1A1AA]"
-                      >
-                        {img.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
-                      </button>
-                    </div>
-
-                    {confirmDeleteImgId === img.id ? (
-                      <div className="flex items-center gap-1">
+                      <div className="absolute top-2 right-2 flex items-center gap-1">
                         <button
                           type="button"
-                          onClick={async () => {
-                            await apiFetch(`/api/admin/gallery/images/${img.id}`, { method: 'DELETE' });
-                            setConfirmDeleteImgId(null);
-                            pushToast('Removed photo from gallery.', 'info');
-                            await Promise.all([loadCms(), refreshCms()]);
-                          }}
-                          className="rounded bg-red-600 px-2 py-1 text-[10px] font-bold text-white"
+                          disabled={idx === 0}
+                          onClick={() => void moveGalleryOffset(idx, -1, displayedImages)}
+                          className="rounded border border-white/20 bg-black/75 p-1 text-white disabled:opacity-35"
+                          title="Move earlier"
                         >
-                          Confirm
+                          <ArrowUp className="w-3 h-3" />
                         </button>
                         <button
                           type="button"
-                          onClick={() => setConfirmDeleteImgId(null)}
-                          className="rounded border border-slate-200 dark:border-[#242424] px-1.5 py-1 text-[10px] text-slate-600 dark:text-[#A1A1AA]"
+                          disabled={idx === displayedImages.length - 1}
+                          onClick={() => void moveGalleryOffset(idx, 1, displayedImages)}
+                          className="rounded border border-white/20 bg-black/75 p-1 text-white disabled:opacity-35"
+                          title="Move later"
                         >
-                          No
+                          <ArrowDown className="w-3 h-3" />
                         </button>
                       </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteImgId(img.id)}
-                        className="rounded border border-slate-200 dark:border-[#242424] p-1 text-slate-500 dark:text-[#A1A1AA] hover:text-red-500 dark:hover:text-red-400"
-                        title="Delete photo"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    )}
+
+                      <label className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg border border-white/20 bg-black/80 px-2.5 py-1 text-[10px] font-semibold text-white cursor-pointer hover:border-[#C48A3A] dark:hover:border-[#168BFF]">
+                        <Upload className="w-3 h-3 text-[#C48A3A] dark:text-[#00C8FF]" /> Replace Photo
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/jpg,image/png,image/webp"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void replaceGalleryImageFile(img.id, f);
+                            e.target.value = '';
+                          }}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+
+                    <div className="p-4 space-y-2.5 flex-1 flex flex-col justify-between">
+                      <div className="space-y-2">
+                        <input
+                          value={img.projectTitle}
+                          onChange={(e) =>
+                            setImages((prev) =>
+                              prev.map((item) =>
+                                item.id === img.id ? { ...item, projectTitle: e.target.value } : item
+                              )
+                            )
+                          }
+                          placeholder="Photo Title"
+                          className={`w-full ${compactInputClass} font-semibold`}
+                        />
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <select
+                            value={img.categoryId}
+                            onChange={(e) =>
+                              setImages((prev) =>
+                                prev.map((item) =>
+                                  item.id === img.id ? { ...item, categoryId: Number(e.target.value) } : item
+                                )
+                              )
+                            }
+                            className={compactInputClass}
+                          >
+                            {categories.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.title}
+                              </option>
+                            ))}
+                          </select>
+
+                          <select
+                            value={img.focalPosition || 'center'}
+                            onChange={(e) =>
+                              setImages((prev) =>
+                                prev.map((item) =>
+                                  item.id === img.id ? { ...item, focalPosition: e.target.value } : item
+                                )
+                              )
+                            }
+                            className={compactInputClass}
+                            title="4:3 Focal Alignment"
+                          >
+                            {FOCAL_POSITIONS.map((fp) => (
+                              <option key={fp.value} value={fp.value}>
+                                Focus: {fp.label}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            value={img.projectName || ''}
+                            onChange={(e) =>
+                              setImages((prev) =>
+                                prev.map((item) =>
+                                  item.id === img.id ? { ...item, projectName: e.target.value } : item
+                                )
+                              )
+                            }
+                            placeholder="Project Name"
+                            className={compactInputClass}
+                          />
+                          <input
+                            value={img.surveyType || ''}
+                            onChange={(e) =>
+                              setImages((prev) =>
+                                prev.map((item) =>
+                                  item.id === img.id ? { ...item, surveyType: e.target.value } : item
+                                )
+                              )
+                            }
+                            placeholder="Survey Type"
+                            className={compactInputClass}
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            value={img.dateOfWork || ''}
+                            onChange={(e) =>
+                              setImages((prev) =>
+                                prev.map((item) =>
+                                  item.id === img.id ? { ...item, dateOfWork: e.target.value } : item
+                                )
+                              )
+                            }
+                            placeholder="Date of Work"
+                            className={compactInputClass}
+                          />
+                          <input
+                            value={img.equipmentUsed || ''}
+                            onChange={(e) =>
+                              setImages((prev) =>
+                                prev.map((item) =>
+                                  item.id === img.id ? { ...item, equipmentUsed: e.target.value } : item
+                                )
+                              )
+                            }
+                            placeholder="Equipment Used"
+                            className={compactInputClass}
+                          />
+                        </div>
+
+                        <input
+                          value={img.location}
+                          onChange={(e) =>
+                            setImages((prev) =>
+                              prev.map((item) =>
+                                item.id === img.id ? { ...item, location: e.target.value } : item
+                              )
+                            )
+                          }
+                          placeholder="Location"
+                          className={`w-full ${compactInputClass}`}
+                        />
+
+                        <textarea
+                          rows={2}
+                          value={img.caption}
+                          onChange={(e) =>
+                            setImages((prev) =>
+                              prev.map((item) =>
+                                item.id === img.id ? { ...item, caption: e.target.value } : item
+                              )
+                            )
+                          }
+                          placeholder="Description / Caption"
+                          className={`w-full ${compactInputClass}`}
+                        />
+
+                        <textarea
+                          rows={2}
+                          value={img.additionalInfo || ''}
+                          onChange={(e) =>
+                            setImages((prev) =>
+                              prev.map((item) =>
+                                item.id === img.id ? { ...item, additionalInfo: e.target.value } : item
+                              )
+                            )
+                          }
+                          placeholder="Additional technical notes"
+                          className={`w-full ${compactInputClass}`}
+                        />
+
+                        <div className="space-y-1">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-[#85705B] dark:text-[#71717A]">
+                            Show in Sections:
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {WEBSITE_PLACEMENTS.map((place) => {
+                              const active = placements.includes(place.id);
+                              return (
+                                <button
+                                  key={place.id}
+                                  type="button"
+                                  onClick={() =>
+                                    setImages((prev) =>
+                                      prev.map((item) => {
+                                        if (item.id !== img.id) return item;
+                                        const cur: WebsiteSectionPlacement[] =
+                                          item.assignedSections && item.assignedSections.length > 0
+                                            ? item.assignedSections
+                                            : ['gallery'];
+                                        const next: WebsiteSectionPlacement[] = cur.includes(place.id)
+                                          ? cur.filter((p) => p !== place.id)
+                                          : [...cur, place.id];
+                                        return { ...item, assignedSections: next };
+                                      })
+                                    )
+                                  }
+                                  className={`rounded border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                                    active
+                                      ? 'border-[#8C5828] dark:border-[#168BFF] bg-[#8C5828]/15 dark:bg-[#168BFF]/15 text-[#241A12] dark:text-white'
+                                      : 'border-[#DCCCB4] dark:border-[#242424] bg-[#F6EFE2] dark:bg-[#050505] text-[#614F3D] dark:text-[#A1A1AA]'
+                                  }`}
+                                >
+                                  {place.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-[#DCCCB4] dark:border-[#242424]">
+                        <div className="flex flex-wrap items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await apiFetch(`/api/admin/gallery/images/${img.id}`, {
+                                method: 'PATCH',
+                                body: JSON.stringify({
+                                  categoryId: img.categoryId,
+                                  projectTitle: img.projectTitle,
+                                  projectName: img.projectName || '',
+                                  surveyType: img.surveyType || '',
+                                  dateOfWork: img.dateOfWork || '',
+                                  equipmentUsed: img.equipmentUsed || '',
+                                  location: img.location,
+                                  caption: img.caption,
+                                  additionalInfo: img.additionalInfo || '',
+                                  focalPosition: img.focalPosition || 'center',
+                                  assignedSections:
+                                    img.assignedSections && img.assignedSections.length > 0
+                                      ? img.assignedSections
+                                      : ['gallery'],
+                                }),
+                              });
+                              invalidateGalleryCache();
+                              await Promise.all([loadCms(), refreshCms()]);
+                            }}
+                            className="rounded bg-[#8C5828] hover:bg-[#6E431C] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-2.5 py-1 text-[11px] font-semibold text-white"
+                          >
+                            Save
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const nextStatus = img.status === 'published' ? 'draft' : 'published';
+                              await apiFetch(`/api/admin/gallery/images/${img.id}`, {
+                                method: 'PATCH',
+                                body: JSON.stringify({ status: nextStatus }),
+                              });
+                              invalidateGalleryCache();
+                              await Promise.all([loadCms(), refreshCms()]);
+                            }}
+                            className={`rounded border px-2 py-1 text-[10px] font-semibold ${
+                              img.status === 'published'
+                                ? 'border-emerald-500/40 text-emerald-700 dark:text-emerald-300'
+                                : 'border-amber-500/40 text-amber-700 dark:text-amber-300'
+                            }`}
+                          >
+                            {img.status === 'published' ? 'Published' : 'Draft'}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await apiFetch(`/api/admin/gallery/images/${img.id}`, {
+                                method: 'PATCH',
+                                body: JSON.stringify({ isCover: !img.isCover }),
+                              });
+                              invalidateGalleryCache();
+                              await loadCms();
+                            }}
+                            className={`rounded border px-2 py-1 text-[11px] ${
+                              img.isCover
+                                ? 'border-[#8C5828] dark:border-[#168BFF] text-[#8C5828] dark:text-[#00C8FF]'
+                                : 'border-[#DCCCB4] dark:border-[#242424] text-[#614F3D] dark:text-[#A1A1AA]'
+                            }`}
+                            title="Toggle category cover"
+                          >
+                            <Star className="w-3 h-3 inline" />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await apiFetch(`/api/admin/gallery/images/${img.id}`, {
+                                method: 'PATCH',
+                                body: JSON.stringify({ visible: !img.visible }),
+                              });
+                              invalidateGalleryCache();
+                              await Promise.all([loadCms(), refreshCms()]);
+                            }}
+                            className="rounded border border-[#DCCCB4] dark:border-[#242424] px-2 py-1 text-[11px] text-[#614F3D] dark:text-[#A1A1AA]"
+                            title={img.visible ? 'Hide photo' : 'Show photo'}
+                          >
+                            {img.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
+                          </button>
+                        </div>
+
+                        {confirmDeleteImgId === img.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await apiFetch(`/api/admin/gallery/images/${img.id}`, { method: 'DELETE' });
+                                setConfirmDeleteImgId(null);
+                                invalidateGalleryCache();
+                                pushToast('Removed photo from gallery.', 'info');
+                                await Promise.all([loadCms(), refreshCms()]);
+                              }}
+                              className="rounded bg-red-600 px-2 py-1 text-[10px] font-bold text-white"
+                            >
+                              Confirm
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteImgId(null)}
+                              className="rounded border border-[#DCCCB4] dark:border-[#242424] px-1.5 py-1 text-[10px] text-[#614F3D] dark:text-[#A1A1AA]"
+                            >
+                              No
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteImgId(img.id)}
+                            className="rounded border border-[#DCCCB4] dark:border-[#242424] p-1 text-[#614F3D] dark:text-[#A1A1AA] hover:text-red-600 dark:hover:text-red-400"
+                            title="Delete photo"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
-            ))}
-          </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -1398,10 +1925,10 @@ export const CmsManagerPanel: React.FC = () => {
               className={`${cardClass} p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center`}
             >
               <div className="lg:col-span-4 space-y-2">
-                <div className="relative aspect-[16/10] overflow-hidden rounded-xl border border-slate-200 dark:border-[#242424] bg-slate-100 dark:bg-[#050505]">
+                <div className="relative aspect-[4/3] overflow-hidden rounded-xl border border-[#DCCCB4] dark:border-[#242424] bg-[#EDE3D0] dark:bg-[#050505]">
                   <img src={step.imageUrl} alt={step.title} className="h-full w-full object-cover" />
-                  <label className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg border border-[#242424] bg-black/80 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer hover:border-[#168BFF]">
-                    <Upload className="w-3 h-3 text-[#00C8FF]" /> Replace Photo
+                  <label className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg border border-white/20 bg-black/80 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer hover:border-[#C48A3A] dark:hover:border-[#168BFF]">
+                    <Upload className="w-3 h-3 text-[#C48A3A] dark:text-[#00C8FF]" /> Replace Photo
                     <input
                       type="file"
                       accept="image/jpeg,image/jpg,image/png,image/webp"
@@ -1414,8 +1941,8 @@ export const CmsManagerPanel: React.FC = () => {
                     />
                   </label>
                 </div>
-                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-[#A1A1AA]">
-                  <span className="inline-flex items-center gap-1 font-mono text-[#168BFF] dark:text-[#00C8FF]">
+                <div className="flex items-center justify-between text-[11px] text-[#614F3D] dark:text-[#A1A1AA]">
+                  <span className="inline-flex items-center gap-1 font-mono text-[#8C5828] dark:text-[#00C8FF]">
                     <GripVertical className="w-3.5 h-3.5 cursor-grab" /> Stage {String(idx + 1).padStart(2, '0')}
                   </span>
                   {step.isDemo && <span>Template Illustration</span>}
@@ -1453,7 +1980,7 @@ export const CmsManagerPanel: React.FC = () => {
                     )
                   }
                   placeholder="Card caption"
-                  className={`w-full rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-3 py-2 text-slate-700 dark:text-[#A1A1AA]`}
+                  className={`w-full ${inputClass}`}
                 />
                 <textarea
                   rows={2}
@@ -1464,10 +1991,10 @@ export const CmsManagerPanel: React.FC = () => {
                     )
                   }
                   placeholder="Detailed engineering walkthrough note"
-                  className={`w-full rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-3 py-2 text-slate-700 dark:text-[#A1A1AA]`}
+                  className={`w-full ${inputClass}`}
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="inline-flex items-center gap-2 text-slate-800 dark:text-white cursor-pointer">
+                  <label className="inline-flex items-center gap-2 text-[#241A12] dark:text-white cursor-pointer">
                     <input
                       type="checkbox"
                       checked={step.visible}
@@ -1476,7 +2003,7 @@ export const CmsManagerPanel: React.FC = () => {
                           prev.map((s) => (s.id === step.id ? { ...s, visible: e.target.checked } : s))
                         )
                       }
-                      className="accent-[#168BFF]"
+                      className="accent-[#8C5828] dark:accent-[#168BFF]"
                     />
                     Visible on Public Process Section
                   </label>
@@ -1493,10 +2020,9 @@ export const CmsManagerPanel: React.FC = () => {
                           visible: step.visible,
                         }),
                       });
-                      pushToast(`Updated Step ${idx + 1}: ${step.title}`, 'success');
                       await loadCms();
                     }}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#168BFF] px-4 py-2 font-semibold text-white hover:bg-[#0E74E0]"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#8C5828] hover:bg-[#6E431C] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-4 py-2 font-semibold text-white"
                   >
                     <Save className="w-3.5 h-3.5" /> Save Step
                   </button>
@@ -1510,20 +2036,20 @@ export const CmsManagerPanel: React.FC = () => {
       {/* 5. REVISION AUDIT LOG */}
       {subTab === 'revisions' && (
         <div className={`${cardClass} p-5 space-y-3`}>
-          <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">Recent CMS Revisions</h3>
+          <h3 className="font-display text-base font-bold text-[#241A12] dark:text-white">Recent CMS Revisions</h3>
           {revisions.length === 0 ? (
-            <p className="text-slate-500 dark:text-[#A1A1AA]">No CMS revisions recorded yet.</p>
+            <p className="text-[#614F3D] dark:text-[#A1A1AA]">No CMS revisions recorded yet.</p>
           ) : (
-            <div className="divide-y divide-slate-200 dark:divide-[#242424]">
+            <div className="divide-y divide-[#DCCCB4] dark:divide-[#242424]">
               {revisions.map((rev) => (
                 <div key={rev.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="font-semibold text-slate-900 dark:text-white">{rev.summary}</p>
-                    <p className="text-[11px] text-slate-500 dark:text-[#A1A1AA]">
+                    <p className="font-semibold text-[#241A12] dark:text-white">{rev.summary}</p>
+                    <p className="text-[11px] text-[#614F3D] dark:text-[#A1A1AA]">
                       {rev.action} · {rev.actorEmail}
                     </p>
                   </div>
-                  <span className="text-[11px] text-slate-500 dark:text-[#A1A1AA] tabular-nums">
+                  <span className="text-[11px] text-[#614F3D] dark:text-[#A1A1AA] tabular-nums">
                     {new Date(rev.createdAt).toLocaleString()}
                   </span>
                 </div>

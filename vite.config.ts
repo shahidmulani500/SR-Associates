@@ -11,13 +11,14 @@ export default defineConfig({
       manifest: {
         id: '/',
         name: 'S.R. Associates — Land Surveying',
-        short_name: 'SR Survey',
+        short_name: 'SR Associates',
         description:
-          'AI-powered land surveying platform, client portal, GIS map viewer, and SurveyGPT assistant by S.R. Associates, Daund, Pune.',
-        theme_color: '#168BFF',
-        background_color: '#000000',
+          'Land surveying platform, client portal, GIS map viewer, and SurveyX AI assistant by S.R. Associates, Daund, Pune.',
+        theme_color: '#181411',
+        background_color: '#FFF9F2',
         display: 'standalone',
-        start_url: '/',
+        orientation: 'portrait-primary',
+        start_url: '/?source=pwa',
         scope: '/',
         icons: [
           {

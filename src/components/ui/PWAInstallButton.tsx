@@ -116,15 +116,15 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       <button
         type="button"
         onClick={() => setOpenModal(true)}
-        className={`inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#0A0A0A] text-slate-800 dark:text-white hover:border-[#168BFF] hover:text-[#168BFF] dark:hover:text-[#00C8FF] transition-colors font-semibold whitespace-nowrap ${
+        className={`inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#DCCCB4] dark:border-[#242424] bg-[#EDE3D0]/70 dark:bg-[#0A0A0A] text-[#241A12] dark:text-white hover:border-[#8C5828] dark:hover:border-[#168BFF] hover:text-[#8C5828] dark:hover:text-[#00C8FF] transition-colors font-semibold whitespace-nowrap ${
           compact ? 'px-2.5 py-1.5 text-xs' : 'px-3.5 py-2 text-xs'
         } ${className}`}
         title="Install S.R. Associates Web App"
       >
         {platform === 'ios' || platform === 'android' ? (
-          <Smartphone className="w-3.5 h-3.5 text-[#168BFF] shrink-0" aria-hidden="true" />
+          <Smartphone className="w-3.5 h-3.5 text-[#8C5828] dark:text-[#168BFF] shrink-0" aria-hidden="true" />
         ) : (
-          <Download className="w-3.5 h-3.5 text-[#168BFF] shrink-0" aria-hidden="true" />
+          <Download className="w-3.5 h-3.5 text-[#8C5828] dark:text-[#168BFF] shrink-0" aria-hidden="true" />
         )}
         <span>Install App</span>
       </button>
@@ -137,20 +137,20 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
           aria-modal="true"
           aria-label="Install S.R. Associates App"
         >
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-6 shadow-instrument text-slate-900 dark:text-white space-y-5">
+          <div className="w-full max-w-md rounded-2xl border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] p-6 shadow-instrument text-[#2E2218] dark:text-white space-y-5">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 <img
                   src="/pwa-192x192.png"
                   alt="S.R. Associates"
-                  className="h-12 w-12 rounded-xl border border-slate-200 dark:border-[#242424] object-cover"
+                  className="h-12 w-12 rounded-xl border border-[#DCCCB4] dark:border-[#242424] object-cover"
                 />
                 <div>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#168BFF] dark:text-[#00C8FF]">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#8C5828] dark:text-[#00C8FF]">
                     <Sparkles className="w-3 h-3" /> Installable App
                   </span>
-                  <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">S.R. Associates</h3>
-                  <p className="text-xs text-slate-500 dark:text-[#A1A1AA]">
+                  <h3 className="font-display text-lg font-bold text-[#241A12] dark:text-white">S.R. Associates</h3>
+                  <p className="text-xs text-[#614F3D] dark:text-[#A1A1AA]">
                     Surveying Platform · Portal, GIS &amp; SurveyX AI
                   </p>
                 </div>
@@ -158,7 +158,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               <button
                 type="button"
                 onClick={() => setOpenModal(false)}
-                className="rounded-lg p-1.5 text-slate-500 dark:text-[#A1A1AA] hover:bg-slate-100 dark:hover:bg-[#111111] hover:text-slate-900 dark:hover:text-white"
+                className="rounded-lg p-1.5 text-[#614F3D] dark:text-[#A1A1AA] hover:bg-[#EDE3D0] dark:hover:bg-[#111111] hover:text-[#241A12] dark:hover:text-white"
                 aria-label="Close install dialog"
               >
                 <X className="w-4 h-4" />
@@ -166,27 +166,27 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
             </div>
 
             {/* Honest App Package Readout */}
-            <div className="rounded-xl border border-[#242424] bg-[#050505] p-3.5 grid grid-cols-2 gap-3 text-xs">
+            <div className="rounded-xl border border-[#DCCCB4] dark:border-[#242424] bg-[#EDE3D0]/70 dark:bg-[#050505] p-3.5 grid grid-cols-2 gap-3 text-xs">
               <div>
-                <p className="text-[#71717A] text-[10px] uppercase font-semibold flex items-center gap-1">
-                  <HardDrive className="w-3 h-3 text-[#168BFF]" /> Loaded App Shell
+                <p className="text-[#85705B] dark:text-[#71717A] text-[10px] uppercase font-semibold flex items-center gap-1">
+                  <HardDrive className="w-3 h-3 text-[#8C5828] dark:text-[#168BFF]" /> Loaded App Shell
                 </p>
-                <p className="font-display font-bold text-white mt-0.5 tabular-nums">
+                <p className="font-display font-bold text-[#241A12] dark:text-white mt-0.5 tabular-nums">
                   {cacheInfo.cachedBytesLabel}
                 </p>
               </div>
               <div>
-                <p className="text-[#71717A] text-[10px] uppercase font-semibold">
+                <p className="text-[#85705B] dark:text-[#71717A] text-[10px] uppercase font-semibold">
                   Network Speed / ETA
                 </p>
-                <p className="font-display font-bold text-[#A1A1AA] mt-0.5 truncate">
+                <p className="font-display font-bold text-[#614F3D] dark:text-[#A1A1AA] mt-0.5 truncate">
                   {cacheInfo.estimatedSpeedLabel}
                 </p>
               </div>
             </div>
 
             {isInstallable ? (
-              <div className="space-y-3 text-xs text-[#A1A1AA]">
+              <div className="space-y-3 text-xs text-[#614F3D] dark:text-[#A1A1AA]">
                 <p className="leading-relaxed">
                   Install the S.R. Associates Progressive Web App directly to your home screen or desktop for offline shell access and fast launch.
                 </p>
@@ -194,51 +194,51 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
                   type="button"
                   disabled={installing}
                   onClick={() => void handleConfirmInstall()}
-                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#168BFF] to-[#00C8FF] px-4 py-3 text-sm font-bold text-white hover:opacity-95 disabled:opacity-50"
+                  className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#8C5828] hover:bg-[#6E431C] dark:bg-gradient-to-r dark:from-[#168BFF] dark:to-[#00C8FF] dark:hover:opacity-95 px-4 py-3 text-sm font-bold text-white disabled:opacity-50"
                 >
                   <Download className="w-4 h-4" />
                   {installing ? 'Waiting for browser confirmation…' : 'Install App Now'}
                 </button>
               </div>
             ) : isIOS ? (
-              <ol className="space-y-2.5 text-xs text-[#A1A1AA]">
+              <ol className="space-y-2.5 text-xs text-[#614F3D] dark:text-[#A1A1AA]">
                 <li className="flex items-start gap-2.5">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#168BFF] text-xs font-bold text-white">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#8C5828] dark:bg-[#168BFF] text-xs font-bold text-white">
                     1
                   </span>
                   <span>
-                    Tap the <strong className="text-white inline-flex items-center gap-1">Share <Share className="w-3.5 h-3.5" /></strong> icon in Safari&apos;s toolbar.
+                    Tap the <strong className="text-[#241A12] dark:text-white inline-flex items-center gap-1">Share <Share className="w-3.5 h-3.5" /></strong> icon in Safari&apos;s toolbar.
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#168BFF] text-xs font-bold text-white">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#8C5828] dark:bg-[#168BFF] text-xs font-bold text-white">
                     2
                   </span>
                   <span>
-                    Scroll down and select <strong className="text-white">Add to Home Screen</strong>.
+                    Scroll down and select <strong className="text-[#241A12] dark:text-white">Add to Home Screen</strong>.
                   </span>
                 </li>
                 <li className="flex items-start gap-2.5">
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#168BFF] text-xs font-bold text-white">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#8C5828] dark:bg-[#168BFF] text-xs font-bold text-white">
                     3
                   </span>
                   <span>
-                    Tap <strong className="text-white">Add</strong> to launch SR Survey cleanly.
+                    Tap <strong className="text-[#241A12] dark:text-white">Add</strong> to launch SR Survey cleanly.
                   </span>
                 </li>
               </ol>
             ) : (
-              <ol className="space-y-2 text-xs text-[#A1A1AA]">
+              <ol className="space-y-2 text-xs text-[#614F3D] dark:text-[#A1A1AA]">
                 <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-[#00C8FF] shrink-0 mt-0.5" />
+                  <CheckCircle2 className="w-4 h-4 text-[#8C5828] dark:text-[#00C8FF] shrink-0 mt-0.5" />
                   <span>
-                    Open your browser menu (<strong className="text-white">⋮</strong>) or address bar install icon.
+                    Open your browser menu (<strong className="text-[#241A12] dark:text-white">⋮</strong>) or address bar install icon.
                   </span>
                 </li>
                 <li className="flex items-start gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-[#00C8FF] shrink-0 mt-0.5" />
+                  <CheckCircle2 className="w-4 h-4 text-[#8C5828] dark:text-[#00C8FF] shrink-0 mt-0.5" />
                   <span>
-                    Choose <strong className="text-white">Install app</strong> or <strong className="text-white">Add to Home screen</strong>.
+                    Choose <strong className="text-[#241A12] dark:text-white">Install app</strong> or <strong className="text-[#241A12] dark:text-white">Add to Home screen</strong>.
                   </span>
                 </li>
               </ol>

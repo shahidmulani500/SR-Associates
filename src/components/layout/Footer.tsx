@@ -24,12 +24,12 @@ export const Footer: React.FC<FooterProps> = ({ content }) => {
   const hoursDisplay = businessSettings.workingHours || BUSINESS_CONFIG.workingHours;
 
   return (
-    <footer className="bg-white dark:bg-[#050505] text-slate-900 dark:text-white border-t border-slate-200 dark:border-[#168BFF]/40 transition-colors duration-200">
+    <footer className="bg-[#FDF1E6] dark:bg-[#050505] text-[#1C1612] dark:text-white border-t border-[#EAD8C5] dark:border-[#168BFF]/40 transition-colors duration-200">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-14">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-12">
           <div className="md:col-span-5">
             <Logo />
-            <p className="mt-4 max-w-md text-sm leading-relaxed text-slate-600 dark:text-[#A1A1AA]">
+            <p className="mt-4 max-w-md text-sm leading-relaxed text-[#6E5A49] dark:text-[#A1A1AA]">
               {businessSettings.tagline || BUSINESS_CONFIG.tagline}. Practical land surveying using Total Station, GNSS/RTK, and
               Auto Level — clear drawings you can trust for planning and construction.
             </p>
@@ -37,9 +37,9 @@ export const Footer: React.FC<FooterProps> = ({ content }) => {
               <a
                 href={`tel:${phoneDisplay.replace(/\s+/g, '')}`}
                 onClick={() => trackEvent('call_tap', 'footer')}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#0A0A0A] px-3 py-2 text-xs font-semibold text-slate-800 dark:text-white hover:border-[#168BFF] hover:text-[#168BFF] dark:hover:text-[#00C8FF] transition-colors tabular-nums"
+                className="inline-flex items-center gap-2 rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 py-2 text-xs font-semibold text-[#181411] dark:text-white hover:border-[#B47B1B] dark:hover:border-[#168BFF] hover:text-[#B47B1B] dark:hover:text-[#00C8FF] transition-colors tabular-nums"
               >
-                <Phone className="w-3.5 h-3.5 text-[#168BFF]" />
+                <Phone className="w-3.5 h-3.5 text-[#B47B1B] dark:text-[#168BFF]" />
                 {phoneDisplay}
               </a>
               <CopyButton text={phoneDisplay} />
@@ -47,16 +47,16 @@ export const Footer: React.FC<FooterProps> = ({ content }) => {
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
               <a
                 href={buildMailtoLink(emailDisplay)}
-                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#0A0A0A] px-3 py-2 text-xs font-semibold text-slate-800 dark:text-white hover:border-[#168BFF] hover:text-[#168BFF] dark:hover:text-[#00C8FF] transition-colors"
+                className="inline-flex items-center gap-2 rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-3 py-2 text-xs font-semibold text-[#181411] dark:text-white hover:border-[#B47B1B] dark:hover:border-[#168BFF] hover:text-[#B47B1B] dark:hover:text-[#00C8FF] transition-colors"
               >
-                <Mail className="w-3.5 h-3.5 text-[#168BFF]" />
+                <Mail className="w-3.5 h-3.5 text-[#B47B1B] dark:text-[#168BFF]" />
                 {emailDisplay}
               </a>
               <a
                 href={buildGmailLink(emailDisplay)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#0A0A0A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 dark:text-[#A1A1AA] hover:border-[#168BFF] hover:text-slate-900 dark:hover:text-white transition-colors"
+                className="inline-flex items-center gap-1 rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 py-1.5 text-[11px] font-semibold text-[#6E5A49] dark:text-[#A1A1AA] hover:border-[#B47B1B] dark:hover:border-[#168BFF] hover:text-[#181411] dark:hover:text-white transition-colors"
               >
                 Open in Gmail <ExternalLink className="w-3 h-3" />
               </a>
@@ -65,13 +65,13 @@ export const Footer: React.FC<FooterProps> = ({ content }) => {
           </div>
 
           <div className="md:col-span-3">
-            <h3 className="font-display text-xs font-semibold uppercase tracking-[0.18em] text-[#71717A] mb-4">
+            <h3 className="font-display text-xs font-semibold uppercase tracking-[0.18em] text-[#85705B] dark:text-[#71717A] mb-4">
               Pages
             </h3>
-            <ul className="space-y-2.5 text-sm text-[#A1A1AA]">
+            <ul className="space-y-2.5 text-sm text-[#6E5A49] dark:text-[#A1A1AA]">
               {content.site.nav.map((item) => (
                 <li key={item.to}>
-                  <Link to={item.to} className="hover:text-[#00C8FF] transition-colors">
+                  <Link to={item.to} className="hover:text-[#B47B1B] dark:hover:text-[#00C8FF] transition-colors">
                     {item.label}
                   </Link>
                 </li>
@@ -80,26 +80,29 @@ export const Footer: React.FC<FooterProps> = ({ content }) => {
           </div>
 
           <div className="md:col-span-4">
-            <h3 className="font-display text-xs font-semibold uppercase tracking-[0.18em] text-[#71717A] mb-4">
+            <h3 className="font-display text-xs font-semibold uppercase tracking-[0.18em] text-[#85705B] dark:text-[#71717A] mb-4">
               Office &amp; Hours
             </h3>
             <dl className="space-y-2.5 text-sm">
               <div>
-                <dt className="text-[#71717A] text-xs">Office</dt>
-                <dd className="text-white/90">{addressDisplay}</dd>
+                <dt className="text-[#85705B] dark:text-[#71717A] text-xs">Office</dt>
+                <dd className="text-[#181411] dark:text-white/90">{addressDisplay}</dd>
               </div>
               <div>
-                <dt className="text-[#71717A] text-xs">Service Area</dt>
-                <dd className="text-white/90">{BUSINESS_CONFIG.serviceArea}</dd>
+                <dt className="text-[#85705B] dark:text-[#71717A] text-xs">Service Area</dt>
+                <dd className="text-[#181411] dark:text-white/90">{BUSINESS_CONFIG.serviceArea}</dd>
               </div>
               <div>
-                <dt className="text-[#71717A] text-xs">Working Hours</dt>
-                <dd className="text-white/90">{hoursDisplay}</dd>
+                <dt className="text-[#85705B] dark:text-[#71717A] text-xs">Working Hours</dt>
+                <dd className="text-[#181411] dark:text-white/90">{hoursDisplay}</dd>
               </div>
               <div>
-                <dt className="text-[#71717A] text-xs">Direct Email</dt>
+                <dt className="text-[#85705B] dark:text-[#71717A] text-xs">Direct Email</dt>
                 <dd>
-                  <a href={`mailto:${BUSINESS_CONFIG.directEmail}`} className="text-white/90 hover:text-[#00C8FF]">
+                  <a
+                    href={`mailto:${BUSINESS_CONFIG.directEmail}`}
+                    className="text-[#181411] dark:text-white/90 hover:text-[#B47B1B] dark:hover:text-[#00C8FF]"
+                  >
                     {BUSINESS_CONFIG.directEmail}
                   </a>
                 </dd>
@@ -108,27 +111,27 @@ export const Footer: React.FC<FooterProps> = ({ content }) => {
           </div>
         </div>
 
-        <div className="mt-10 rounded-xl border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#0A0A0A] p-4 sm:p-5 flex gap-3.5 items-start">
-          <AlertTriangle className="w-5 h-5 text-[#168BFF] shrink-0 mt-0.5" aria-hidden="true" />
-          <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-[#A1A1AA]">
+        <div className="mt-10 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-4 sm:p-5 flex gap-3.5 items-start">
+          <AlertTriangle className="w-5 h-5 text-[#B47B1B] dark:text-[#168BFF] shrink-0 mt-0.5" aria-hidden="true" />
+          <p className="text-xs sm:text-sm leading-relaxed text-[#6E5A49] dark:text-[#A1A1AA]">
             {businessSettings.disclaimer || content.site.footer.govDisclaimer}
           </p>
         </div>
 
-        <div className="mt-8 pt-6 border-t border-slate-200 dark:border-[#242424] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-500 dark:text-[#71717A]">
+        <div className="mt-8 pt-6 border-t border-[#EAD8C5] dark:border-[#242424] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#85705B] dark:text-[#71717A]">
           <p>{content.site.footer.copyrightNote.replace('{year}', String(year))}</p>
           <div className="flex flex-wrap items-center gap-5">
             <button
               type="button"
               onClick={() => setModal('privacy')}
-              className="hover:text-white underline underline-offset-4 transition-colors"
+              className="hover:text-[#181411] dark:hover:text-white underline underline-offset-4 transition-colors"
             >
               {content.site.footer.privacyLabel}
             </button>
             <button
               type="button"
               onClick={() => setModal('terms')}
-              className="hover:text-white underline underline-offset-4 transition-colors"
+              className="hover:text-[#181411] dark:hover:text-white underline underline-offset-4 transition-colors"
             >
               {content.site.footer.termsLabel}
             </button>

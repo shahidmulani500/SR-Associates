@@ -117,7 +117,27 @@ export function registerOperationsRoutes(app: Express): void {
         db.select().from(servicePricing).where(eq(servicePricing.active, true)),
         db.select().from(companySettings).where(eq(companySettings.key, 'global')).limit(1),
         db.select().from(businessHours).orderBy(businessHours.dayOfWeek),
-        db.select({ id: teamMembers.id, name: teamMembers.name, roleTitle: teamMembers.roleTitle, phone: teamMembers.phone, specialization: teamMembers.specialization }).from(teamMembers).where(eq(teamMembers.active, true)),
+        db
+          .select({
+            id: teamMembers.id,
+            name: teamMembers.name,
+            roleTitle: teamMembers.roleTitle,
+            phone: teamMembers.phone,
+            email: teamMembers.email,
+            specialization: teamMembers.specialization,
+            photoData: teamMembers.photoData,
+            photoMime: teamMembers.photoMime,
+            shortBio: teamMembers.shortBio,
+            qualification: teamMembers.qualification,
+            experience: teamMembers.experience,
+            expertise: teamMembers.expertise,
+            responsibilities: teamMembers.responsibilities,
+            detailedBio: teamMembers.detailedBio,
+            sortOrder: teamMembers.sortOrder,
+          })
+          .from(teamMembers)
+          .where(eq(teamMembers.active, true))
+          .orderBy(teamMembers.sortOrder, teamMembers.id),
         db.select({ id: surveyEquipment.id, code: surveyEquipment.code, name: surveyEquipment.name, model: surveyEquipment.model, category: surveyEquipment.category, status: surveyEquipment.status, notes: surveyEquipment.notes }).from(surveyEquipment),
       ]);
       res.json({
@@ -131,6 +151,78 @@ export function registerOperationsRoutes(app: Express): void {
     } catch (err) {
       console.error('Public services error:', err);
       res.status(500).json({ error: 'Could not load public services.' });
+    }
+  });
+
+  // Public Team Profiles (single source of truth shared by website & mobile app)
+  app.get('/api/public/team', async (_req: Request, res: Response) => {
+    try {
+      const rows = await db
+        .select({
+          id: teamMembers.id,
+          name: teamMembers.name,
+          roleTitle: teamMembers.roleTitle,
+          phone: teamMembers.phone,
+          email: teamMembers.email,
+          specialization: teamMembers.specialization,
+          photoData: teamMembers.photoData,
+          photoMime: teamMembers.photoMime,
+          shortBio: teamMembers.shortBio,
+          qualification: teamMembers.qualification,
+          experience: teamMembers.experience,
+          expertise: teamMembers.expertise,
+          responsibilities: teamMembers.responsibilities,
+          detailedBio: teamMembers.detailedBio,
+          sortOrder: teamMembers.sortOrder,
+          updatedAt: teamMembers.updatedAt,
+        })
+        .from(teamMembers)
+        .where(eq(teamMembers.active, true))
+        .orderBy(teamMembers.sortOrder, teamMembers.id);
+      res.json({ team: rows });
+    } catch (err) {
+      console.error('Public team error:', err);
+      res.status(500).json({ error: 'Could not load team profiles.' });
+    }
+  });
+
+  app.get('/api/public/team/:id', async (req: Request, res: Response) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid team member ID.' });
+        return;
+      }
+      const rows = await db
+        .select({
+          id: teamMembers.id,
+          name: teamMembers.name,
+          roleTitle: teamMembers.roleTitle,
+          phone: teamMembers.phone,
+          email: teamMembers.email,
+          specialization: teamMembers.specialization,
+          photoData: teamMembers.photoData,
+          photoMime: teamMembers.photoMime,
+          shortBio: teamMembers.shortBio,
+          qualification: teamMembers.qualification,
+          experience: teamMembers.experience,
+          expertise: teamMembers.expertise,
+          responsibilities: teamMembers.responsibilities,
+          detailedBio: teamMembers.detailedBio,
+          sortOrder: teamMembers.sortOrder,
+          updatedAt: teamMembers.updatedAt,
+        })
+        .from(teamMembers)
+        .where(and(eq(teamMembers.id, id), eq(teamMembers.active, true)))
+        .limit(1);
+      if (rows.length === 0) {
+        res.status(404).json({ error: 'Team member not found.' });
+        return;
+      }
+      res.json({ member: rows[0] });
+    } catch (err) {
+      console.error('Public team member error:', err);
+      res.status(500).json({ error: 'Could not load team member profile.' });
     }
   });
 
@@ -1554,48 +1646,221 @@ export function registerOperationsRoutes(app: Express): void {
     res.status(201).json({ assignment: inserted[0] });
   });
 
+  const sanitizeTeamPhoto = (
+    photoData?: string | null,
+    photoMime?: string | null
+  ): { ok: true; data: string | null; mime: string | null } | { ok: false; error: string } => {
+    if (photoData === null || photoData === '') {
+      return { ok: true, data: null, mime: null };
+    }
+    if (!photoData) {
+      return { ok: true, data: null, mime: null };
+    }
+    const allowedMimes = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+    let mime = (photoMime || '').toLowerCase();
+    let payload = photoData.trim();
+    const dataUrlMatch = payload.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
+    if (dataUrlMatch) {
+      mime = dataUrlMatch[1].toLowerCase() === 'image/jpg' ? 'image/jpeg' : dataUrlMatch[1].toLowerCase();
+      payload = `data:${mime};base64,${dataUrlMatch[2].replace(/\s+/g, '')}`;
+    } else if (/^\/(?:images|assets)\//.test(payload)) {
+      return { ok: true, data: payload.slice(0, 500), mime: mime || 'image/jpeg' };
+    } else {
+      return { ok: false, error: 'Photo must be a valid JPG, PNG, or WebP image.' };
+    }
+    if (!allowedMimes.has(mime)) {
+      return { ok: false, error: 'Only JPG, PNG, and WebP photos are supported.' };
+    }
+    if (payload.length > 3_600_000) {
+      return { ok: false, error: 'Photo exceeds maximum allowed size (2.5 MB).' };
+    }
+    return { ok: true, data: payload, mime };
+  };
+
+  interface TeamMemberPayload {
+    id?: number;
+    name?: string;
+    roleTitle?: string;
+    phone?: string;
+    email?: string | null;
+    specialization?: string | null;
+    photoData?: string | null;
+    photoMime?: string | null;
+    removePhoto?: boolean;
+    shortBio?: string;
+    qualification?: string;
+    experience?: string;
+    expertise?: string;
+    responsibilities?: string;
+    detailedBio?: string;
+    sortOrder?: number;
+    active?: boolean;
+  }
+
   app.get('/api/admin/team', requireRole(PRIVILEGED_ROLES), async (_req: SessionRequest, res: Response) => {
-    const rows = await db.select().from(teamMembers).orderBy(teamMembers.id);
+    const rows = await db.select().from(teamMembers).orderBy(teamMembers.sortOrder, teamMembers.id);
     res.json({ team: rows });
   });
 
   app.post('/api/admin/team', requireRole(PRIVILEGED_ROLES), async (req: SessionRequest, res: Response) => {
-    const b = req.body as { id?: number; name?: string; roleTitle?: string; phone?: string; email?: string; specialization?: string; active?: boolean };
-    if (b.id) {
-      const updated = await db
-        .update(teamMembers)
-        .set({
-          ...(b.name ? { name: b.name } : {}),
-          ...(b.roleTitle ? { roleTitle: b.roleTitle } : {}),
-          ...(b.phone ? { phone: b.phone } : {}),
-          ...(b.email !== undefined ? { email: b.email } : {}),
-          ...(b.specialization !== undefined ? { specialization: b.specialization } : {}),
-          ...(typeof b.active === 'boolean' ? { active: b.active } : {}),
-          updatedAt: new Date(),
+    try {
+      const b = req.body as TeamMemberPayload;
+      if (b.id) {
+        const patch: Record<string, unknown> = { updatedAt: new Date() };
+        if (b.name !== undefined && b.name.trim()) patch.name = b.name.trim().slice(0, 120);
+        if (b.roleTitle !== undefined && b.roleTitle.trim()) patch.roleTitle = b.roleTitle.trim().slice(0, 100);
+        if (b.phone !== undefined) patch.phone = b.phone.trim().slice(0, 30);
+        if (b.email !== undefined) patch.email = b.email ? b.email.trim().slice(0, 160) : null;
+        if (b.specialization !== undefined) patch.specialization = b.specialization ? b.specialization.trim().slice(0, 240) : null;
+        if (b.shortBio !== undefined) patch.shortBio = String(b.shortBio).slice(0, 400);
+        if (b.qualification !== undefined) patch.qualification = String(b.qualification).slice(0, 300);
+        if (b.experience !== undefined) patch.experience = String(b.experience).slice(0, 300);
+        if (b.expertise !== undefined) patch.expertise = String(b.expertise).slice(0, 1000);
+        if (b.responsibilities !== undefined) patch.responsibilities = String(b.responsibilities).slice(0, 1500);
+        if (b.detailedBio !== undefined) patch.detailedBio = String(b.detailedBio).slice(0, 3000);
+        if (typeof b.sortOrder === 'number' && Number.isFinite(b.sortOrder)) patch.sortOrder = Math.round(b.sortOrder);
+        if (typeof b.active === 'boolean') patch.active = b.active;
+        if (b.removePhoto) {
+          patch.photoData = null;
+          patch.photoMime = null;
+        } else if (b.photoData !== undefined) {
+          const checked = sanitizeTeamPhoto(b.photoData, b.photoMime);
+          if (!checked.ok) {
+            res.status(400).json({ error: checked.error });
+            return;
+          }
+          patch.photoData = checked.data;
+          patch.photoMime = checked.mime;
+        }
+        const updated = await db
+          .update(teamMembers)
+          .set(patch)
+          .where(eq(teamMembers.id, Number(b.id)))
+          .returning();
+        if (updated.length === 0) {
+          res.status(404).json({ error: 'Team member not found.' });
+          return;
+        }
+        invalidateSurveyGptCache();
+        res.json({ member: updated[0], message: 'Updated Successfully' });
+        return;
+      }
+
+      if (!b.name || !b.name.trim()) {
+        res.status(400).json({ error: 'Team member name is required.' });
+        return;
+      }
+      let photoData: string | null = null;
+      let photoMime: string | null = null;
+      if (b.photoData) {
+        const checked = sanitizeTeamPhoto(b.photoData, b.photoMime);
+        if (!checked.ok) {
+          res.status(400).json({ error: checked.error });
+          return;
+        }
+        photoData = checked.data;
+        photoMime = checked.mime;
+      }
+      const inserted = await db
+        .insert(teamMembers)
+        .values({
+          name: b.name.trim().slice(0, 120),
+          roleTitle: (b.roleTitle || 'Field Surveyor').trim().slice(0, 100),
+          phone: (b.phone || '').trim().slice(0, 30),
+          email: b.email ? b.email.trim().slice(0, 160) : null,
+          specialization: b.specialization ? b.specialization.trim().slice(0, 240) : null,
+          photoData,
+          photoMime,
+          shortBio: String(b.shortBio || '').slice(0, 400),
+          qualification: String(b.qualification || '').slice(0, 300),
+          experience: String(b.experience || '').slice(0, 300),
+          expertise: String(b.expertise || '').slice(0, 1000),
+          responsibilities: String(b.responsibilities || '').slice(0, 1500),
+          detailedBio: String(b.detailedBio || '').slice(0, 3000),
+          sortOrder: typeof b.sortOrder === 'number' && Number.isFinite(b.sortOrder) ? Math.round(b.sortOrder) : 0,
+          active: typeof b.active === 'boolean' ? b.active : true,
         })
-        .where(eq(teamMembers.id, b.id))
         .returning();
       invalidateSurveyGptCache();
-      res.json({ member: updated[0] });
-      return;
+      res.status(201).json({ member: inserted[0], message: 'Updated Successfully' });
+    } catch (err) {
+      console.error('Admin team save error:', err);
+      res.status(500).json({ error: 'Failed to save team member.' });
     }
-    if (!b.name || !b.phone) {
-      res.status(400).json({ error: 'Name and phone are required.' });
-      return;
+  });
+
+  app.patch('/api/admin/team/:id', requireRole(PRIVILEGED_ROLES), async (req: SessionRequest, res: Response) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid team member ID.' });
+        return;
+      }
+      const b = req.body as TeamMemberPayload;
+      const patch: Record<string, unknown> = { updatedAt: new Date() };
+      if (b.name !== undefined && b.name.trim()) patch.name = b.name.trim().slice(0, 120);
+      if (b.roleTitle !== undefined && b.roleTitle.trim()) patch.roleTitle = b.roleTitle.trim().slice(0, 100);
+      if (b.phone !== undefined) patch.phone = b.phone.trim().slice(0, 30);
+      if (b.email !== undefined) patch.email = b.email ? b.email.trim().slice(0, 160) : null;
+      if (b.specialization !== undefined) patch.specialization = b.specialization ? b.specialization.trim().slice(0, 240) : null;
+      if (b.shortBio !== undefined) patch.shortBio = String(b.shortBio).slice(0, 400);
+      if (b.qualification !== undefined) patch.qualification = String(b.qualification).slice(0, 300);
+      if (b.experience !== undefined) patch.experience = String(b.experience).slice(0, 300);
+      if (b.expertise !== undefined) patch.expertise = String(b.expertise).slice(0, 1000);
+      if (b.responsibilities !== undefined) patch.responsibilities = String(b.responsibilities).slice(0, 1500);
+      if (b.detailedBio !== undefined) patch.detailedBio = String(b.detailedBio).slice(0, 3000);
+      if (typeof b.sortOrder === 'number' && Number.isFinite(b.sortOrder)) patch.sortOrder = Math.round(b.sortOrder);
+      if (typeof b.active === 'boolean') patch.active = b.active;
+      if (b.removePhoto) {
+        patch.photoData = null;
+        patch.photoMime = null;
+      } else if (b.photoData !== undefined) {
+        const checked = sanitizeTeamPhoto(b.photoData, b.photoMime);
+        if (!checked.ok) {
+          res.status(400).json({ error: checked.error });
+          return;
+        }
+        patch.photoData = checked.data;
+        patch.photoMime = checked.mime;
+      }
+      const updated = await db
+        .update(teamMembers)
+        .set(patch)
+        .where(eq(teamMembers.id, id))
+        .returning();
+      if (updated.length === 0) {
+        res.status(404).json({ error: 'Team member not found.' });
+        return;
+      }
+      invalidateSurveyGptCache();
+      res.json({ member: updated[0], message: 'Updated Successfully' });
+    } catch (err) {
+      console.error('Admin team patch error:', err);
+      res.status(500).json({ error: 'Failed to update team member.' });
     }
-    const inserted = await db
-      .insert(teamMembers)
-      .values({
-        name: b.name.slice(0, 120),
-        roleTitle: (b.roleTitle || 'Field Surveyor').slice(0, 80),
-        phone: b.phone.slice(0, 30),
-        email: b.email || null,
-        specialization: b.specialization || null,
-        active: true,
-      })
-      .returning();
-    invalidateSurveyGptCache();
-    res.status(201).json({ member: inserted[0] });
+  });
+
+  app.delete('/api/admin/team/:id', requireRole(PRIVILEGED_ROLES), async (req: SessionRequest, res: Response) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id) || id <= 0) {
+        res.status(400).json({ error: 'Invalid team member ID.' });
+        return;
+      }
+      const deleted = await db
+        .delete(teamMembers)
+        .where(eq(teamMembers.id, id))
+        .returning({ id: teamMembers.id });
+      if (deleted.length === 0) {
+        res.status(404).json({ error: 'Team member not found.' });
+        return;
+      }
+      invalidateSurveyGptCache();
+      res.json({ ok: true, id, message: 'Updated Successfully' });
+    } catch (err) {
+      console.error('Admin team delete error:', err);
+      res.status(500).json({ error: 'Failed to delete team member.' });
+    }
   });
 
   // -------------------------------------------------------------------------

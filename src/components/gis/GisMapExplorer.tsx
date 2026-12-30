@@ -243,27 +243,27 @@ const PlacesAndGeocodeBar: React.FC<{
     <div className="relative flex-1 max-w-md">
       <form onSubmit={handleManualGeocodeSubmit} className="flex items-center gap-2">
         <div className="relative flex-1">
-          <Search className="w-3.5 h-3.5 text-slate-400 dark:text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2" />
+          <Search className="w-3.5 h-3.5 text-[#85705B] dark:text-[#71717A] absolute left-3 top-1/2 -translate-y-1/2" />
           <input
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onFocus={() => suggestions.length > 0 && setOpenDropdown(true)}
             placeholder="Search village, taluka, PIN code, landmark…"
-            className="w-full rounded-lg border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] pl-8 pr-3 py-2 text-xs text-slate-900 dark:text-white focus:border-[#168BFF]"
+            className="w-full rounded-lg border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] pl-8 pr-3 py-2 text-xs text-[#241A12] dark:text-white focus:border-[#8C5828] dark:focus:border-[#168BFF]"
           />
         </div>
         <button
           type="submit"
           disabled={searching}
-          className="rounded-lg bg-[#168BFF] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0E74E0] disabled:opacity-60 transition-colors"
+          className="rounded-lg bg-[#8C5828] hover:bg-[#6E431C] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-3.5 py-2 text-xs font-semibold text-white disabled:opacity-60 transition-colors"
         >
           {searching ? '…' : 'Find'}
         </button>
       </form>
 
       {openDropdown && suggestions.length > 0 && (
-        <div className="absolute left-0 right-14 top-full mt-1.5 z-30 rounded-xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] shadow-lg dark:shadow-instrument overflow-hidden">
+        <div className="absolute left-0 right-14 top-full mt-1.5 z-30 rounded-xl border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] shadow-lg dark:shadow-instrument overflow-hidden">
           {suggestions.map((sug) => (
             <button
               key={sug.id}
@@ -283,9 +283,9 @@ const PlacesAndGeocodeBar: React.FC<{
                   setSearching(false);
                 }
               }}
-              className="w-full flex items-center gap-2 px-3 py-2.5 text-left text-xs text-slate-800 dark:text-white hover:bg-slate-50 dark:hover:bg-[#111111] border-b border-slate-100 dark:border-[#242424]/70 last:border-b-0"
+              className="w-full flex items-center gap-2 px-3 py-2.5 text-left text-xs text-[#2E2218] dark:text-white hover:bg-[#EDE3D0] dark:hover:bg-[#111111] border-b border-[#DCCCB4]/70 dark:border-[#242424]/70 last:border-b-0"
             >
-              <MapPin className="w-3.5 h-3.5 text-[#168BFF] shrink-0" />
+              <MapPin className="w-3.5 h-3.5 text-[#8C5828] dark:text-[#168BFF] shrink-0" />
               <span className="truncate">{sug.label}</span>
             </button>
           ))}
@@ -426,10 +426,10 @@ export const GisMapExplorer: React.FC<GisMapExplorerProps> = ({
   return (
     <div
       data-no-swipe="true"
-      className="rounded-2xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] overflow-hidden shadow-sm dark:shadow-sheet"
+      className="rounded-2xl border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] overflow-hidden shadow-sm dark:shadow-sheet"
     >
       {/* Top Map Toolbar */}
-      <div className="p-3.5 sm:p-4 bg-slate-50 dark:bg-[#050505] border-b border-slate-200 dark:border-[#242424] flex flex-col xl:flex-row gap-3 xl:items-center xl:justify-between">
+      <div className="p-3.5 sm:p-4 bg-[#EDE3D0] dark:bg-[#050505] border-b border-[#DCCCB4] dark:border-[#242424] flex flex-col xl:flex-row gap-3 xl:items-center xl:justify-between">
         {apiKey ? (
           <APIProvider apiKey={apiKey} language="en" region="IN">
             <PlacesAndGeocodeBar
@@ -438,14 +438,14 @@ export const GisMapExplorer: React.FC<GisMapExplorerProps> = ({
             />
           </APIProvider>
         ) : (
-          <div className="text-xs text-slate-600 dark:text-[#A1A1AA]">
+          <div className="text-xs text-[#614F3D] dark:text-[#A1A1AA]">
             Google Maps API key pending configuration.
           </div>
         )}
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex items-center rounded-lg border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-0.5 text-[11px] font-semibold">
-            <Layers className="w-3.5 h-3.5 text-slate-400 dark:text-[#71717A] mx-1.5" />
+          <div className="inline-flex items-center rounded-lg border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] p-0.5 text-[11px] font-semibold">
+            <Layers className="w-3.5 h-3.5 text-[#85705B] dark:text-[#71717A] mx-1.5" />
             {(
               [
                 { id: 'roadmap', label: theme === 'dark' ? 'Dark Map' : 'Map' },
@@ -459,8 +459,8 @@ export const GisMapExplorer: React.FC<GisMapExplorerProps> = ({
                 onClick={() => setMapMode(m.id)}
                 className={`px-2.5 py-1.5 rounded-md transition-colors ${
                   mapMode === m.id
-                    ? 'bg-[#168BFF] text-white'
-                    : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white'
+                    ? 'bg-[#8C5828] dark:bg-[#168BFF] text-white'
+                    : 'text-[#614F3D] dark:text-[#A1A1AA] hover:text-[#241A12] dark:hover:text-white'
                 }`}
               >
                 {m.label}
@@ -472,10 +472,10 @@ export const GisMapExplorer: React.FC<GisMapExplorerProps> = ({
             type="button"
             disabled={locating}
             onClick={handleUseMyLocation}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] px-3 py-1.5 text-[11px] font-semibold text-slate-800 dark:text-white hover:border-[#168BFF] transition-colors"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] px-3 py-1.5 text-[11px] font-semibold text-[#241A12] dark:text-white hover:border-[#8C5828] dark:hover:border-[#168BFF] transition-colors"
             title="Use current device GPS coordinates"
           >
-            <LocateFixed className={`w-3.5 h-3.5 text-sky-600 dark:text-[#00C8FF] ${locating ? 'animate-spin' : ''}`} />
+            <LocateFixed className={`w-3.5 h-3.5 text-[#8C5828] dark:text-[#00C8FF] ${locating ? 'animate-spin' : ''}`} />
             <span>My GPS</span>
           </button>
 
@@ -483,7 +483,7 @@ export const GisMapExplorer: React.FC<GisMapExplorerProps> = ({
             value={equipmentUsed}
             onChange={(e) => setEquipmentUsed(e.target.value)}
             aria-label="Field instrument source"
-            className="rounded-lg border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] px-2.5 py-1.5 text-[11px] font-medium text-slate-800 dark:text-white"
+            className="rounded-lg border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] px-2.5 py-1.5 text-[11px] font-medium text-[#241A12] dark:text-white"
           >
             <option value="Trimble GPS R12i">Trimble GPS R12i</option>
             <option value="Leica TS10 Total Station">Leica TS10 Total Station</option>
@@ -491,7 +491,7 @@ export const GisMapExplorer: React.FC<GisMapExplorerProps> = ({
             <option value="Uploaded Client File">Client Upload</option>
           </select>
 
-          <label className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#168BFF] to-[#00C8FF] px-3.5 py-1.5 text-[11px] font-semibold text-white hover:opacity-95 cursor-pointer transition-opacity">
+          <label className="inline-flex items-center gap-1.5 rounded-lg bg-[#8C5828] hover:bg-[#6E431C] dark:bg-gradient-to-r dark:from-[#168BFF] dark:to-[#00C8FF] px-3.5 py-1.5 text-[11px] font-semibold text-white cursor-pointer transition-all">
             <Upload className="w-3.5 h-3.5" />
             <span>GIS Layer File</span>
             <input
@@ -505,34 +505,34 @@ export const GisMapExplorer: React.FC<GisMapExplorerProps> = ({
       </div>
 
       {searchError && (
-        <div className="px-4 py-2 bg-[#168BFF]/15 text-xs text-slate-900 dark:text-white flex items-center gap-2 border-b border-slate-200 dark:border-[#242424]">
-          <AlertCircle className="w-3.5 h-3.5 text-sky-600 dark:text-[#00C8FF] shrink-0" />
+        <div className="px-4 py-2 bg-[#8C5828]/10 dark:bg-[#168BFF]/15 text-xs text-[#241A12] dark:text-white flex items-center gap-2 border-b border-[#DCCCB4] dark:border-[#242424]">
+          <AlertCircle className="w-3.5 h-3.5 text-[#8C5828] dark:text-[#00C8FF] shrink-0" />
           <span>{searchError}</span>
         </div>
       )}
 
       {uploadStatus && (
-        <div className="px-4 py-2 bg-slate-100 dark:bg-[#111111] text-xs text-slate-900 dark:text-white flex items-center gap-2 border-b border-slate-200 dark:border-[#242424]">
+        <div className="px-4 py-2 bg-[#EDE3D0] dark:bg-[#111111] text-xs text-[#241A12] dark:text-white flex items-center gap-2 border-b border-[#DCCCB4] dark:border-[#242424]">
           {uploadStatus.ok ? (
-            <CheckCircle2 className="w-3.5 h-3.5 text-sky-600 dark:text-[#00C8FF] shrink-0" />
+            <CheckCircle2 className="w-3.5 h-3.5 text-[#8C5828] dark:text-[#00C8FF] shrink-0" />
           ) : (
-            <AlertCircle className="w-3.5 h-3.5 text-[#168BFF] shrink-0" />
+            <AlertCircle className="w-3.5 h-3.5 text-[#8C5828] dark:text-[#168BFF] shrink-0" />
           )}
           <span>{uploadStatus.msg}</span>
         </div>
       )}
 
       {/* Google Map Canvas */}
-      <div className={`relative w-full ${heightClass} bg-slate-100 dark:bg-[#000000]`}>
+      <div className={`relative w-full ${heightClass} bg-[#EDE3D0] dark:bg-[#000000]`}>
         {!apiKey || quotaBlocked ? (
-          <div className="h-full w-full flex flex-col items-center justify-center p-6 text-center space-y-3 bg-slate-50 dark:bg-[#050505]">
-            <AlertTriangle className="w-8 h-8 text-sky-600 dark:text-[#00C8FF]" />
-            <p className="font-display text-base font-bold text-slate-900 dark:text-white">
+          <div className="h-full w-full flex flex-col items-center justify-center p-6 text-center space-y-3 bg-[#F6EFE2] dark:bg-[#050505]">
+            <AlertTriangle className="w-8 h-8 text-[#8C5828] dark:text-[#00C8FF]" />
+            <p className="font-display text-base font-bold text-[#241A12] dark:text-white">
               {quotaBlocked
                 ? 'Google Maps API Quota Limit Reached'
                 : 'Google Maps Key Required'}
             </p>
-            <p className="text-xs text-slate-600 dark:text-[#A1A1AA] max-w-md">
+            <p className="text-xs text-[#614F3D] dark:text-[#A1A1AA] max-w-md">
               {quotaBlocked
                 ? 'Interactive Google Maps tile loading is temporarily paused because the API project billing or quota ceiling was triggered.'
                 : 'Configure VITE_GOOGLE_MAPS_API_KEY in environment secrets to enable live Google Maps & Places.'}
@@ -608,7 +608,7 @@ export const GisMapExplorer: React.FC<GisMapExplorerProps> = ({
                 type="button"
                 aria-label="Zoom in"
                 onClick={() => setZoomDeltaSignal({ delta: 1, ts: Date.now() })}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-[#242424] bg-white/90 dark:bg-black/85 text-slate-800 dark:text-white hover:border-[#168BFF] backdrop-blur-md shadow-sm"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0]/95 dark:bg-black/85 text-[#241A12] dark:text-white hover:border-[#8C5828] dark:hover:border-[#168BFF] backdrop-blur-md shadow-sm"
               >
                 <Plus className="w-4 h-4" />
               </button>
@@ -616,7 +616,7 @@ export const GisMapExplorer: React.FC<GisMapExplorerProps> = ({
                 type="button"
                 aria-label="Zoom out"
                 onClick={() => setZoomDeltaSignal({ delta: -1, ts: Date.now() })}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 dark:border-[#242424] bg-white/90 dark:bg-black/85 text-slate-800 dark:text-white hover:border-[#168BFF] backdrop-blur-md shadow-sm"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0]/95 dark:bg-black/85 text-[#241A12] dark:text-white hover:border-[#8C5828] dark:hover:border-[#168BFF] backdrop-blur-md shadow-sm"
               >
                 <Minus className="w-4 h-4" />
               </button>
@@ -626,16 +626,16 @@ export const GisMapExplorer: React.FC<GisMapExplorerProps> = ({
       </div>
 
       {/* Bottom Coordinate Readout, Save-to-Enquiry CTA & Legal Honesty Notice */}
-      <div className="px-4 py-3 bg-slate-50 dark:bg-[#050505] border-t border-slate-200 dark:border-[#242424] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 text-xs text-slate-600 dark:text-[#A1A1AA]">
+      <div className="px-4 py-3 bg-[#EDE3D0] dark:bg-[#050505] border-t border-[#DCCCB4] dark:border-[#242424] flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 text-xs text-[#614F3D] dark:text-[#A1A1AA]">
         <div className="flex flex-wrap items-center gap-2.5">
-          <Crosshair className="w-4 h-4 text-[#168BFF] shrink-0" />
+          <Crosshair className="w-4 h-4 text-[#8C5828] dark:text-[#168BFF] shrink-0" />
           {selectedPin ? (
             <>
-              <span className="tabular-nums font-semibold text-slate-900 dark:text-white">
+              <span className="tabular-nums font-semibold text-[#241A12] dark:text-white">
                 WGS84 Pin: {selectedPin.lat.toFixed(6)}, {selectedPin.lng.toFixed(6)}
               </span>
               {selectedPin.address && (
-                <span className="text-[11px] text-sky-600 dark:text-[#00C8FF] truncate max-w-xs sm:max-w-md">
+                <span className="text-[11px] text-[#8C5828] dark:text-[#00C8FF] truncate max-w-xs sm:max-w-md">
                   ({selectedPin.address})
                 </span>
               )}
@@ -645,7 +645,7 @@ export const GisMapExplorer: React.FC<GisMapExplorerProps> = ({
                   void navigator.clipboard?.writeText(`${selectedPin.lat}, ${selectedPin.lng}`);
                   pushToast('Coordinates copied to clipboard.', 'success');
                 }}
-                className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#111111] px-2 py-0.5 text-[11px] font-semibold text-sky-600 dark:text-[#00C8FF] hover:border-[#168BFF]"
+                className="inline-flex items-center gap-1 rounded border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#111111] px-2 py-0.5 text-[11px] font-semibold text-[#8C5828] dark:text-[#00C8FF] hover:border-[#8C5828] dark:hover:border-[#168BFF]"
               >
                 <Copy className="w-3 h-3" /> Copy
               </button>
@@ -653,7 +653,7 @@ export const GisMapExplorer: React.FC<GisMapExplorerProps> = ({
                 to={`/contact?lat=${selectedPin.lat}&lng=${selectedPin.lng}${
                   selectedPin.address ? `&loc=${encodeURIComponent(selectedPin.address)}` : ''
                 }`}
-                className="inline-flex items-center gap-1 rounded bg-[#168BFF] px-2.5 py-0.5 text-[11px] font-semibold text-white hover:bg-[#0E74E0]"
+                className="inline-flex items-center gap-1 rounded bg-[#8C5828] hover:bg-[#6E431C] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-2.5 py-0.5 text-[11px] font-semibold text-white"
               >
                 Use in Survey Quote <ArrowRight className="w-3 h-3" />
               </Link>
@@ -663,8 +663,8 @@ export const GisMapExplorer: React.FC<GisMapExplorerProps> = ({
           )}
         </div>
 
-        <div className="flex items-center gap-1.5 text-[11px] text-slate-500 dark:text-[#71717A]">
-          <MapPin className="w-3.5 h-3.5 text-sky-600 dark:text-[#00C8FF] shrink-0" />
+        <div className="flex items-center gap-1.5 text-[11px] text-[#85705B] dark:text-[#71717A]">
+          <MapPin className="w-3.5 h-3.5 text-[#8C5828] dark:text-[#00C8FF] shrink-0" />
           <span>
             Map pins &amp; GIS previews are spatial references only — not official legal boundary demarcation.
           </span>

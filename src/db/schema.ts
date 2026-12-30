@@ -2,6 +2,7 @@ import { relations } from 'drizzle-orm';
 import {
   boolean,
   doublePrecision,
+  index,
   integer,
   pgTable,
   serial,
@@ -57,8 +58,8 @@ export const userPreferences = pgTable('user_preferences', {
     .notNull()
     .unique(),
   language: text('language').notNull().default('en'),
-  theme: text('theme').notNull().default('dark'),
-  accentColor: text('accent_color').notNull().default('#168BFF'),
+  theme: text('theme').notNull().default('light'),
+  accentColor: text('accent_color').notNull().default('#8C5828'),
   defaultAreaUnit: text('default_area_unit').notNull().default('guntha'),
   notificationsEnabled: boolean('notifications_enabled').notNull().default(true),
   pushEnabled: boolean('push_enabled').notNull().default(false),
@@ -176,6 +177,15 @@ export const teamMembers = pgTable('team_members', {
   phone: text('phone').notNull(),
   email: text('email'),
   specialization: text('specialization'),
+  photoData: text('photo_data'),
+  photoMime: text('photo_mime'),
+  shortBio: text('short_bio').notNull().default(''),
+  qualification: text('qualification').notNull().default(''),
+  experience: text('experience').notNull().default(''),
+  expertise: text('expertise').notNull().default(''),
+  responsibilities: text('responsibilities').notNull().default(''),
+  detailedBio: text('detailed_bio').notNull().default(''),
+  sortOrder: integer('sort_order').notNull().default(0),
   active: boolean('active').notNull().default(true),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
@@ -825,27 +835,42 @@ export const galleryCategories = pgTable('gallery_categories', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
-export const galleryImages = pgTable('gallery_images', {
-  id: serial('id').primaryKey(),
-  categoryId: integer('category_id')
-    .references(() => galleryCategories.id, { onDelete: 'cascade' })
-    .notNull(),
-  projectTitle: text('project_title').notNull(),
-  caption: text('caption').notNull().default(''),
-  location: text('location').notNull().default('Daund, Pune'),
-  mimeType: text('mime_type').notNull().default('image/jpeg'),
-  sizeBytes: integer('size_bytes').notNull().default(0),
-  width: integer('width'),
-  height: integer('height'),
-  imageUrl: text('image_url'),
-  dataBase64: text('data_base64'),
-  isCover: boolean('is_cover').notNull().default(false),
-  isDemo: boolean('is_demo').notNull().default(false),
-  visible: boolean('visible').notNull().default(true),
-  status: text('status').notNull().default('published'), // draft | published
-  sortOrder: integer('sort_order').notNull().default(0),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+export const galleryImages = pgTable(
+  'gallery_images',
+  {
+    id: serial('id').primaryKey(),
+    categoryId: integer('category_id')
+      .references(() => galleryCategories.id, { onDelete: 'cascade' })
+      .notNull(),
+    projectTitle: text('project_title').notNull(),
+    projectName: text('project_name').notNull().default(''),
+    caption: text('caption').notNull().default(''),
+    location: text('location').notNull().default('Daund, Pune'),
+    surveyType: text('survey_type').notNull().default(''),
+    dateOfWork: text('date_of_work').notNull().default(''),
+    equipmentUsed: text('equipment_used').notNull().default(''),
+    additionalInfo: text('additional_info').notNull().default(''),
+    focalPosition: text('focal_position').notNull().default('center'),
+    assignedSections: text('assigned_sections').notNull().default('["gallery"]'),
+    mimeType: text('mime_type').notNull().default('image/jpeg'),
+    sizeBytes: integer('size_bytes').notNull().default(0),
+    width: integer('width'),
+    height: integer('height'),
+    imageUrl: text('image_url'),
+    dataBase64: text('data_base64'),
+    isCover: boolean('is_cover').notNull().default(false),
+    isDemo: boolean('is_demo').notNull().default(false),
+    visible: boolean('visible').notNull().default(true),
+    status: text('status').notNull().default('published'), // draft | published
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+  },
+  (table) => [
+    index('idx_gallery_images_cat').on(table.categoryId),
+    index('idx_gallery_images_vis_status').on(table.visible, table.status),
+    index('idx_gallery_images_sort').on(table.sortOrder, table.id),
+  ]
+);
 
 export const processSteps = pgTable('process_steps', {
   id: serial('id').primaryKey(),
@@ -880,6 +905,18 @@ export const surveyDocumentAnalyses = pgTable('survey_document_analyses', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
 });
 
+export const equipmentModels = pgTable('equipment_models', {
+  id: serial('id').primaryKey(),
+  instrument: text('instrument').notNull().unique(), // 'leica' | 'trimble'
+  filename: text('filename').notNull(),
+  format: text('format').notNull(), // 'glb' | 'gltf'
+  mimeType: text('mime_type').notNull(),
+  sizeBytes: integer('size_bytes').notNull(),
+  dataBase64: text('data_base64').notNull(),
+  uploadedByUid: text('uploaded_by_uid'),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 export const galleryCategoriesRelations = relations(galleryCategories, ({ many }) => ({
   images: many(galleryImages),
 }));
@@ -890,4 +927,5 @@ export const galleryImagesRelations = relations(galleryImages, ({ one }) => ({
     references: [galleryCategories.id],
   }),
 }));
+
 

@@ -126,8 +126,8 @@ export const AuthModal: React.FC = () => {
       aria-modal="true"
       aria-label="Account Authentication"
     >
-      <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] shadow-2xl dark:shadow-instrument overflow-hidden max-h-[92vh] overflow-y-auto">
-        <div className="flex items-center justify-between px-5 py-4 bg-slate-50 dark:bg-[#050505] border-b border-slate-200 dark:border-[#242424] text-slate-900 dark:text-white">
+      <div className="w-full max-w-md rounded-2xl border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] shadow-2xl dark:shadow-instrument overflow-hidden max-h-[92vh] overflow-y-auto">
+        <div className="flex items-center justify-between px-5 py-4 bg-[#EDE3D0] dark:bg-[#050505] border-b border-[#DCCCB4] dark:border-[#242424] text-[#241A12] dark:text-white">
           <div>
             <p className="font-display text-[11px] font-bold uppercase tracking-[0.18em] text-peg">
               S.R. Associates
@@ -142,7 +142,7 @@ export const AuthModal: React.FC = () => {
           <button
             type="button"
             onClick={closeAuthModal}
-            className="rounded-lg p-1.5 text-slate-500 dark:text-paper/75 hover:bg-slate-200 dark:hover:bg-paper/10 hover:text-slate-900 dark:hover:text-white"
+            className="rounded-lg p-1.5 text-[#614F3D] dark:text-paper/75 hover:bg-[#DCCCB4]/60 dark:hover:bg-paper/10 hover:text-[#241A12] dark:hover:text-white"
             aria-label="Close sign in dialog"
           >
             <X className="w-4 h-4" />

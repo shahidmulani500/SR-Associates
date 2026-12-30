@@ -6,10 +6,10 @@ export default {
     extend: {
       colors: {
         navy: {
-          DEFAULT: 'var(--text-navy, #0F172A)',
-          deep: 'var(--bg-paper, #F8FAFC)',
-          soft: 'var(--bg-paper-warm, #F1F5F9)',
-          muted: 'var(--bg-secondary, #E2E8F0)',
+          DEFAULT: 'var(--text-navy, #241A12)',
+          deep: 'var(--bg-paper, #F6EFE2)',
+          soft: 'var(--bg-paper-warm, #EDE3D0)',
+          muted: 'var(--bg-secondary, #E5D8C0)',
         },
         pitch: {
           DEFAULT: '#000000',
@@ -23,9 +23,9 @@ export default {
           warm: 'var(--bg-paper-warm)',
         },
         contour: {
-          DEFAULT: '#00C8FF',
-          light: '#38D6FF',
-          pale: 'rgba(0, 200, 255, 0.14)',
+          DEFAULT: 'var(--accent-contour)',
+          light: 'var(--accent-contour-light)',
+          pale: 'var(--accent-contour-pale)',
         },
         peg: {
           DEFAULT: 'var(--accent-peg)',

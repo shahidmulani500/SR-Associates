@@ -110,7 +110,14 @@ async function createApp() {
   const app = express();
 
   app.set('trust proxy', 1);
-  app.use(express.json({ limit: '16mb' }));
+  const jsonParser = express.json({ limit: '16mb' });
+  app.use((req, res, next) => {
+    if (req.path.startsWith('/api/admin/equipment/model/')) {
+      next();
+      return;
+    }
+    jsonParser(req, res, next);
+  });
 
   // Baseline security headers (no X-Frame-Options because preview runs inside iframe)
   app.use((_req, res, next) => {

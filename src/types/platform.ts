@@ -371,6 +371,7 @@ export interface CmsSiteConfig {
   whatsappPrefill: string;
   navVisibility: Record<string, boolean>;
   navLabels: Record<string, string>;
+  equipmentShowcase?: import('../config/equipmentShowcase').EquipmentShowcaseConfig;
 }
 
 export interface CmsSectionItem {
@@ -389,6 +390,15 @@ export interface CmsSectionItem {
   dataJson?: string | null;
 }
 
+export type WebsiteSectionPlacement =
+  | 'homepage'
+  | 'about'
+  | 'projects'
+  | 'team'
+  | 'gallery'
+  | 'working_process'
+  | 'field_operations';
+
 export interface GalleryCategoryItem {
   id: number;
   slug: string;
@@ -402,8 +412,15 @@ export interface GalleryImageItem {
   id: number;
   categoryId: number;
   projectTitle: string;
+  projectName?: string;
   caption: string;
   location: string;
+  surveyType?: string;
+  dateOfWork?: string;
+  equipmentUsed?: string;
+  additionalInfo?: string;
+  focalPosition?: string;
+  assignedSections?: WebsiteSectionPlacement[];
   mimeType: string;
   sizeBytes: number;
   width?: number | null;

@@ -29,7 +29,8 @@ import { ToastContainer } from './components/ui/ToastContainer';
 import { OfflineIndicator } from './components/ui/OfflineIndicator';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { HeroSection } from './components/sections/HeroSection';
-import { SurveyingProcessSection } from './components/sections/SurveyingProcessSection';
+import { WorkGallerySection } from './components/sections/WorkGallerySection';
+import { AssignedSectionGallery } from './components/gallery/AssignedSectionGallery';
 import { FaqSection } from './components/sections/FaqSection';
 import { NotFoundPage } from './components/sections/NotFoundPage';
 import { AppProvider, useApp } from './contexts/AppContext';
@@ -37,6 +38,7 @@ import { useSwipe } from './hooks/useSwipe';
 import { apiFetch } from './lib/api';
 import { initGA4, trackPageView } from './lib/analytics';
 import { applyPageLanguage } from './lib/translate';
+import { useUserDisplayPreferences } from './hooks/useUserPreferences';
 
 // Lazy-loaded heavy modules for fast initial load on mobile & slower networks
 const HowWeSurveyPage = lazy(() =>
@@ -75,6 +77,12 @@ const GisMapExplorer = lazy(() =>
 const GalleryPage = lazy(() =>
   import('./pages/GalleryPage').then((m) => ({ default: m.GalleryPage }))
 );
+const MobileAppShell = lazy(() =>
+  import('./components/mobile-app/MobileAppShell').then((m) => ({ default: m.MobileAppShell }))
+);
+const SettingsPage = lazy(() =>
+  import('./pages/SettingsPage').then((m) => ({ default: m.SettingsPage }))
+);
 
 const SWIPE_ROUTE_ORDER = ['/', '/portal', '/gis', '/services', '/instrument-lab', '/tools', '/gallery', '/projects', '/contact'];
 
@@ -85,13 +93,16 @@ const ROUTE_TITLES: Record<string, string> = {
   '/instrument-lab': 'Instrument Lab | S.R. Associates',
   '/tools': 'Area Calculator & Unit Converter | S.R. Associates',
   '/gallery': 'Project Gallery | S.R. Associates Land Surveyors',
+  '/app': 'Mobile App | S.R. Associates',
   '/projects': 'Projects & Work Records | S.R. Associates',
-  '/about': 'About & Team | S.R. Associates',
+  '/team': 'Team & Company Profile | S.R. Associates',
+  '/about': 'Team & Company Profile | S.R. Associates',
   '/contact': 'Contact & Free Quote | S.R. Associates',
   '/survey-gpt': 'SurveyX AI Assistant | S.R. Associates',
   '/portal': 'Client Portal | S.R. Associates',
   '/admin': 'Admin Operations & Website CMS | S.R. Associates',
   '/gis': 'Interactive GIS Map Explorer | S.R. Associates',
+  '/settings': 'Settings | S.R. Associates',
 };
 
 interface HomeSummaryState {
@@ -105,9 +116,9 @@ interface HomeSummaryState {
 
 function RouteFallback() {
   return (
-    <div className="min-h-[45vh] flex items-center justify-center bg-[#F8FAFC] dark:bg-[#000000] text-slate-900 dark:text-white gap-2 text-sm">
-      <Loader2 className="w-5 h-5 animate-spin text-[#168BFF]" />
-      <span className="text-slate-600 dark:text-[#A1A1AA]">Loading module…</span>
+    <div className="min-h-[45vh] flex items-center justify-center bg-[#FFF9F2] dark:bg-[#000000] text-[#181411] dark:text-white gap-2 text-sm">
+      <Loader2 className="w-5 h-5 animate-spin text-[#B47B1B] dark:text-[#168BFF]" />
+      <span className="text-[#6E5A49] dark:text-[#A1A1AA]">Loading module…</span>
     </div>
   );
 }
@@ -146,6 +157,7 @@ function AppShell() {
   const content = getContent(locale);
   const navigate = useNavigate();
   const { pathname } = useLocation();
+  useUserDisplayPreferences(user?.uid);
   const [preselectedService, setPreselectedService] = useState(content.services.items[0].title);
   const [homeSummary, setHomeSummary] = useState<HomeSummaryState | null>(null);
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
@@ -201,9 +213,8 @@ function AppShell() {
   const handleLanguageChange = (loc: LocaleCode) => {
     setLocale(loc);
     applyPageLanguage(loc);
-    if (user) {
-      void saveUserSettings({ language: loc }).catch(() => undefined);
-    }
+    const label = loc === 'mr' ? 'मराठी (Marathi)' : loc === 'hi' ? 'हिन्दी (Hindi)' : 'English';
+    void saveUserSettings({ language: loc }, { message: `Language switched to ${label}.` }).catch(() => undefined);
   };
 
   const swipeIdx = SWIPE_ROUTE_ORDER.indexOf(pathname);
@@ -231,8 +242,28 @@ function AppShell() {
     (s) => s.visible && (s.sectionType === 'custom' || s.sectionType === 'text' || s.sectionType === 'banner')
   );
 
+  const isStandaloneApp =
+    typeof window !== 'undefined' &&
+    (window.matchMedia('(display-mode: standalone)').matches ||
+      Boolean((window.navigator as unknown as { standalone?: boolean }).standalone) ||
+      Boolean((window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.()));
+
+  if (pathname === '/app' || (isStandaloneApp && pathname === '/' && window.location.search.includes('source=pwa'))) {
+    return (
+      <div className="min-h-screen bg-[#FFF9F2] dark:bg-[#000000]">
+        <ScrollAndTitleManager />
+        <Suspense fallback={<RouteFallback />}>
+          <MobileAppShell />
+        </Suspense>
+        <AuthModal />
+        <OfflineIndicator />
+        <ToastContainer />
+      </div>
+    );
+  }
+
   return (
-    <div id="top" className="min-h-screen flex flex-col bg-[#F8FAFC] dark:bg-[#000000] text-slate-900 dark:text-white pb-16 min-[840px]:pb-0 transition-colors duration-200">
+    <div id="top" className="min-h-screen flex flex-col bg-[#FFF9F2] dark:bg-[#000000] text-[#1C1612] dark:text-white pb-16 min-[840px]:pb-0 transition-colors duration-200">
       <ScrollAndTitleManager />
       <a href="#main" className="skip-link">
         Skip to main content
@@ -262,9 +293,9 @@ function AppShell() {
 
       {/* Admin Live Draft Preview Banner */}
       {isAdmin && cmsPreviewMode === 'draft' && (
-        <div className="border-b border-[#168BFF]/40 bg-sky-50 dark:bg-[#07182D] px-4 py-2 text-xs text-slate-900 dark:text-white flex flex-wrap items-center justify-between gap-3">
+        <div className="border-b border-[#EAD8C5] dark:border-[#168BFF]/40 bg-[#FDF1E6] dark:bg-[#07182D] px-4 py-2 text-xs text-[#181411] dark:text-white flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Eye className="w-4 h-4 text-[#168BFF] dark:text-[#00C8FF] shrink-0" />
+            <Eye className="w-4 h-4 text-[#B47B1B] dark:text-[#00C8FF] shrink-0" />
             <span>
               <strong>Draft Preview Mode Active</strong> — viewing unpublished Website CMS edits before going live.
             </span>
@@ -272,14 +303,14 @@ function AppShell() {
           <div className="flex items-center gap-2">
             <Link
               to="/admin"
-              className="rounded-md bg-[#168BFF] px-3 py-1 text-[11px] font-semibold text-white hover:bg-[#0E74E0]"
+              className="rounded-md bg-[#B47B1B] hover:bg-[#6E431C] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-3 py-1 text-[11px] font-semibold text-white"
             >
               Back to CMS Editor
             </Link>
             <button
               type="button"
               onClick={() => setCmsPreviewMode('published')}
-              className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] px-2.5 py-1 text-[11px] font-semibold text-slate-700 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white"
+              className="inline-flex items-center gap-1 rounded-md border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#0A0A0A] px-2.5 py-1 text-[11px] font-semibold text-[#6E5A49] dark:text-[#A1A1AA] hover:text-[#181411] dark:hover:text-white"
             >
               <X className="w-3 h-3" /> Exit Draft View
             </button>
@@ -294,7 +325,7 @@ function AppShell() {
 
         <main
           id="main"
-          className="flex-1 min-w-0 bg-[#F8FAFC] dark:bg-[#000000] text-slate-900 dark:text-white transition-colors duration-200"
+          className="flex-1 min-w-0 bg-[#FFF9F2] dark:bg-[#000000] text-[#181411] dark:text-white transition-colors duration-200"
           style={swipeStyle}
           onTouchStart={onTouchStart}
           onTouchMove={onTouchMove}
@@ -308,33 +339,40 @@ function AppShell() {
                   <>
                     <HeroSection content={content} />
 
-                    {/* Interactive Five-Stage Surveying Process */}
-                    <SurveyingProcessSection />
+                    {/* Explore Our Surveying Work Showcase */}
+                    <WorkGallerySection />
+
+                    {/* Admin-Assigned Homepage Highlights (hidden until photos assigned to homepage) */}
+                    <AssignedSectionGallery
+                      section="homepage"
+                      eyebrow="Featured Fieldwork"
+                      heading="Homepage Field Highlights"
+                    />
 
                     {/* Admin-Created Custom CMS Sections */}
                     {customCmsSections.map((sec) => (
                       <section
                         key={sec.id}
                         id={`section-${sec.slug}`}
-                        className="bg-white dark:bg-[#000000] border-b border-slate-200 dark:border-[#242424] py-12 lg:py-16"
+                        className="bg-[#FFFFFF] dark:bg-[#000000] border-b border-[#EAD8C5] dark:border-[#242424] py-12 lg:py-16"
                       >
                         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-                          <div className="rounded-2xl border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#0A0A0A] p-6 sm:p-8 space-y-3 shadow-sm dark:shadow-none">
+                          <div className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] p-6 sm:p-8 space-y-3 shadow-sm dark:shadow-none">
                             {sec.eyebrow && (
-                              <p className="font-display text-[11px] font-bold uppercase tracking-[0.2em] text-sky-600 dark:text-[#00C8FF]">
+                              <p className="font-display text-[11px] font-bold uppercase tracking-[0.2em] text-[#B47B1B] dark:text-[#00C8FF]">
                                 {sec.eyebrow}
                               </p>
                             )}
-                            <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
+                            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#181411] dark:text-white">
                               {sec.title}
                             </h2>
                             {sec.subtitle && (
-                              <p className="text-sm sm:text-base text-slate-600 dark:text-[#A1A1AA] max-w-3xl leading-relaxed">
+                              <p className="text-sm sm:text-base text-[#6E5A49] dark:text-[#A1A1AA] max-w-3xl leading-relaxed">
                                 {sec.subtitle}
                               </p>
                             )}
                             {sec.body && (
-                              <p className="text-sm text-slate-700 dark:text-white/85 whitespace-pre-line leading-relaxed pt-1">
+                              <p className="text-sm text-[#2E2218] dark:text-white/85 whitespace-pre-line leading-relaxed pt-1">
                                 {sec.body}
                               </p>
                             )}
@@ -345,28 +383,28 @@ function AppShell() {
 
                     {/* Authenticated Role-Adaptive Live Summary Strip */}
                     {user && homeSummary && (
-                      <section className="bg-slate-50 dark:bg-[#050505] border-b border-slate-200 dark:border-[#242424] py-8">
+                      <section className="bg-[#FDF1E6]/65 dark:bg-[#050505] border-b border-[#EAD8C5] dark:border-[#242424] py-8">
                         <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
                           <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
                             <div>
-                              <p className="text-[11px] font-display font-bold uppercase tracking-[0.18em] text-sky-600 dark:text-[#00C8FF]">
+                              <p className="text-[11px] font-display font-bold uppercase tracking-[0.18em] text-[#B47B1B] dark:text-[#00C8FF]">
                                 Welcome back, {profile?.displayName || user.email} · {(profile?.role || 'client').replace('_', ' ')}
                               </p>
-                              <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+                              <h2 className="font-display text-lg font-bold text-[#181411] dark:text-white">
                                 Live Workspace Snapshot
                               </h2>
                             </div>
                             <div className="flex flex-wrap items-center gap-2">
                               <Link
                                 to="/portal"
-                                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#111111] px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-white hover:border-[#168BFF]"
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#111111] px-3.5 py-2 text-xs font-semibold text-[#181411] dark:text-white hover:border-[#B47B1B] dark:hover:border-[#168BFF]"
                               >
-                                <Briefcase className="w-3.5 h-3.5 text-sky-600 dark:text-[#00C8FF]" /> Open Portal
+                                <Briefcase className="w-3.5 h-3.5 text-[#B47B1B] dark:text-[#00C8FF]" /> Open Portal
                               </Link>
                               {isAdmin && (
                                 <Link
                                   to="/admin"
-                                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#168BFF] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#0E74E0]"
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#B47B1B] hover:bg-[#6E431C] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-3.5 py-2 text-xs font-semibold text-white"
                                 >
                                   <ShieldCheck className="w-3.5 h-3.5" /> Admin Console &amp; CMS
                                 </Link>
@@ -375,54 +413,54 @@ function AppShell() {
                           </div>
 
                           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs">
-                            <Link to="/portal" className="rounded-xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-4 hover:border-[#168BFF] transition-colors shadow-sm dark:shadow-none">
-                              <div className="flex items-center justify-between text-slate-600 dark:text-[#A1A1AA]">
+                            <Link to="/portal" className="rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-4 hover:border-[#B47B1B] dark:hover:border-[#168BFF] transition-colors shadow-sm dark:shadow-none">
+                              <div className="flex items-center justify-between text-[#6E5A49] dark:text-[#A1A1AA]">
                                 <span className="font-semibold">Active Projects</span>
-                                <Briefcase className="w-4 h-4 text-sky-600 dark:text-[#00C8FF]" />
+                                <Briefcase className="w-4 h-4 text-[#B47B1B] dark:text-[#00C8FF]" />
                               </div>
-                              <p className="font-display text-2xl font-bold text-slate-900 dark:text-white mt-1 tabular-nums">{homeSummary.projectsCount}</p>
-                              <p className="text-[11px] text-slate-500 dark:text-[#A1A1AA] truncate mt-0.5">
+                              <p className="font-display text-2xl font-bold text-[#181411] dark:text-white mt-1 tabular-nums">{homeSummary.projectsCount}</p>
+                              <p className="text-[11px] text-[#85705B] dark:text-[#A1A1AA] truncate mt-0.5">
                                 {homeSummary.latestProjectTitle
                                   ? `${homeSummary.latestProjectTitle} (${homeSummary.latestProjectStatus?.replace('_', ' ')})`
                                   : 'No active project yet'}
                               </p>
                             </Link>
 
-                            <Link to="/portal" className="rounded-xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-4 hover:border-[#168BFF] transition-colors shadow-sm dark:shadow-none">
-                              <div className="flex items-center justify-between text-slate-600 dark:text-[#A1A1AA]">
+                            <Link to="/portal" className="rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-4 hover:border-[#B47B1B] dark:hover:border-[#168BFF] transition-colors shadow-sm dark:shadow-none">
+                              <div className="flex items-center justify-between text-[#6E5A49] dark:text-[#A1A1AA]">
                                 <span className="font-semibold">Quotations</span>
-                                <Receipt className="w-4 h-4 text-[#168BFF]" />
+                                <Receipt className="w-4 h-4 text-[#B47B1B] dark:text-[#168BFF]" />
                               </div>
-                              <p className="font-display text-2xl font-bold text-slate-900 dark:text-white mt-1 tabular-nums">{homeSummary.quotationsCount}</p>
-                              <p className="text-[11px] text-slate-500 dark:text-[#A1A1AA] mt-0.5">
+                              <p className="font-display text-2xl font-bold text-[#181411] dark:text-white mt-1 tabular-nums">{homeSummary.quotationsCount}</p>
+                              <p className="text-[11px] text-[#85705B] dark:text-[#A1A1AA] mt-0.5">
                                 {homeSummary.pendingQuotesCount > 0
                                   ? `${homeSummary.pendingQuotesCount} awaiting your review`
                                   : 'View all verified estimates'}
                               </p>
                             </Link>
 
-                            <Link to="/portal" className="rounded-xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-4 hover:border-[#168BFF] transition-colors shadow-sm dark:shadow-none">
-                              <div className="flex items-center justify-between text-slate-600 dark:text-[#A1A1AA]">
+                            <Link to="/portal" className="rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-4 hover:border-[#B47B1B] dark:hover:border-[#168BFF] transition-colors shadow-sm dark:shadow-none">
+                              <div className="flex items-center justify-between text-[#6E5A49] dark:text-[#A1A1AA]">
                                 <span className="font-semibold">Upcoming Site Visit</span>
-                                <Calendar className="w-4 h-4 text-sky-600 dark:text-[#00C8FF]" />
+                                <Calendar className="w-4 h-4 text-[#B47B1B] dark:text-[#00C8FF]" />
                               </div>
-                              <p className="font-display text-sm font-bold text-slate-900 dark:text-white mt-2 truncate">
+                              <p className="font-display text-sm font-bold text-[#181411] dark:text-white mt-2 truncate">
                                 {homeSummary.upcomingVisit ? homeSummary.upcomingVisit.visitDate : 'None scheduled'}
                               </p>
-                              <p className="text-[11px] text-slate-500 dark:text-[#A1A1AA] truncate mt-0.5">
+                              <p className="text-[11px] text-[#85705B] dark:text-[#A1A1AA] truncate mt-0.5">
                                 {homeSummary.upcomingVisit
                                   ? `${homeSummary.upcomingVisit.timeSlot} — ${homeSummary.upcomingVisit.title}`
                                   : 'Request a site visit anytime'}
                               </p>
                             </Link>
 
-                            <Link to="/portal" className="rounded-xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-4 hover:border-[#168BFF] transition-colors shadow-sm dark:shadow-none">
-                              <div className="flex items-center justify-between text-slate-600 dark:text-[#A1A1AA]">
+                            <Link to="/portal" className="rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-4 hover:border-[#B47B1B] dark:hover:border-[#168BFF] transition-colors shadow-sm dark:shadow-none">
+                              <div className="flex items-center justify-between text-[#6E5A49] dark:text-[#A1A1AA]">
                                 <span className="font-semibold">Alerts &amp; Updates</span>
-                                <Bell className="w-4 h-4 text-[#168BFF]" />
+                                <Bell className="w-4 h-4 text-[#B47B1B] dark:text-[#168BFF]" />
                               </div>
-                              <p className="font-display text-2xl font-bold text-slate-900 dark:text-white mt-1 tabular-nums">{unreadCount}</p>
-                              <p className="text-[11px] text-slate-500 dark:text-[#A1A1AA] mt-0.5">
+                              <p className="font-display text-2xl font-bold text-[#181411] dark:text-white mt-1 tabular-nums">{unreadCount}</p>
+                              <p className="text-[11px] text-[#85705B] dark:text-[#A1A1AA] mt-0.5">
                                 {unreadCount > 0 ? 'Unread real-time updates' : 'All notifications read'}
                               </p>
                             </Link>
@@ -432,14 +470,14 @@ function AppShell() {
                     )}
 
                     {/* Digital Surveying Platform Hub */}
-                    <section className="bg-white dark:bg-[#000000] border-b border-slate-200 dark:border-[#242424] py-12 lg:py-16">
+                    <section className="bg-[#FFFFFF] dark:bg-[#000000] border-b border-[#EAD8C5] dark:border-[#242424] py-12 lg:py-16">
                       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
                         <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
                           <div>
-                            <p className="font-display text-[11px] font-bold uppercase tracking-[0.2em] text-sky-600 dark:text-[#00C8FF]">
+                            <p className="font-display text-[11px] font-bold uppercase tracking-[0.2em] text-[#B47B1B] dark:text-[#00C8FF]">
                               Digital Surveying Platform
                             </p>
-                            <h2 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-1">
+                            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#181411] dark:text-white mt-1">
                               From site request to verified GIS drawing — online.
                             </h2>
                           </div>
@@ -448,14 +486,14 @@ function AppShell() {
                               <button
                                 type="button"
                                 onClick={() => openAuthModal('login')}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-[#168BFF] px-4 py-2 text-xs font-semibold text-white hover:bg-[#0E74E0] transition-colors"
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-[#B47B1B] hover:bg-[#6E431C] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-4 py-2 text-xs font-semibold text-white transition-colors"
                               >
                                 Sign In / Register
                               </button>
                             )}
                             <Link
                               to="/portal"
-                              className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-600 dark:text-[#00C8FF] hover:text-[#168BFF] dark:hover:text-white transition-colors shrink-0"
+                              className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#B47B1B] dark:text-[#00C8FF] hover:text-[#181411] dark:hover:text-white transition-colors shrink-0"
                             >
                               Open Client Portal <ArrowRight className="w-3.5 h-3.5" />
                             </Link>
@@ -467,7 +505,7 @@ function AppShell() {
                             ...(cmsConfig.surveyGptEnabled !== false
                               ? [
                                   {
-                                    icon: <Sparkles className="w-5 h-5 text-sky-600 dark:text-[#00C8FF]" />,
+                                    icon: <Sparkles className="w-5 h-5 text-[#B47B1B] dark:text-[#00C8FF]" />,
                                     title: 'SurveyX AI',
                                     desc: 'Specialist agents for support, draft quotes, GIS files, and uploaded 7/12 site document analysis.',
                                     to: '/survey-gpt',
@@ -475,22 +513,22 @@ function AppShell() {
                                 ]
                               : []),
                             {
-                              icon: <Briefcase className="w-5 h-5 text-[#168BFF]" />,
+                              icon: <Briefcase className="w-5 h-5 text-[#B47B1B] dark:text-[#168BFF]" />,
                               title: 'Client Portal',
                               desc: 'Submit requests, upload 7/12 & CAD files, approve quotes, and track 9-step milestones.',
                               to: '/portal',
                             },
                             {
-                              icon: <MapPin className="w-5 h-5 text-sky-600 dark:text-[#00C8FF]" />,
+                              icon: <MapPin className="w-5 h-5 text-[#B47B1B] dark:text-[#00C8FF]" />,
                               title: 'GIS Map Explorer',
                               desc: 'Inspect Google Maps & satellite layers, drop coordinates, and preview GeoJSON/KML/CSV/XLSX.',
                               to: '/gis',
                             },
                             {
-                              icon: <ShieldCheck className="w-5 h-5 text-[#168BFF]" />,
+                              icon: <ShieldCheck className="w-5 h-5 text-[#B47B1B] dark:text-[#168BFF]" />,
                               title: isAdmin ? 'Admin Console & CMS' : 'Verified Reports',
                               desc: isAdmin
-                                ? 'Manage operations, live website CMS, 8-category galleries, field team, and rates.'
+                                ? 'Manage operations, live website CMS, 6-category galleries, field team, and rates.'
                                 : 'Every AI draft quotation & site document summary undergoes licensed surveyor verification.',
                               to: isAdmin ? '/admin' : '/projects',
                             },
@@ -498,16 +536,16 @@ function AppShell() {
                             <Link
                               key={item.title}
                               to={item.to}
-                              className="group rounded-2xl border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#0A0A0A] p-5 hover:border-[#168BFF] hover:bg-white dark:hover:bg-[#111111] transition-colors flex flex-col justify-between gap-4 shadow-sm dark:shadow-none"
+                              className="group rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] p-5 hover:border-[#B47B1B] dark:hover:border-[#168BFF] hover:bg-[#FDF1E6]/70 dark:hover:bg-[#111111] transition-colors flex flex-col justify-between gap-4 shadow-sm dark:shadow-none"
                             >
                               <div className="space-y-2.5">
                                 {item.icon}
-                                <h3 className="font-display text-base font-bold text-slate-900 dark:text-white group-hover:text-[#168BFF] transition-colors">
+                                <h3 className="font-display text-base font-bold text-[#181411] dark:text-white group-hover:text-[#B47B1B] dark:group-hover:text-[#168BFF] transition-colors">
                                   {item.title}
                                 </h3>
-                                <p className="text-xs text-slate-600 dark:text-[#A1A1AA] leading-relaxed">{item.desc}</p>
+                                <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] leading-relaxed">{item.desc}</p>
                               </div>
-                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-sky-600 dark:text-[#00C8FF]">
+                              <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#B47B1B] dark:text-[#00C8FF]">
                                 Launch <ArrowRight className="w-3 h-3" />
                               </span>
                             </Link>
@@ -516,7 +554,7 @@ function AppShell() {
                       </div>
                     </section>
 
-                    <section className="bg-slate-50 dark:bg-[#050505] border-b border-slate-200 dark:border-[#242424] py-12">
+                    <section className="bg-[#FDF1E6]/65 dark:bg-[#050505] border-b border-[#EAD8C5] dark:border-[#242424] py-12">
                       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-3 gap-5">
                         {[
                           {
@@ -538,15 +576,15 @@ function AppShell() {
                           <Link
                             key={card.to}
                             to={card.to}
-                            className="group rounded-2xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-6 hover:border-[#168BFF] transition-colors flex flex-col justify-between gap-4 shadow-sm dark:shadow-none"
+                            className="group rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-6 hover:border-[#B47B1B] dark:hover:border-[#168BFF] transition-colors flex flex-col justify-between gap-4 shadow-sm dark:shadow-none"
                           >
                             <div>
-                              <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white group-hover:text-[#168BFF] transition-colors">
+                              <h2 className="font-display text-xl font-bold text-[#181411] dark:text-white group-hover:text-[#B47B1B] dark:group-hover:text-[#168BFF] transition-colors">
                                 {card.title}
                               </h2>
-                              <p className="mt-2 text-sm text-slate-600 dark:text-[#A1A1AA] leading-relaxed">{card.desc}</p>
+                              <p className="mt-2 text-sm text-[#6E5A49] dark:text-[#A1A1AA] leading-relaxed">{card.desc}</p>
                             </div>
-                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-600 dark:text-[#00C8FF]">
+                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#B47B1B] dark:text-[#00C8FF]">
                               Open page <ArrowRight className="w-3.5 h-3.5" />
                             </span>
                           </Link>
@@ -555,86 +593,81 @@ function AppShell() {
                     </section>
 
                     {/* Field Instruments, Team & Office Contact Showcase */}
-                    <section className="bg-white dark:bg-[#000000] border-b border-slate-200 dark:border-[#242424] py-12">
+                    <section className="bg-[#FFFFFF] dark:bg-[#000000] border-b border-[#EAD8C5] dark:border-[#242424] py-12">
                       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-                        <div className="lg:col-span-7 rounded-2xl border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#0A0A0A] p-6 space-y-5 shadow-sm dark:shadow-none">
+                        <div className="lg:col-span-7 rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] p-6 space-y-5 shadow-sm dark:shadow-none">
                           <div className="flex items-center justify-between gap-2">
                             <div>
-                              <p className="text-[11px] font-display font-bold uppercase tracking-[0.18em] text-sky-600 dark:text-[#00C8FF]">
+                              <p className="text-[11px] font-display font-bold uppercase tracking-[0.18em] text-[#B47B1B] dark:text-[#00C8FF]">
                                 Field Fleet &amp; Survey Team
                               </p>
-                              <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white mt-0.5">
+                              <h2 className="font-display text-xl font-bold text-[#181411] dark:text-white mt-0.5">
                                 Calibrated Instruments &amp; Daund Field Crew
                               </h2>
                             </div>
-                            <Link to="/about" className="text-xs font-semibold text-sky-600 dark:text-[#00C8FF] hover:text-[#168BFF] dark:hover:text-white">
+                            <Link to="/team" className="text-xs font-semibold text-[#B47B1B] dark:text-[#00C8FF] hover:text-[#181411] dark:hover:text-white">
                               Meet Team →
                             </Link>
                           </div>
 
-                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                            <div className="rounded-xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#050505] p-3.5">
-                              <Compass className="w-4 h-4 text-[#168BFF] mb-1.5" />
-                              <p className="font-bold text-slate-900 dark:text-white">Trimble GPS R12i</p>
-                              <p className="text-slate-600 dark:text-[#A1A1AA] mt-0.5">Multi-constellation GNSS-RTK with ProPoint tilt compensation</p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                            <div className="rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#050505] p-3.5">
+                              <Compass className="w-4 h-4 text-[#B47B1B] dark:text-[#168BFF] mb-1.5" />
+                              <p className="font-bold text-[#181411] dark:text-white">Leica Total Station</p>
+                              <p className="text-[#6E5A49] dark:text-[#A1A1AA] mt-0.5">High-precision optical angular &amp; EDM layout and boundary stakeout</p>
                             </div>
-                            <div className="rounded-xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#050505] p-3.5">
-                              <Compass className="w-4 h-4 text-sky-600 dark:text-[#00C8FF] mb-1.5" />
-                              <p className="font-bold text-slate-900 dark:text-white">Leica TS10 Total Station</p>
-                              <p className="text-slate-600 dark:text-[#A1A1AA] mt-0.5">High-precision angular &amp; EDM layout and boundary stakeout</p>
-                            </div>
-                            <div className="rounded-xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#050505] p-3.5">
-                              <Compass className="w-4 h-4 text-[#168BFF] mb-1.5" />
-                              <p className="font-bold text-slate-900 dark:text-white">Digital Auto Level</p>
-                              <p className="text-slate-600 dark:text-[#A1A1AA] mt-0.5">Road, canal, plinth &amp; contour spot elevation levelling</p>
+                            <div className="rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#050505] p-3.5">
+                              <Compass className="w-4 h-4 text-[#C48A3A] dark:text-[#00C8FF] mb-1.5" />
+                              <p className="font-bold text-[#181411] dark:text-white">Trimble GPS / GNSS Receiver</p>
+                              <p className="text-[#6E5A49] dark:text-[#A1A1AA] mt-0.5">Multi-constellation GNSS-RTK positioning for control, boundaries &amp; contours</p>
                             </div>
                           </div>
 
                           <div className="flex flex-wrap gap-2 pt-1 text-xs">
-                            <span className="rounded-lg border border-[#168BFF]/40 bg-sky-50 dark:bg-[#111111] px-3 py-1.5 font-semibold text-slate-900 dark:text-white">
+                            <span className="rounded-lg border border-[#B47B1B]/45 dark:border-[#168BFF]/40 bg-[#FDF1E6] dark:bg-[#111111] px-3 py-1.5 font-semibold text-[#181411] dark:text-white">
                               {BUSINESS_CONFIG.owner.name} · Owner
                             </span>
                             {BUSINESS_CONFIG.team.map((m) => (
-                              <span key={m.id} className="rounded-lg border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#050505] px-3 py-1.5 text-slate-600 dark:text-[#A1A1AA]">
-                                <strong className="text-slate-900 dark:text-white">{m.name}</strong> · {m.role}
+                              <span key={m.id} className="rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#050505] px-3 py-1.5 text-[#6E5A49] dark:text-[#A1A1AA]">
+                                <strong className="text-[#181411] dark:text-white">{m.name}</strong> · {m.role}
                               </span>
                             ))}
                           </div>
                         </div>
 
-                        <div className="lg:col-span-5 rounded-2xl border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#0A0A0A] p-6 flex flex-col justify-between gap-4 shadow-sm dark:shadow-none">
+                        <div className="lg:col-span-5 rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] p-6 flex flex-col justify-between gap-4 shadow-sm dark:shadow-none">
                           <div className="space-y-2.5 text-xs">
-                            <p className="text-[11px] font-display font-bold uppercase tracking-[0.18em] text-sky-600 dark:text-[#00C8FF]">
+                            <p className="text-[11px] font-display font-bold uppercase tracking-[0.18em] text-[#B47B1B] dark:text-[#00C8FF]">
                               Office &amp; Direct Support
                             </p>
-                            <h2 className="font-display text-xl font-bold text-slate-900 dark:text-white">
+                            <h2 className="font-display text-xl font-bold text-[#181411] dark:text-white">
                               {businessSettings.companyName}
                             </h2>
-                            <p className="text-slate-600 dark:text-[#A1A1AA] leading-relaxed">
-                              <MapPin className="w-3.5 h-3.5 inline mr-1.5 text-[#168BFF]" />
+                            <p className="text-[#6E5A49] dark:text-[#A1A1AA] leading-relaxed">
+                              <MapPin className="w-3.5 h-3.5 inline mr-1.5 text-[#B47B1B] dark:text-[#168BFF]" />
                               {businessSettings.address}
                             </p>
-                            <p className="text-slate-600 dark:text-[#A1A1AA]">
-                              <Clock className="w-3.5 h-3.5 inline mr-1.5 text-sky-600 dark:text-[#00C8FF]" />
+                            <p className="text-[#6E5A49] dark:text-[#A1A1AA]">
+                              <Clock className="w-3.5 h-3.5 inline mr-1.5 text-[#C48A3A] dark:text-[#00C8FF]" />
                               {businessSettings.workingHours}
                             </p>
-                            <p className="text-slate-600 dark:text-[#A1A1AA] tabular-nums">
-                              <Phone className="w-3.5 h-3.5 inline mr-1.5 text-[#168BFF]" />
+                            <p className="text-[#6E5A49] dark:text-[#A1A1AA] tabular-nums">
+                              <Phone className="w-3.5 h-3.5 inline mr-1.5 text-[#B47B1B] dark:text-[#168BFF]" />
                               {businessSettings.phone} · {businessSettings.email}
                             </p>
                           </div>
                           <div className="flex flex-wrap gap-2">
                             <Link
                               to="/contact"
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#168BFF] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#0E74E0] transition-colors"
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#B47B1B] hover:bg-[#6E431C] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-4 py-2.5 text-xs font-semibold text-white transition-colors"
                             >
                               Request a Survey <ArrowRight className="w-3.5 h-3.5" />
                             </Link>
                             <a
                               href={BUSINESS_CONFIG.owner.phoneHref}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#111111] px-4 py-2.5 text-xs font-semibold text-slate-800 dark:text-white hover:border-[#168BFF] transition-colors"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#111111] px-4 py-2.5 text-xs font-semibold text-[#181411] dark:text-white hover:border-[#B47B1B] dark:hover:border-[#168BFF] transition-colors"
                             >
-                              <Phone className="w-3.5 h-3.5 text-sky-600 dark:text-[#00C8FF]" /> Call Now
+                              <Phone className="w-3.5 h-3.5 text-[#B47B1B] dark:text-[#00C8FF]" /> Call Now
                             </a>
                           </div>
                         </div>
@@ -663,12 +696,28 @@ function AppShell() {
                 element={
                   <>
                     <GalleryPage />
+                    <AssignedSectionGallery
+                      section="projects"
+                      eyebrow="Assigned Field Records"
+                      heading="Project Site Showcase"
+                    />
                     <DeliverablesSection />
-                    <PeopleSection content={content} />
+                    <PeopleSection content={content} gallerySection="team" />
                   </>
                 }
               />
-              <Route path="/about" element={<PeopleSection content={content} />} />
+              <Route
+                path="/team"
+                element={<PeopleSection content={content} gallerySection={['about', 'team']} fullPage />}
+              />
+              <Route
+                path="/team/:memberId"
+                element={<PeopleSection content={content} gallerySection={['about', 'team']} fullPage />}
+              />
+              <Route
+                path="/about"
+                element={<PeopleSection content={content} gallerySection={['about', 'team']} fullPage />}
+              />
               <Route
                 path="/contact"
                 element={
@@ -677,20 +726,21 @@ function AppShell() {
               />
               <Route path="/survey-gpt" element={<SurveyGptPage />} />
               <Route path="/portal" element={<ClientPortalPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
               <Route path="/admin" element={<AdminDashboardPage />} />
               <Route
                 path="/gis"
                 element={
-                  <section className="bg-slate-50 dark:bg-[#000000] py-10 lg:py-14">
+                  <section className="bg-[#F6EFE2] dark:bg-[#000000] py-10 lg:py-14">
                     <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-5">
                       <div>
-                        <p className="font-display text-[11px] font-bold uppercase tracking-[0.2em] text-sky-600 dark:text-[#00C8FF]">
+                        <p className="font-display text-[11px] font-bold uppercase tracking-[0.2em] text-[#B47B1B] dark:text-[#00C8FF]">
                           Google Maps Platform &amp; GIS
                         </p>
-                        <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-1">
+                        <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#241A12] dark:text-white mt-1">
                           {cmsConfig.gisTitle || 'Interactive Survey Map Explorer'}
                         </h1>
-                        <p className="text-sm text-slate-600 dark:text-[#A1A1AA] mt-1 max-w-2xl">
+                        <p className="text-sm text-[#6E5A49] dark:text-[#A1A1AA] mt-1 max-w-2xl">
                           {cmsConfig.gisSubtitle ||
                             'Search site locations across Maharashtra, inspect WGS84 coordinates, and preview GeoJSON, KML, KMZ, CSV, or XLSX surveying files.'}
                         </p>

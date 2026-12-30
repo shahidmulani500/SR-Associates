@@ -1063,7 +1063,6 @@ export const GuestPortalWorkspace: React.FC = () => {
                   onSelectCoordinate={(lat, lng) => {
                     setReqLat(lat);
                     setReqLng(lng);
-                    pushToast(`Pinned GPS ${lat.toFixed(5)}, ${lng.toFixed(5)} onto your request.`, 'info');
                   }}
                 />
               </div>

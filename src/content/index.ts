@@ -87,8 +87,9 @@ export const mrBundle: LocaleBundle = {
       { label: 'उपकरणे', to: '/instrument-lab' },
       { label: 'साधने', to: '/tools' },
       { label: 'प्रकल्प', to: '/projects' },
-      { label: 'आमच्याबद्दल', to: '/about' },
+      { label: 'टीम', to: '/team' },
       { label: 'संपर्क', to: '/contact' },
+      { label: 'गॅलरी', to: '/gallery' },
     ],
     hero: {
       ...enBundle.site.hero,
@@ -203,8 +204,9 @@ export const hiBundle: LocaleBundle = {
       { label: 'उपकरण लैब', to: '/instrument-lab' },
       { label: 'टूल्स', to: '/tools' },
       { label: 'प्रोजेक्ट्स', to: '/projects' },
-      { label: 'हमारे बारे में', to: '/about' },
+      { label: 'टीम', to: '/team' },
       { label: 'संपर्क', to: '/contact' },
+      { label: 'गैलरी', to: '/gallery' },
     ],
     hero: {
       ...enBundle.site.hero,
