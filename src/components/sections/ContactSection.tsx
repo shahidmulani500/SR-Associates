@@ -134,13 +134,13 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
           subtitle={content.contact.subtitle}
         />
 
-        <div className="mb-6 rounded-xl border border-[#242424] bg-[#0A0A0A] px-4 py-3 text-xs text-white flex flex-wrap items-center justify-between gap-2">
-          <span className="text-[#A1A1AA]">
+        <div className="mb-6 rounded-xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] px-4 py-3 text-xs text-slate-800 dark:text-white flex flex-wrap items-center justify-between gap-2 shadow-sm dark:shadow-none">
+          <span className="text-slate-600 dark:text-[#A1A1AA]">
             Want to track project milestones, upload 7/12 extracts or GIS files, and receive verified quotations online?
           </span>
           <span className="inline-flex items-center gap-3 font-semibold">
-            <Link to="/portal" className="text-[#00C8FF] underline underline-offset-2 hover:text-white">Open Client Portal</Link>
-            <Link to="/survey-gpt" className="text-[#168BFF] underline underline-offset-2 hover:text-white">Ask SurveyGPT</Link>
+            <Link to="/portal" className="text-sky-600 dark:text-[#00C8FF] underline underline-offset-2 hover:text-[#168BFF] dark:hover:text-white">Open Client Portal</Link>
+            <Link to="/survey-gpt" className="text-[#168BFF] underline underline-offset-2 hover:text-sky-700 dark:hover:text-white">Ask SurveyX AI</Link>
           </span>
         </div>
 

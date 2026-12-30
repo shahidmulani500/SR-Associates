@@ -92,7 +92,7 @@ const ADMIN_TABS: Array<{ id: AdminTab; label: string; icon: React.ReactNode }> 
   { id: 'equipment', label: 'Equipment', icon: <Wrench className="w-4 h-4" /> },
   { id: 'gis', label: 'GIS & Maps', icon: <MapPin className="w-4 h-4" /> },
   { id: 'documents', label: 'Documents', icon: <FileText className="w-4 h-4" /> },
-  { id: 'ai', label: 'SurveyGPT AI', icon: <Bot className="w-4 h-4" /> },
+  { id: 'ai', label: 'SurveyX AI', icon: <Bot className="w-4 h-4" /> },
   { id: 'notifications', label: 'Notifications', icon: <Bell className="w-4 h-4" /> },
   { id: 'settings', label: 'Company', icon: <Settings className="w-4 h-4" /> },
   { id: 'roles', label: 'Roles & RBAC', icon: <ShieldCheck className="w-4 h-4" /> },
@@ -194,6 +194,7 @@ export const AdminDashboardPage: React.FC = () => {
     authReady,
     isAdmin,
     isSuperAdmin,
+    theme,
     businessSettings,
     notifications,
     openAuthModal,
@@ -201,6 +202,7 @@ export const AdminDashboardPage: React.FC = () => {
     requestPushPermission,
     pushToast,
   } = useApp();
+  const isDarkTheme = theme === 'dark' || (theme === 'system' && typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches);
 
   const [tab, setTab] = useState<AdminTab>('overview');
   const [loading, setLoading] = useState(false);
@@ -779,12 +781,12 @@ export const AdminDashboardPage: React.FC = () => {
     <section className="bg-paper min-h-[calc(100vh-4.5rem)] py-6">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-5">
         {/* Banner */}
-        <div className="rounded-2xl border border-[#242424] bg-[#0A0A0A] text-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div className="rounded-2xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-slate-900 dark:text-white p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-sm dark:shadow-none">
           <div>
-            <p className="text-[11px] font-display font-semibold uppercase tracking-[0.2em] text-[#00C8FF]">
+            <p className="text-[11px] font-display font-semibold uppercase tracking-[0.2em] text-[#168BFF] dark:text-[#00C8FF]">
               S.R. Associates · {isSuperAdmin ? 'Super Admin' : 'Admin'} Console (17 Modules)
             </p>
-            <h1 className="font-display text-2xl font-bold mt-0.5 text-white">
+            <h1 className="font-display text-2xl font-bold mt-0.5 text-slate-900 dark:text-white">
               Operations, Website CMS, Commercial &amp; GIS Control
             </h1>
           </div>
@@ -800,7 +802,7 @@ export const AdminDashboardPage: React.FC = () => {
               type="button"
               onClick={() => void loadAll()}
               disabled={loading}
-              className="inline-flex items-center gap-2 rounded-lg border border-[#242424] bg-[#111111] px-3.5 py-2 text-xs font-semibold text-white hover:border-[#168BFF] shrink-0"
+              className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#111111] px-3.5 py-2 text-xs font-semibold text-slate-800 dark:text-white hover:border-[#168BFF] shrink-0"
             >
               {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
               Sync Live Data
@@ -818,7 +820,7 @@ export const AdminDashboardPage: React.FC = () => {
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold whitespace-nowrap border transition-colors ${
                 tab === t.id
                   ? 'bg-[#168BFF] text-white border-[#168BFF]'
-                  : 'bg-[#0A0A0A] text-[#A1A1AA] border-[#242424] hover:text-white hover:border-[#168BFF]/50'
+                  : 'bg-white dark:bg-[#0A0A0A] text-slate-600 dark:text-[#A1A1AA] border-slate-200 dark:border-[#242424] hover:text-slate-900 dark:hover:text-white hover:border-[#168BFF]/50'
               }`}
             >
               {t.icon}
@@ -842,23 +844,29 @@ export const AdminDashboardPage: React.FC = () => {
                 { label: 'Registered Users', val: users.length },
                 { label: 'Documents & GIS', val: docs.length + gisLayers.length },
               ].map((k) => (
-                <div key={k.label} className="rounded-xl border border-[#242424] bg-[#0A0A0A] p-4 shadow-sheet">
-                  <p className="text-[11px] font-semibold text-[#A1A1AA]">{k.label}</p>
-                  <p className="font-display text-2xl font-bold text-white mt-1 tabular-nums">{k.val}</p>
+                <div key={k.label} className="rounded-xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-4 shadow-sm dark:shadow-sheet">
+                  <p className="text-[11px] font-semibold text-slate-500 dark:text-[#A1A1AA]">{k.label}</p>
+                  <p className="font-display text-2xl font-bold text-slate-900 dark:text-white mt-1 tabular-nums">{k.val}</p>
                 </div>
               ))}
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-              <div className="lg:col-span-7 rounded-xl border border-[#242424] bg-[#0A0A0A] p-5 shadow-sheet">
-                <h2 className="font-display text-base font-bold text-white mb-4">Projects by Workflow Stage</h2>
+              <div className="lg:col-span-7 rounded-xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-5 shadow-sm dark:shadow-sheet">
+                <h2 className="font-display text-base font-bold text-slate-900 dark:text-white mb-4">Projects by Workflow Stage</h2>
                 <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <BarChart data={chartData}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#242424" />
-                      <XAxis dataKey="stage" tick={{ fontSize: 11, fill: '#A1A1AA' }} />
-                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#A1A1AA' }} />
-                      <Tooltip contentStyle={{ backgroundColor: '#0A0A0A', borderColor: '#242424', color: '#FFFFFF' }} />
+                      <CartesianGrid strokeDasharray="3 3" stroke={isDarkTheme ? '#242424' : '#E2E8F0'} />
+                      <XAxis dataKey="stage" tick={{ fontSize: 11, fill: isDarkTheme ? '#A1A1AA' : '#475569' }} />
+                      <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: isDarkTheme ? '#A1A1AA' : '#475569' }} />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: isDarkTheme ? '#0A0A0A' : '#FFFFFF',
+                          borderColor: isDarkTheme ? '#242424' : '#CBD5E1',
+                          color: isDarkTheme ? '#FFFFFF' : '#0F172A',
+                        }}
+                      />
                       <Bar dataKey="count" fill="#168BFF" radius={[4, 4, 0, 0]} />
                     </BarChart>
                   </ResponsiveContainer>
@@ -1893,11 +1901,11 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
         )}
 
-        {/* 11. SURVEYGPT AI MANAGEMENT */}
+        {/* 11. SURVEYX AI MANAGEMENT */}
         {tab === 'ai' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <div className="lg:col-span-6 rounded-xl border border-gridline bg-paper-pure p-5 shadow-sheet space-y-3 text-xs">
-              <h2 className="font-display text-base font-bold text-navy">SurveyGPT Knowledge Sources ({aiKnowledge.length})</h2>
+              <h2 className="font-display text-base font-bold text-navy">SurveyX AI Knowledge Sources ({aiKnowledge.length})</h2>
               <input value={newKbTitle} onChange={(e) => setNewKbTitle(e.target.value)} placeholder="Knowledge title" className="w-full rounded border border-gridline bg-paper px-3 py-2" />
               <select value={newKbCat} onChange={(e) => setNewKbCat(e.target.value)} className="w-full rounded border border-gridline bg-paper px-3 py-2">
                 <option value="services">Services &amp; Process</option>
@@ -1905,7 +1913,7 @@ export const AdminDashboardPage: React.FC = () => {
                 <option value="equipment">Equipment Specs</option>
                 <option value="policy">Policies &amp; Disclaimer</option>
               </select>
-              <textarea rows={3} value={newKbContent} onChange={(e) => setNewKbContent(e.target.value)} placeholder="Authoritative facts injected into SurveyGPT…" className="w-full rounded border border-gridline bg-paper px-3 py-2" />
+              <textarea rows={3} value={newKbContent} onChange={(e) => setNewKbContent(e.target.value)} placeholder="Authoritative facts injected into SurveyX AI…" className="w-full rounded border border-gridline bg-paper px-3 py-2" />
               <button
                 type="button"
                 onClick={async () => {
@@ -1916,7 +1924,7 @@ export const AdminDashboardPage: React.FC = () => {
                   });
                   setNewKbTitle('');
                   setNewKbContent('');
-                  pushToast('Knowledge source added to SurveyGPT.', 'success');
+                  pushToast('Knowledge source added to SurveyX AI.', 'success');
                   await loadAll();
                 }}
                 className="rounded bg-navy px-4 py-2 font-semibold text-paper"

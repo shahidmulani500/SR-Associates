@@ -95,7 +95,7 @@ async function optimizeImageFile(file: File, maxWidth = 1600): Promise<Processed
 const NAV_ITEMS: Array<{ key: string; defaultLabel: string }> = [
   { key: 'portal', defaultLabel: 'Portal' },
   { key: 'gis', defaultLabel: 'GIS Explorer' },
-  { key: 'surveyGpt', defaultLabel: 'SurveyGPT' },
+  { key: 'surveyGpt', defaultLabel: 'SurveyX AI' },
   { key: 'services', defaultLabel: 'Services' },
   { key: 'instrumentLab', defaultLabel: 'Instrument Lab' },
   { key: 'tools', defaultLabel: 'Tools' },
@@ -378,7 +378,7 @@ export const CmsManagerPanel: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="rounded-2xl border border-[#242424] bg-[#0A0A0A] p-12 flex items-center justify-center gap-2 text-xs text-[#A1A1AA]">
+      <div className="rounded-2xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-12 flex items-center justify-center gap-2 text-xs text-slate-600 dark:text-[#A1A1AA]">
         <Loader2 className="w-4 h-4 animate-spin text-[#168BFF]" />
         Loading Website CMS Studio…
       </div>
@@ -390,18 +390,26 @@ export const CmsManagerPanel: React.FC = () => {
       ? images
       : images.filter((img) => img.categoryId === activeCatFilter);
 
+  const inputClass =
+    'rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-3 py-2 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-[#168BFF] focus:outline-none';
+  const compactInputClass =
+    'rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-2.5 py-1.5 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-zinc-500 focus:border-[#168BFF] focus:outline-none';
+  const cardClass =
+    'rounded-2xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] shadow-sm dark:shadow-none';
+  const labelTextClass = 'text-[11px] font-semibold text-slate-600 dark:text-[#A1A1AA]';
+
   return (
     <div className="space-y-5 text-xs">
       {/* Top CMS Publishing & Draft Preview Bar */}
-      <div className="rounded-2xl border border-[#242424] bg-[#0A0A0A] p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className={`${cardClass} p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4`}>
         <div className="space-y-1">
-          <p className="font-display text-[11px] font-bold uppercase tracking-[0.2em] text-[#00C8FF]">
+          <p className="font-display text-[11px] font-bold uppercase tracking-[0.2em] text-[#168BFF] dark:text-[#00C8FF]">
             Website Control Studio
           </p>
-          <h2 className="font-display text-lg font-bold text-white">
-            Edit Website Copy, 9-Category Gallery, Process Steps &amp; Visibility
+          <h2 className="font-display text-lg font-bold text-slate-900 dark:text-white">
+            Edit Website Copy, 8-Category Gallery, Process Steps &amp; Visibility
           </h2>
-          <p className="text-[11px] text-[#A1A1AA]">
+          <p className="text-[11px] text-slate-600 dark:text-[#A1A1AA]">
             Save edits to Draft first, preview live on the site without affecting visitors, then publish when verified.
           </p>
         </div>
@@ -421,8 +429,8 @@ export const CmsManagerPanel: React.FC = () => {
             }}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 font-semibold transition-colors ${
               cmsPreviewMode === 'draft'
-                ? 'border-[#00C8FF] bg-[#00C8FF]/15 text-[#00C8FF]'
-                : 'border-[#242424] bg-[#111111] text-white hover:border-[#168BFF]'
+                ? 'border-[#168BFF] dark:border-[#00C8FF] bg-[#168BFF]/10 dark:bg-[#00C8FF]/15 text-[#168BFF] dark:text-[#00C8FF]'
+                : 'border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#111111] text-slate-800 dark:text-white hover:border-[#168BFF]'
             }`}
           >
             <Eye className="w-3.5 h-3.5" />
@@ -431,7 +439,7 @@ export const CmsManagerPanel: React.FC = () => {
 
           <Link
             to="/"
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#242424] bg-[#111111] px-3 py-2 font-semibold text-[#A1A1AA] hover:text-white"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#111111] px-3 py-2 font-semibold text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white"
           >
             Open Public Site
           </Link>
@@ -440,16 +448,16 @@ export const CmsManagerPanel: React.FC = () => {
             type="button"
             disabled={saving}
             onClick={() => void undoLastChange()}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#242424] bg-[#111111] px-3 py-2 font-semibold text-white hover:border-[#168BFF] disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#111111] px-3 py-2 font-semibold text-slate-800 dark:text-white hover:border-[#168BFF] disabled:opacity-50"
           >
-            <Undo2 className="w-3.5 h-3.5 text-[#A1A1AA]" /> Undo
+            <Undo2 className="w-3.5 h-3.5 text-slate-500 dark:text-[#A1A1AA]" /> Undo
           </button>
 
           <button
             type="button"
             disabled={saving}
             onClick={() => void saveConfig(false)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-[#168BFF]/50 bg-[#050505] px-3.5 py-2 font-semibold text-[#00C8FF] hover:bg-[#168BFF]/15 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-[#168BFF]/50 bg-sky-50 dark:bg-[#050505] px-3.5 py-2 font-semibold text-[#168BFF] dark:text-[#00C8FF] hover:bg-[#168BFF]/15 disabled:opacity-50"
           >
             <Save className="w-3.5 h-3.5" /> Save Draft
           </button>
@@ -467,7 +475,7 @@ export const CmsManagerPanel: React.FC = () => {
       </div>
 
       {/* CMS Sub-Navigation */}
-      <div className="flex flex-wrap items-center gap-1.5 border-b border-[#242424] pb-3">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 dark:border-[#242424] pb-3">
         {(
           [
             { id: 'site', label: 'Hero, Accents & WhatsApp', icon: <Layers className="w-3.5 h-3.5" /> },
@@ -483,8 +491,8 @@ export const CmsManagerPanel: React.FC = () => {
             onClick={() => setSubTab(t.id)}
             className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-2 font-semibold border transition-colors ${
               subTab === t.id
-                ? 'border-[#168BFF] bg-[#168BFF]/15 text-white'
-                : 'border-[#242424] bg-[#0A0A0A] text-[#A1A1AA] hover:text-white'
+                ? 'border-[#168BFF] bg-[#168BFF]/10 dark:bg-[#168BFF]/15 text-[#168BFF] dark:text-white'
+                : 'border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white'
             }`}
           >
             {t.icon}
@@ -495,7 +503,7 @@ export const CmsManagerPanel: React.FC = () => {
         <button
           type="button"
           onClick={() => void loadCms()}
-          className="ml-auto inline-flex items-center gap-1 rounded-lg border border-[#242424] bg-[#0A0A0A] px-3 py-2 text-[#A1A1AA] hover:text-white"
+          className="ml-auto inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] px-3 py-2 text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white"
         >
           <RefreshCw className="w-3.5 h-3.5" /> Reload
         </button>
@@ -504,110 +512,110 @@ export const CmsManagerPanel: React.FC = () => {
       {/* 1. SITE COPY, HERO, THEME ACCENTS, WHATSAPP & NAVIGATION */}
       {subTab === 'site' && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-7 rounded-2xl border border-[#242424] bg-[#0A0A0A] p-5 space-y-4">
-            <h3 className="font-display text-base font-bold text-white">Hero, Titles &amp; Core Copy</h3>
+          <div className={`lg:col-span-7 ${cardClass} p-5 space-y-4`}>
+            <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">Hero, Titles &amp; Core Copy</h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-[#A1A1AA]">Hero Eyebrow Badge</span>
+                <span className={labelTextClass}>Hero Eyebrow Badge</span>
                 <input
                   value={draftConfig.heroEyebrow}
                   onChange={(e) => setDraftConfig({ ...draftConfig, heroEyebrow: e.target.value })}
-                  className="w-full rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+                  className={`w-full ${inputClass}`}
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-[#A1A1AA]">Hero Meta Location Note</span>
+                <span className={labelTextClass}>Hero Meta Location Note</span>
                 <input
                   value={draftConfig.heroMetaNote}
                   onChange={(e) => setDraftConfig({ ...draftConfig, heroMetaNote: e.target.value })}
-                  className="w-full rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+                  className={`w-full ${inputClass}`}
                 />
               </label>
             </div>
 
             <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-[#A1A1AA]">Hero Main Headline</span>
+              <span className={labelTextClass}>Hero Main Headline</span>
               <input
                 value={draftConfig.heroHeadline}
                 onChange={(e) => setDraftConfig({ ...draftConfig, heroHeadline: e.target.value })}
-                className="w-full rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+                className={`w-full ${inputClass}`}
               />
             </label>
 
             <label className="block space-y-1">
-              <span className="text-[11px] font-semibold text-[#A1A1AA]">Hero Subheadline</span>
+              <span className={labelTextClass}>Hero Subheadline</span>
               <textarea
                 rows={3}
                 value={draftConfig.heroSubheadline}
                 onChange={(e) => setDraftConfig({ ...draftConfig, heroSubheadline: e.target.value })}
-                className="w-full rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+                className={`w-full ${inputClass}`}
               />
             </label>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-[#A1A1AA]">Primary CTA Label</span>
+                <span className={labelTextClass}>Primary CTA Label</span>
                 <input
                   value={draftConfig.heroPrimaryCta}
                   onChange={(e) => setDraftConfig({ ...draftConfig, heroPrimaryCta: e.target.value })}
-                  className="w-full rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+                  className={`w-full ${inputClass}`}
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-[#A1A1AA]">Secondary CTA Label</span>
+                <span className={labelTextClass}>Secondary CTA Label</span>
                 <input
                   value={draftConfig.heroSecondaryCta}
                   onChange={(e) => setDraftConfig({ ...draftConfig, heroSecondaryCta: e.target.value })}
-                  className="w-full rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+                  className={`w-full ${inputClass}`}
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-[#A1A1AA]">Primary Hero Visual URL</span>
+                <span className={labelTextClass}>Primary Hero Visual URL</span>
                 <input
                   value={draftConfig.heroImage}
                   onChange={(e) => setDraftConfig({ ...draftConfig, heroImage: e.target.value })}
-                  className="w-full rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+                  className={`w-full ${inputClass}`}
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-[#A1A1AA]">Secondary Hero Visual URL</span>
+                <span className={labelTextClass}>Secondary Hero Visual URL</span>
                 <input
                   value={draftConfig.heroSecondaryImage}
                   onChange={(e) => setDraftConfig({ ...draftConfig, heroSecondaryImage: e.target.value })}
-                  className="w-full rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+                  className={`w-full ${inputClass}`}
                 />
               </label>
             </div>
 
-            <div className="border-t border-[#242424] pt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="border-t border-slate-200 dark:border-[#242424] pt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-[#A1A1AA]">Gallery Heading</span>
+                <span className={labelTextClass}>Gallery Heading</span>
                 <input
                   value={draftConfig.galleryTitle}
                   onChange={(e) => setDraftConfig({ ...draftConfig, galleryTitle: e.target.value })}
-                  className="w-full rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+                  className={`w-full ${inputClass}`}
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-[#A1A1AA]">5-Step Process Heading</span>
+                <span className={labelTextClass}>5-Step Process Heading</span>
                 <input
                   value={draftConfig.processTitle}
                   onChange={(e) => setDraftConfig({ ...draftConfig, processTitle: e.target.value })}
-                  className="w-full rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+                  className={`w-full ${inputClass}`}
                 />
               </label>
               <label className="block space-y-1 sm:col-span-2">
-                <span className="text-[11px] font-semibold text-[#A1A1AA]">GIS Explorer Title &amp; Description</span>
+                <span className={labelTextClass}>GIS Explorer Title &amp; Description</span>
                 <input
                   value={draftConfig.gisTitle}
                   onChange={(e) => setDraftConfig({ ...draftConfig, gisTitle: e.target.value })}
-                  className="w-full rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white mb-2"
+                  className={`w-full mb-2 ${inputClass}`}
                 />
                 <input
                   value={draftConfig.gisSubtitle}
                   onChange={(e) => setDraftConfig({ ...draftConfig, gisSubtitle: e.target.value })}
-                  className="w-full rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+                  className={`w-full ${inputClass}`}
                 />
               </label>
             </div>
@@ -615,41 +623,41 @@ export const CmsManagerPanel: React.FC = () => {
 
           <div className="lg:col-span-5 space-y-5">
             {/* Accent Colors & Feature Toggles */}
-            <div className="rounded-2xl border border-[#242424] bg-[#0A0A0A] p-5 space-y-4">
-              <h3 className="font-display text-base font-bold text-white">Pitch-Black Accents &amp; Features</h3>
+            <div className={`${cardClass} p-5 space-y-4`}>
+              <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">Brand Accents &amp; Features</h3>
 
               <div className="grid grid-cols-2 gap-3">
                 <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-[#A1A1AA]">Primary Accent</span>
-                  <div className="flex items-center gap-2 rounded-lg border border-[#242424] bg-[#050505] px-2.5 py-1.5">
+                  <span className={labelTextClass}>Primary Accent</span>
+                  <div className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-2.5 py-1.5">
                     <input
                       type="color"
                       value={draftConfig.primaryAccent}
                       onChange={(e) => setDraftConfig({ ...draftConfig, primaryAccent: e.target.value })}
                       className="h-6 w-8 cursor-pointer bg-transparent border-0"
                     />
-                    <span className="font-mono text-white">{draftConfig.primaryAccent}</span>
+                    <span className="font-mono text-slate-800 dark:text-white">{draftConfig.primaryAccent}</span>
                   </div>
                 </label>
 
                 <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-[#A1A1AA]">Secondary Accent</span>
-                  <div className="flex items-center gap-2 rounded-lg border border-[#242424] bg-[#050505] px-2.5 py-1.5">
+                  <span className={labelTextClass}>Secondary Accent</span>
+                  <div className="flex items-center gap-2 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-2.5 py-1.5">
                     <input
                       type="color"
                       value={draftConfig.secondaryAccent}
                       onChange={(e) => setDraftConfig({ ...draftConfig, secondaryAccent: e.target.value })}
                       className="h-6 w-8 cursor-pointer bg-transparent border-0"
                     />
-                    <span className="font-mono text-white">{draftConfig.secondaryAccent}</span>
+                    <span className="font-mono text-slate-800 dark:text-white">{draftConfig.secondaryAccent}</span>
                   </div>
                 </label>
               </div>
 
-              <label className="flex items-center justify-between gap-3 rounded-xl border border-[#242424] bg-[#050505] px-3.5 py-2.5 cursor-pointer">
+              <label className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-3.5 py-2.5 cursor-pointer">
                 <div>
-                  <p className="font-semibold text-white">Enable SurveyGPT Hub</p>
-                  <p className="text-[11px] text-[#A1A1AA]">Show SurveyGPT AI &amp; Site Document Analysis cards</p>
+                  <p className="font-semibold text-slate-900 dark:text-white">Enable SurveyX AI Hub</p>
+                  <p className="text-[11px] text-slate-500 dark:text-[#A1A1AA]">Show SurveyX AI &amp; Site Document Analysis cards</p>
                 </div>
                 <input
                   type="checkbox"
@@ -660,20 +668,20 @@ export const CmsManagerPanel: React.FC = () => {
               </label>
 
               <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-[#A1A1AA]">SurveyGPT Heading</span>
+                <span className={labelTextClass}>SurveyX AI Heading</span>
                 <input
                   value={draftConfig.surveyGptTitle}
                   onChange={(e) => setDraftConfig({ ...draftConfig, surveyGptTitle: e.target.value })}
-                  className="w-full rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+                  className={`w-full ${inputClass}`}
                 />
               </label>
             </div>
 
             {/* WhatsApp Float Controls */}
-            <div className="rounded-2xl border border-[#242424] bg-[#0A0A0A] p-5 space-y-3">
+            <div className={`${cardClass} p-5 space-y-3`}>
               <div className="flex items-center justify-between">
-                <h3 className="font-display text-base font-bold text-white">WhatsApp Action Button</h3>
-                <label className="inline-flex items-center gap-2 cursor-pointer text-white font-semibold">
+                <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">WhatsApp Action Button</h3>
+                <label className="inline-flex items-center gap-2 cursor-pointer text-slate-800 dark:text-white font-semibold">
                   <input
                     type="checkbox"
                     checked={draftConfig.whatsappVisible}
@@ -688,26 +696,26 @@ export const CmsManagerPanel: React.FC = () => {
                   value={draftConfig.whatsappNumber}
                   onChange={(e) => setDraftConfig({ ...draftConfig, whatsappNumber: e.target.value })}
                   placeholder="919975765600"
-                  className="rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+                  className={inputClass}
                 />
                 <input
                   value={draftConfig.whatsappLabel}
                   onChange={(e) => setDraftConfig({ ...draftConfig, whatsappLabel: e.target.value })}
                   placeholder="Hover tooltip label"
-                  className="rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+                  className={inputClass}
                 />
               </div>
               <input
                 value={draftConfig.whatsappPrefill}
                 onChange={(e) => setDraftConfig({ ...draftConfig, whatsappPrefill: e.target.value })}
                 placeholder="WhatsApp prefilled enquiry message"
-                className="w-full rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+                className={`w-full ${inputClass}`}
               />
             </div>
 
             {/* Navigation Labels & Visibility */}
-            <div className="rounded-2xl border border-[#242424] bg-[#0A0A0A] p-5 space-y-2.5">
-              <h3 className="font-display text-base font-bold text-white">Navigation Visibility &amp; Labels</h3>
+            <div className={`${cardClass} p-5 space-y-2.5`}>
+              <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">Navigation Visibility &amp; Labels</h3>
               <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
                 {NAV_ITEMS.map((nav) => (
                   <div key={nav.key} className="flex items-center gap-2">
@@ -730,7 +738,7 @@ export const CmsManagerPanel: React.FC = () => {
                           navLabels: { ...draftConfig.navLabels, [nav.key]: e.target.value },
                         })
                       }
-                      className="flex-1 rounded-lg border border-[#242424] bg-[#050505] px-2.5 py-1.5 text-white"
+                      className={`flex-1 ${compactInputClass}`}
                     />
                   </div>
                 ))}
@@ -768,43 +776,43 @@ export const CmsManagerPanel: React.FC = () => {
               pushToast('Custom section added as Draft.', 'success');
               await Promise.all([loadCms(), refreshCms()]);
             }}
-            className="lg:col-span-4 rounded-2xl border border-[#242424] bg-[#0A0A0A] p-5 space-y-3 h-fit"
+            className={`lg:col-span-4 ${cardClass} p-5 space-y-3 h-fit`}
           >
-            <h3 className="font-display text-base font-bold text-white">Add Website Section</h3>
+            <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">Add Website Section</h3>
             <input
               value={newSecEyebrow}
               onChange={(e) => setNewSecEyebrow(e.target.value)}
               placeholder="Eyebrow label (e.g. ANNOUNCEMENT)"
-              className="w-full rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+              className={`w-full ${inputClass}`}
             />
             <input
               required
               value={newSecTitle}
               onChange={(e) => setNewSecTitle(e.target.value)}
               placeholder="Section Heading *"
-              className="w-full rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+              className={`w-full ${inputClass}`}
             />
             <input
               value={newSecSubtitle}
               onChange={(e) => setNewSecSubtitle(e.target.value)}
               placeholder="Short summary"
-              className="w-full rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+              className={`w-full ${inputClass}`}
             />
             <textarea
               rows={4}
               value={newSecBody}
               onChange={(e) => setNewSecBody(e.target.value)}
               placeholder="Full section text content…"
-              className="w-full rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+              className={`w-full ${inputClass}`}
             />
             <div className="flex items-center gap-2">
               <input
                 value={newSecNavLabel}
                 onChange={(e) => setNewSecNavLabel(e.target.value)}
                 placeholder="Optional Nav Label"
-                className="flex-1 rounded-lg border border-[#242424] bg-[#050505] px-3 py-1.5 text-white"
+                className={`flex-1 ${compactInputClass}`}
               />
-              <label className="inline-flex items-center gap-1.5 text-[#A1A1AA]">
+              <label className="inline-flex items-center gap-1.5 text-slate-600 dark:text-[#A1A1AA]">
                 <input
                   type="checkbox"
                   checked={newSecShowInNav}
@@ -833,12 +841,12 @@ export const CmsManagerPanel: React.FC = () => {
                   if (dragSecId !== null) void reorderSections(dragSecId, sec.id);
                   setDragSecId(null);
                 }}
-                className="rounded-2xl border border-[#242424] bg-[#0A0A0A] p-4 space-y-3"
+                className={`${cardClass} p-4 space-y-3`}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
-                    <GripVertical className="w-4 h-4 text-[#A1A1AA] cursor-grab shrink-0" />
-                    <span className="rounded bg-[#111111] border border-[#242424] px-2 py-0.5 font-mono text-[10px] text-[#00C8FF]">
+                    <GripVertical className="w-4 h-4 text-slate-400 dark:text-[#A1A1AA] cursor-grab shrink-0" />
+                    <span className="rounded bg-slate-100 dark:bg-[#111111] border border-slate-200 dark:border-[#242424] px-2 py-0.5 font-mono text-[10px] text-[#168BFF] dark:text-[#00C8FF]">
                       #{idx + 1} · {sec.sectionType}
                     </span>
                     <input
@@ -848,7 +856,7 @@ export const CmsManagerPanel: React.FC = () => {
                           prev.map((item) => (item.id === sec.id ? { ...item, title: e.target.value } : item))
                         )
                       }
-                      className="font-display font-bold text-sm text-white bg-transparent border-b border-transparent focus:border-[#168BFF] outline-none"
+                      className="font-display font-bold text-sm text-slate-900 dark:text-white bg-transparent border-b border-transparent focus:border-[#168BFF] outline-none"
                     />
                   </div>
 
@@ -857,7 +865,7 @@ export const CmsManagerPanel: React.FC = () => {
                       type="button"
                       disabled={idx === 0}
                       onClick={() => void moveSectionOffset(idx, -1)}
-                      className="rounded border border-[#242424] bg-[#111111] p-1.5 text-white disabled:opacity-40"
+                      className="rounded border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#111111] p-1.5 text-slate-700 dark:text-white disabled:opacity-40"
                       title="Move up"
                     >
                       <ArrowUp className="w-3.5 h-3.5" />
@@ -866,7 +874,7 @@ export const CmsManagerPanel: React.FC = () => {
                       type="button"
                       disabled={idx === sections.length - 1}
                       onClick={() => void moveSectionOffset(idx, 1)}
-                      className="rounded border border-[#242424] bg-[#111111] p-1.5 text-white disabled:opacity-40"
+                      className="rounded border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#111111] p-1.5 text-slate-700 dark:text-white disabled:opacity-40"
                       title="Move down"
                     >
                       <ArrowDown className="w-3.5 h-3.5" />
@@ -882,8 +890,8 @@ export const CmsManagerPanel: React.FC = () => {
                       }}
                       className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 font-semibold ${
                         sec.visible
-                          ? 'border-[#168BFF]/50 text-[#00C8FF]'
-                          : 'border-[#242424] text-[#A1A1AA]'
+                          ? 'border-[#168BFF]/50 text-[#168BFF] dark:text-[#00C8FF]'
+                          : 'border-slate-200 dark:border-[#242424] text-slate-500 dark:text-[#A1A1AA]'
                       }`}
                     >
                       {sec.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
@@ -901,8 +909,8 @@ export const CmsManagerPanel: React.FC = () => {
                       }}
                       className={`rounded px-2.5 py-1 font-semibold ${
                         sec.status === 'published'
-                          ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
-                          : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                          ? 'bg-emerald-50 dark:bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-500/30'
+                          : 'bg-amber-50 dark:bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-300 dark:border-amber-500/30'
                       }`}
                     >
                       {sec.status}
@@ -919,7 +927,7 @@ export const CmsManagerPanel: React.FC = () => {
                       )
                     }
                     placeholder="Subtitle"
-                    className="rounded-lg border border-[#242424] bg-[#050505] px-2.5 py-1.5 text-white"
+                    className={compactInputClass}
                   />
                   <input
                     value={sec.eyebrow}
@@ -929,7 +937,7 @@ export const CmsManagerPanel: React.FC = () => {
                       )
                     }
                     placeholder="Eyebrow"
-                    className="rounded-lg border border-[#242424] bg-[#050505] px-2.5 py-1.5 text-white"
+                    className={compactInputClass}
                   />
                 </div>
                 {sec.sectionType === 'custom' && (
@@ -941,7 +949,7 @@ export const CmsManagerPanel: React.FC = () => {
                         prev.map((item) => (item.id === sec.id ? { ...item, body: e.target.value } : item))
                       )
                     }
-                    className="w-full rounded-lg border border-[#242424] bg-[#050505] px-2.5 py-1.5 text-white"
+                    className={`w-full ${compactInputClass}`}
                   />
                 )}
 
@@ -961,7 +969,7 @@ export const CmsManagerPanel: React.FC = () => {
                       pushToast(`Saved "${sec.title}".`, 'success');
                       await refreshCms();
                     }}
-                    className="inline-flex items-center gap-1 rounded-lg bg-[#168BFF] px-3 py-1.5 font-semibold text-white"
+                    className="inline-flex items-center gap-1 rounded-lg bg-[#168BFF] px-3 py-1.5 font-semibold text-white hover:bg-[#0E74E0]"
                   >
                     <Save className="w-3 h-3" /> Save Text
                   </button>
@@ -983,7 +991,7 @@ export const CmsManagerPanel: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteSecId(null)}
-                        className="rounded border border-[#242424] px-2 py-1 text-[#A1A1AA]"
+                        className="rounded border border-slate-200 dark:border-[#242424] px-2 py-1 text-slate-600 dark:text-[#A1A1AA]"
                       >
                         Cancel
                       </button>
@@ -992,7 +1000,7 @@ export const CmsManagerPanel: React.FC = () => {
                     <button
                       type="button"
                       onClick={() => setConfirmDeleteSecId(sec.id)}
-                      className="inline-flex items-center gap-1 rounded border border-[#242424] px-2.5 py-1 text-[#A1A1AA] hover:text-red-400"
+                      className="inline-flex items-center gap-1 rounded border border-slate-200 dark:border-[#242424] px-2.5 py-1 text-slate-600 dark:text-[#A1A1AA] hover:text-red-500 dark:hover:text-red-400"
                     >
                       <Trash2 className="w-3 h-3" /> Delete
                     </button>
@@ -1004,22 +1012,22 @@ export const CmsManagerPanel: React.FC = () => {
         </div>
       )}
 
-      {/* 3. 9-CATEGORY WORK GALLERY & MULTI-IMAGE UPLOAD */}
+      {/* 3. 8-CATEGORY WORK GALLERY & MULTI-IMAGE UPLOAD */}
       {subTab === 'gallery' && (
         <div className="space-y-5">
           {/* Upload + Category Creation */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            <div className="lg:col-span-7 rounded-2xl border border-[#242424] bg-[#0A0A0A] p-5 space-y-3">
+            <div className={`lg:col-span-7 ${cardClass} p-5 space-y-3`}>
               <div className="flex items-center justify-between">
-                <h3 className="font-display text-base font-bold text-white">Multi-Image Work Photo Uploader</h3>
-                <span className="text-[11px] text-[#00C8FF]">JPG / PNG / WebP · Auto-optimized</span>
+                <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">Multi-Image Work Photo Uploader</h3>
+                <span className="text-[11px] font-semibold text-[#168BFF] dark:text-[#00C8FF]">JPG / PNG / WebP · Auto-optimized</span>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <select
                   value={uploadCatId}
                   onChange={(e) => setUploadCatId(Number(e.target.value))}
-                  className="rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+                  className={inputClass}
                 >
                   {categories.map((c) => (
                     <option key={c.id} value={c.id}>
@@ -1031,24 +1039,24 @@ export const CmsManagerPanel: React.FC = () => {
                   value={uploadLocation}
                   onChange={(e) => setUploadLocation(e.target.value)}
                   placeholder="Site location (e.g. Daund, Pune)"
-                  className="rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+                  className={inputClass}
                 />
                 <input
                   value={uploadTitle}
                   onChange={(e) => setUploadTitle(e.target.value)}
                   placeholder="Project / Photo Title (optional for batch)"
-                  className="rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+                  className={inputClass}
                 />
                 <input
                   value={uploadCaption}
                   onChange={(e) => setUploadCaption(e.target.value)}
                   placeholder="Short caption / equipment note"
-                  className="rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+                  className={inputClass}
                 />
               </div>
 
-              <div className="flex flex-wrap items-center gap-4 text-[#A1A1AA]">
-                <label className="inline-flex items-center gap-2 cursor-pointer text-white">
+              <div className="flex flex-wrap items-center gap-4 text-slate-600 dark:text-[#A1A1AA]">
+                <label className="inline-flex items-center gap-2 cursor-pointer text-slate-800 dark:text-white">
                   <input
                     type="checkbox"
                     checked={uploadIsCover}
@@ -1060,7 +1068,7 @@ export const CmsManagerPanel: React.FC = () => {
                 <select
                   value={uploadStatus}
                   onChange={(e) => setUploadStatus(e.target.value as 'published' | 'draft')}
-                  className="rounded-lg border border-[#242424] bg-[#050505] px-2.5 py-1.5 text-white"
+                  className={compactInputClass}
                 >
                   <option value="published">Publish Immediately</option>
                   <option value="draft">Save as Draft</option>
@@ -1073,20 +1081,20 @@ export const CmsManagerPanel: React.FC = () => {
                   e.preventDefault();
                   void handleMultiGalleryUpload(e.dataTransfer.files);
                 }}
-                className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#168BFF]/50 bg-[#050505] p-6 text-center cursor-pointer hover:border-[#00C8FF] transition-colors"
+                className="flex flex-col items-center justify-center rounded-xl border border-dashed border-[#168BFF]/50 bg-slate-50 dark:bg-[#050505] p-6 text-center cursor-pointer hover:border-[#168BFF] dark:hover:border-[#00C8FF] transition-colors"
               >
                 {uploadingCount > 0 ? (
-                  <div className="flex items-center gap-2 text-[#00C8FF]">
+                  <div className="flex items-center gap-2 text-[#168BFF] dark:text-[#00C8FF]">
                     <Loader2 className="w-4 h-4 animate-spin" />
                     Optimizing &amp; uploading {uploadingCount} photo(s)…
                   </div>
                 ) : (
                   <>
                     <Upload className="w-5 h-5 text-[#168BFF] mb-2" />
-                    <p className="font-semibold text-white">
+                    <p className="font-semibold text-slate-900 dark:text-white">
                       Drag &amp; drop multiple surveying photos here, or click to select
                     </p>
-                    <p className="text-[11px] text-[#A1A1AA] mt-0.5">
+                    <p className="text-[11px] text-slate-500 dark:text-[#A1A1AA] mt-0.5">
                       Automatically resized &amp; compressed to WebP/JPEG before Cloud SQL storage
                     </p>
                   </>
@@ -1104,14 +1112,14 @@ export const CmsManagerPanel: React.FC = () => {
               </label>
             </div>
 
-            <div className="lg:col-span-5 rounded-2xl border border-[#242424] bg-[#0A0A0A] p-5 space-y-3">
-              <h3 className="font-display text-base font-bold text-white">Gallery Categories ({categories.length})</h3>
+            <div className={`lg:col-span-5 ${cardClass} p-5 space-y-3`}>
+              <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">Gallery Categories ({categories.length})</h3>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input
                   value={newCatTitle}
                   onChange={(e) => setNewCatTitle(e.target.value)}
                   placeholder="New category title"
-                  className="rounded-lg border border-[#242424] bg-[#050505] px-2.5 py-1.5 text-white"
+                  className={compactInputClass}
                 />
                 <button
                   type="button"
@@ -1126,7 +1134,7 @@ export const CmsManagerPanel: React.FC = () => {
                     pushToast('Gallery category added.', 'success');
                     await loadCms();
                   }}
-                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#168BFF] px-3 py-1.5 font-semibold text-white"
+                  className="inline-flex items-center justify-center gap-1 rounded-lg bg-[#168BFF] px-3 py-1.5 font-semibold text-white hover:bg-[#0E74E0]"
                 >
                   <Plus className="w-3.5 h-3.5" /> Add Category
                 </button>
@@ -1135,19 +1143,19 @@ export const CmsManagerPanel: React.FC = () => {
                 value={newCatDesc}
                 onChange={(e) => setNewCatDesc(e.target.value)}
                 placeholder="Category description"
-                className="w-full rounded-lg border border-[#242424] bg-[#050505] px-2.5 py-1.5 text-white"
+                className={`w-full ${compactInputClass}`}
               />
               <div className="space-y-1.5 max-h-56 overflow-y-auto pr-1">
                 {categories.map((cat) => (
                   <div
                     key={cat.id}
-                    className="flex items-center justify-between gap-2 rounded-lg border border-[#242424] bg-[#050505] px-3 py-2"
+                    className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-3 py-2"
                   >
                     <button
                       type="button"
                       onClick={() => setActiveCatFilter(cat.id)}
                       className={`text-left font-semibold truncate ${
-                        activeCatFilter === cat.id ? 'text-[#00C8FF]' : 'text-white'
+                        activeCatFilter === cat.id ? 'text-[#168BFF] dark:text-[#00C8FF]' : 'text-slate-900 dark:text-white'
                       }`}
                     >
                       {cat.title}
@@ -1162,7 +1170,7 @@ export const CmsManagerPanel: React.FC = () => {
                         await Promise.all([loadCms(), refreshCms()]);
                       }}
                       className={`rounded px-2 py-0.5 text-[10px] font-semibold ${
-                        cat.visible ? 'text-[#00C8FF]' : 'text-[#A1A1AA]'
+                        cat.visible ? 'text-[#168BFF] dark:text-[#00C8FF]' : 'text-slate-500 dark:text-[#A1A1AA]'
                       }`}
                     >
                       {cat.visible ? 'Visible' : 'Hidden'}
@@ -1180,8 +1188,8 @@ export const CmsManagerPanel: React.FC = () => {
               onClick={() => setActiveCatFilter('all')}
               className={`rounded-lg px-3 py-1.5 font-semibold border ${
                 activeCatFilter === 'all'
-                  ? 'border-[#168BFF] bg-[#168BFF]/15 text-white'
-                  : 'border-[#242424] bg-[#0A0A0A] text-[#A1A1AA]'
+                  ? 'border-[#168BFF] bg-[#168BFF]/10 dark:bg-[#168BFF]/15 text-[#168BFF] dark:text-white'
+                  : 'border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-slate-600 dark:text-[#A1A1AA]'
               }`}
             >
               All ({images.length})
@@ -1193,8 +1201,8 @@ export const CmsManagerPanel: React.FC = () => {
                 onClick={() => setActiveCatFilter(cat.id)}
                 className={`rounded-lg px-3 py-1.5 font-semibold border ${
                   activeCatFilter === cat.id
-                    ? 'border-[#168BFF] bg-[#168BFF]/15 text-white'
-                    : 'border-[#242424] bg-[#0A0A0A] text-[#A1A1AA]'
+                    ? 'border-[#168BFF] bg-[#168BFF]/10 dark:bg-[#168BFF]/15 text-[#168BFF] dark:text-white'
+                    : 'border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-slate-600 dark:text-[#A1A1AA]'
                 }`}
               >
                 {cat.title}
@@ -1213,9 +1221,9 @@ export const CmsManagerPanel: React.FC = () => {
                   if (dragImgId !== null) void reorderGalleryImages(dragImgId, img.id);
                   setDragImgId(null);
                 }}
-                className="rounded-2xl border border-[#242424] bg-[#0A0A0A] overflow-hidden flex flex-col"
+                className={`${cardClass} overflow-hidden flex flex-col`}
               >
-                <div className="relative aspect-[16/10] bg-[#050505]">
+                <div className="relative aspect-[16/10] bg-slate-100 dark:bg-[#050505]">
                   <img src={img.imageUrl} alt={img.projectTitle} className="h-full w-full object-cover" />
                   <div className="absolute top-2 left-2 flex items-center gap-1.5">
                     {img.isCover && (
@@ -1255,7 +1263,7 @@ export const CmsManagerPanel: React.FC = () => {
                           )
                         )
                       }
-                      className="w-full rounded border border-[#242424] bg-[#050505] px-2.5 py-1.5 font-semibold text-white"
+                      className={`w-full rounded border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-2.5 py-1.5 font-semibold text-slate-900 dark:text-white`}
                     />
                     <input
                       value={img.location}
@@ -1267,7 +1275,7 @@ export const CmsManagerPanel: React.FC = () => {
                         )
                       }
                       placeholder="Location"
-                      className="w-full rounded border border-[#242424] bg-[#050505] px-2.5 py-1 text-[#A1A1AA]"
+                      className="w-full rounded border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-2.5 py-1 text-slate-600 dark:text-[#A1A1AA]"
                     />
                     <textarea
                       rows={2}
@@ -1279,11 +1287,11 @@ export const CmsManagerPanel: React.FC = () => {
                           )
                         )
                       }
-                      className="w-full rounded border border-[#242424] bg-[#050505] px-2.5 py-1 text-[#A1A1AA]"
+                      className="w-full rounded border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-2.5 py-1 text-slate-600 dark:text-[#A1A1AA]"
                     />
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-[#242424]">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 pt-2 border-t border-slate-200 dark:border-[#242424]">
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
@@ -1299,7 +1307,7 @@ export const CmsManagerPanel: React.FC = () => {
                           pushToast('Saved photo details.', 'success');
                           await refreshCms();
                         }}
-                        className="rounded bg-[#168BFF] px-2.5 py-1 text-[11px] font-semibold text-white"
+                        className="rounded bg-[#168BFF] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#0E74E0]"
                       >
                         Save
                       </button>
@@ -1313,7 +1321,7 @@ export const CmsManagerPanel: React.FC = () => {
                           await loadCms();
                         }}
                         className={`rounded border px-2 py-1 text-[11px] ${
-                          img.isCover ? 'border-[#168BFF] text-[#00C8FF]' : 'border-[#242424] text-[#A1A1AA]'
+                          img.isCover ? 'border-[#168BFF] text-[#168BFF] dark:text-[#00C8FF]' : 'border-slate-200 dark:border-[#242424] text-slate-500 dark:text-[#A1A1AA]'
                         }`}
                         title="Toggle category cover"
                       >
@@ -1328,7 +1336,7 @@ export const CmsManagerPanel: React.FC = () => {
                           });
                           await Promise.all([loadCms(), refreshCms()]);
                         }}
-                        className="rounded border border-[#242424] px-2 py-1 text-[11px] text-[#A1A1AA]"
+                        className="rounded border border-slate-200 dark:border-[#242424] px-2 py-1 text-[11px] text-slate-500 dark:text-[#A1A1AA]"
                       >
                         {img.visible ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />}
                       </button>
@@ -1351,7 +1359,7 @@ export const CmsManagerPanel: React.FC = () => {
                         <button
                           type="button"
                           onClick={() => setConfirmDeleteImgId(null)}
-                          className="rounded border border-[#242424] px-1.5 py-1 text-[10px] text-[#A1A1AA]"
+                          className="rounded border border-slate-200 dark:border-[#242424] px-1.5 py-1 text-[10px] text-slate-600 dark:text-[#A1A1AA]"
                         >
                           No
                         </button>
@@ -1360,7 +1368,7 @@ export const CmsManagerPanel: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteImgId(img.id)}
-                        className="rounded border border-[#242424] p-1 text-[#A1A1AA] hover:text-red-400"
+                        className="rounded border border-slate-200 dark:border-[#242424] p-1 text-slate-500 dark:text-[#A1A1AA] hover:text-red-500 dark:hover:text-red-400"
                         title="Delete photo"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -1387,10 +1395,10 @@ export const CmsManagerPanel: React.FC = () => {
                 if (dragStepId !== null) void reorderProcessSteps(dragStepId, step.id);
                 setDragStepId(null);
               }}
-              className="rounded-2xl border border-[#242424] bg-[#0A0A0A] p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center"
+              className={`${cardClass} p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-center`}
             >
               <div className="lg:col-span-4 space-y-2">
-                <div className="relative aspect-[16/10] overflow-hidden rounded-xl border border-[#242424] bg-[#050505]">
+                <div className="relative aspect-[16/10] overflow-hidden rounded-xl border border-slate-200 dark:border-[#242424] bg-slate-100 dark:bg-[#050505]">
                   <img src={step.imageUrl} alt={step.title} className="h-full w-full object-cover" />
                   <label className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-lg border border-[#242424] bg-black/80 px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer hover:border-[#168BFF]">
                     <Upload className="w-3 h-3 text-[#00C8FF]" /> Replace Photo
@@ -1406,8 +1414,8 @@ export const CmsManagerPanel: React.FC = () => {
                     />
                   </label>
                 </div>
-                <div className="flex items-center justify-between text-[11px] text-[#A1A1AA]">
-                  <span className="inline-flex items-center gap-1 font-mono text-[#00C8FF]">
+                <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-[#A1A1AA]">
+                  <span className="inline-flex items-center gap-1 font-mono text-[#168BFF] dark:text-[#00C8FF]">
                     <GripVertical className="w-3.5 h-3.5 cursor-grab" /> Stage {String(idx + 1).padStart(2, '0')}
                   </span>
                   {step.isDemo && <span>Template Illustration</span>}
@@ -1424,7 +1432,7 @@ export const CmsManagerPanel: React.FC = () => {
                       )
                     }
                     placeholder="Step title"
-                    className="rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 font-semibold text-white"
+                    className={`${inputClass} font-semibold`}
                   />
                   <input
                     value={step.subtitle}
@@ -1434,7 +1442,7 @@ export const CmsManagerPanel: React.FC = () => {
                       )
                     }
                     placeholder="Subtitle"
-                    className="rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-white"
+                    className={inputClass}
                   />
                 </div>
                 <input
@@ -1445,7 +1453,7 @@ export const CmsManagerPanel: React.FC = () => {
                     )
                   }
                   placeholder="Card caption"
-                  className="w-full rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-[#A1A1AA]"
+                  className={`w-full rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-3 py-2 text-slate-700 dark:text-[#A1A1AA]`}
                 />
                 <textarea
                   rows={2}
@@ -1456,10 +1464,10 @@ export const CmsManagerPanel: React.FC = () => {
                     )
                   }
                   placeholder="Detailed engineering walkthrough note"
-                  className="w-full rounded-lg border border-[#242424] bg-[#050505] px-3 py-2 text-[#A1A1AA]"
+                  className={`w-full rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-3 py-2 text-slate-700 dark:text-[#A1A1AA]`}
                 />
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="inline-flex items-center gap-2 text-white cursor-pointer">
+                  <label className="inline-flex items-center gap-2 text-slate-800 dark:text-white cursor-pointer">
                     <input
                       type="checkbox"
                       checked={step.visible}
@@ -1501,21 +1509,21 @@ export const CmsManagerPanel: React.FC = () => {
 
       {/* 5. REVISION AUDIT LOG */}
       {subTab === 'revisions' && (
-        <div className="rounded-2xl border border-[#242424] bg-[#0A0A0A] p-5 space-y-3">
-          <h3 className="font-display text-base font-bold text-white">Recent CMS Revisions</h3>
+        <div className={`${cardClass} p-5 space-y-3`}>
+          <h3 className="font-display text-base font-bold text-slate-900 dark:text-white">Recent CMS Revisions</h3>
           {revisions.length === 0 ? (
-            <p className="text-[#A1A1AA]">No CMS revisions recorded yet.</p>
+            <p className="text-slate-500 dark:text-[#A1A1AA]">No CMS revisions recorded yet.</p>
           ) : (
-            <div className="divide-y divide-[#242424]">
+            <div className="divide-y divide-slate-200 dark:divide-[#242424]">
               {revisions.map((rev) => (
                 <div key={rev.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <p className="font-semibold text-white">{rev.summary}</p>
-                    <p className="text-[11px] text-[#A1A1AA]">
+                    <p className="font-semibold text-slate-900 dark:text-white">{rev.summary}</p>
+                    <p className="text-[11px] text-slate-500 dark:text-[#A1A1AA]">
                       {rev.action} · {rev.actorEmail}
                     </p>
                   </div>
-                  <span className="text-[11px] text-[#A1A1AA] tabular-nums">
+                  <span className="text-[11px] text-slate-500 dark:text-[#A1A1AA] tabular-nums">
                     {new Date(rev.createdAt).toLocaleString()}
                   </span>
                 </div>

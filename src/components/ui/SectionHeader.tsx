@@ -16,7 +16,11 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
   rightSlot,
 }) => {
   return (
-    <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between border-b pb-7 mb-10 border-current/10" style={{ borderColor: dark ? 'rgba(247,246,241,0.14)' : '#D5DEE7' }}>
+    <div
+      className={`flex flex-col gap-5 md:flex-row md:items-end md:justify-between border-b pb-7 mb-10 ${
+        dark ? 'border-white/15' : 'border-slate-200 dark:border-[#242424]'
+      }`}
+    >
       <div className="max-w-2xl">
         <p
           className={`font-display text-xs font-semibold uppercase tracking-[0.2em] mb-3 inline-flex items-center gap-2 ${

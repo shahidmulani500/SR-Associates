@@ -309,7 +309,7 @@ export const AGENT_METADATA: Record<
   { label: string; shortLabel: string; description: string; color: string }
 > = {
   orchestrator: {
-    label: 'SurveyGPT Orchestrator',
+    label: 'SurveyX AI Orchestrator',
     shortLabel: 'Auto-Route',
     description: 'Automatically routes your question to the best S.R. Associates specialist agent.',
     color: '#168BFF',

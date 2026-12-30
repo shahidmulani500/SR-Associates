@@ -66,11 +66,10 @@ export const InstrumentLabSection: React.FC<InstrumentLabSectionProps> = ({ cont
     <section
       id="instruments"
       ref={sectionRef}
-      className="relative bg-navy text-paper bg-coord-grid-dark py-20 lg:py-28 border-t border-gridline-dark"
+      className="relative bg-slate-50 dark:bg-[#000000] text-slate-900 dark:text-white bg-coord-grid-dark py-20 lg:py-28 border-t border-slate-200 dark:border-[#242424]"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <SectionHeader
-          dark
           eyebrow={content.instruments.eyebrow}
           title={content.instruments.title}
           subtitle={content.instruments.subtitle}
@@ -100,7 +99,7 @@ export const InstrumentLabSection: React.FC<InstrumentLabSectionProps> = ({ cont
                 className={`rounded-md border px-4 py-2.5 font-display text-sm font-bold transition-colors ${
                   active
                     ? 'border-peg bg-peg text-white'
-                    : 'border-gridline-dark bg-navy-deep text-paper/80 hover:border-paper/40 hover:text-paper'
+                    : 'border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-slate-700 dark:text-white/80 hover:border-peg/50 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
                 {item.shortName}
@@ -112,7 +111,7 @@ export const InstrumentLabSection: React.FC<InstrumentLabSectionProps> = ({ cont
         {/* 3D Inspector + Hotspot Explanation Panel */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch mb-10">
           <div className="lg:col-span-7 flex flex-col">
-            <div className="flex items-center justify-between mb-2.5 text-xs text-paper/70">
+            <div className="flex items-center justify-between mb-2.5 text-xs text-slate-600 dark:text-white/70">
               <span>Tap numbered pins to inspect parts</span>
               {canRender3D && (
                 <button
@@ -121,7 +120,7 @@ export const InstrumentLabSection: React.FC<InstrumentLabSectionProps> = ({ cont
                   className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-[11px] font-semibold transition-colors ${
                     interactive
                       ? 'border-peg bg-peg text-white'
-                      : 'border-gridline-dark bg-navy-deep text-paper hover:border-paper/40'
+                      : 'border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-slate-800 dark:text-white hover:border-peg/50'
                   }`}
                 >
                   {interactive ? <Move3d className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
@@ -131,7 +130,7 @@ export const InstrumentLabSection: React.FC<InstrumentLabSectionProps> = ({ cont
             </div>
 
             <div
-              className={`relative h-[320px] sm:h-[380px] lg:h-[430px] rounded-lg border border-gridline-dark overflow-hidden bg-navy-deep shadow-instrument ${
+              className={`relative h-[320px] sm:h-[380px] lg:h-[430px] rounded-lg border border-slate-200 dark:border-[#242424] overflow-hidden bg-slate-900 dark:bg-[#050505] shadow-md dark:shadow-instrument ${
                 interactive ? 'canvas-interactive' : 'canvas-scroll-safe'
               }`}
             >
@@ -169,19 +168,19 @@ export const InstrumentLabSection: React.FC<InstrumentLabSectionProps> = ({ cont
             </div>
           </div>
 
-          <div className="lg:col-span-5 flex flex-col justify-between rounded-lg border border-gridline-dark bg-navy-deep p-6">
+          <div className="lg:col-span-5 flex flex-col justify-between rounded-lg border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-6 shadow-sm dark:shadow-none">
             <div>
-              <p className="font-display text-xs font-semibold uppercase tracking-[0.18em] text-[#72E1A5]">
+              <p className="font-display text-xs font-semibold uppercase tracking-[0.18em] text-emerald-600 dark:text-[#72E1A5]">
                 Instrument Guide
               </p>
-              <h3 className="font-display text-2xl sm:text-3xl font-bold text-paper mt-1">
+              <h3 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mt-1">
                 {current.name}
               </h3>
-              <p className="mt-2 text-sm text-paper/80 leading-relaxed">{current.tagline}</p>
+              <p className="mt-2 text-sm text-slate-600 dark:text-white/80 leading-relaxed">{current.tagline}</p>
 
-              <div className="mt-4 pt-4 border-t border-gridline-dark space-y-2 text-xs text-paper/70">
+              <div className="mt-4 pt-4 border-t border-slate-200 dark:border-[#242424] space-y-2 text-xs text-slate-600 dark:text-white/70">
                 <p>
-                  <strong className="text-paper">Best for:</strong> {current.bestFor}
+                  <strong className="text-slate-900 dark:text-white">Best for:</strong> {current.bestFor}
                 </p>
                 <p>{current.precisionNote}</p>
               </div>
@@ -197,13 +196,13 @@ export const InstrumentLabSection: React.FC<InstrumentLabSectionProps> = ({ cont
                       onClick={() => setSelectedHotspotId(spot.id)}
                       className={`w-full text-left rounded-md border px-3.5 py-2.5 flex items-start gap-3 transition-colors ${
                         selected
-                          ? 'border-peg bg-navy-soft text-paper'
-                          : 'border-gridline-dark bg-transparent text-paper/75 hover:border-paper/30 hover:text-paper'
+                          ? 'border-peg bg-peg/10 text-slate-900 dark:text-white'
+                          : 'border-slate-200 dark:border-[#242424] bg-transparent text-slate-700 dark:text-white/75 hover:border-peg/40 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
                       <span
                         className={`mt-0.5 h-5 w-5 shrink-0 rounded-full text-[11px] font-bold flex items-center justify-center ${
-                          selected ? 'bg-peg text-white' : 'bg-paper/15 text-paper'
+                          selected ? 'bg-peg text-white' : 'bg-slate-200 dark:bg-white/15 text-slate-800 dark:text-white'
                         }`}
                       >
                         {idx + 1}
@@ -211,7 +210,7 @@ export const InstrumentLabSection: React.FC<InstrumentLabSectionProps> = ({ cont
                       <span>
                         <span className="block font-display text-sm font-semibold">{spot.label}</span>
                         {selected && (
-                          <span className="block text-xs text-paper/75 mt-1 leading-relaxed">
+                          <span className="block text-xs text-slate-600 dark:text-white/75 mt-1 leading-relaxed">
                             {spot.shortNote}
                           </span>
                         )}
@@ -225,18 +224,18 @@ export const InstrumentLabSection: React.FC<InstrumentLabSectionProps> = ({ cont
         </div>
 
         {/* Interactive Demonstration Simulation */}
-        <div className="rounded-lg border border-peg/45 bg-[#0A192E] p-5 sm:p-7">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-5 mb-6 border-b border-gridline-dark">
+        <div className="rounded-lg border border-slate-200 dark:border-peg/45 bg-white dark:bg-[#0A192E] p-5 sm:p-7 shadow-sm dark:shadow-none">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 pb-5 mb-6 border-b border-slate-200 dark:border-[#242424]">
             <div>
               <p className="inline-flex items-center gap-2 text-[11px] font-display font-semibold uppercase tracking-[0.18em] text-peg mb-1">
                 <FlaskConical className="w-3.5 h-3.5" />
                 {content.instruments.demoBadge}
               </p>
-              <h3 className="font-display text-xl sm:text-2xl font-bold text-paper">
+              <h3 className="font-display text-xl sm:text-2xl font-bold text-slate-900 dark:text-white">
                 {current.simTitle}
               </h3>
             </div>
-            <p className="text-xs text-paper/65 max-w-xs">{current.simHint}</p>
+            <p className="text-xs text-slate-600 dark:text-white/65 max-w-xs">{current.simHint}</p>
           </div>
 
           {activeId === 'total-station' && <TotalStationSim />}

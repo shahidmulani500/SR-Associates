@@ -479,7 +479,7 @@ export const GuestPortalWorkspace: React.FC = () => {
               to="/survey-gpt"
               className="inline-flex items-center gap-1.5 rounded-md bg-peg px-4 py-2 text-xs font-semibold text-white hover:bg-peg-hover"
             >
-              <Sparkles className="w-3.5 h-3.5" /> Ask SurveyGPT
+              <Sparkles className="w-3.5 h-3.5" /> Ask SurveyX AI
             </Link>
             <button
               type="button"

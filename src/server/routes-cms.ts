@@ -92,140 +92,52 @@ export const DEFAULT_CMS_SITE_CONFIG: CmsSiteConfigPayload = {
 
 const SEED_GALLERY_CATEGORIES = [
   {
-    slug: 'boundary-survey',
-    title: 'Boundary Survey',
-    description: 'Perimeter corner verification, encroachment checks, and field pegging references.',
+    slug: 'total-station-survey',
+    title: 'Total Station Survey',
+    description: 'Optical total station angular, prism and reflectorless boundary traversing.',
     sortOrder: 1,
   },
   {
-    slug: 'topographical-survey',
-    title: 'Topographical Survey',
-    description: 'Natural terrain relief, existing structures, trees, utilities, and drainage mapping.',
+    slug: 'gnss-gps-survey',
+    title: 'GNSS / GPS Survey',
+    description: 'Trimble GNSS RTK and DGPS control points and topographical mapping.',
     sortOrder: 2,
   },
   {
     slug: 'land-measurement',
     title: 'Land Measurement',
-    description: 'Plot extent measurement in Guntha, Acre, Hectare, Sq.m, and Sq.ft with traverse closure.',
+    description: 'Acre, guntha, hectare, and sq.ft land extent measurement and perimeter demarcation.',
     sortOrder: 3,
   },
   {
-    slug: 'total-station-survey',
-    title: 'Total Station Survey',
-    description: 'High-precision Leica TS16 angular and EDM optical traversing under tree canopy and urban plots.',
+    slug: 'topographic-survey',
+    title: 'Topographic Survey',
+    description: 'Ground relief, spot levels, contour intervals, and drainage terrain capture.',
     sortOrder: 4,
   },
   {
-    slug: 'gps-dgps-survey',
-    title: 'GPS & DGPS Survey',
-    description: 'Trimble GPS R12i multi-constellation GNSS/RTK control networks and tilt-compensated observations.',
+    slug: 'boundary-survey',
+    title: 'Boundary Survey',
+    description: 'Property boundaries, corner pegging, legal layout verification and setback checks.',
     sortOrder: 5,
   },
   {
-    slug: 'construction-site-survey',
-    title: 'Construction Site Survey',
-    description: 'Column centerlines, footing grids, plinth RL checks, and structural alignment verification.',
+    slug: 'construction-survey',
+    title: 'Construction Survey',
+    description: 'Centerline layout, column marking, plinth levels, and structural grid stakeout.',
     sortOrder: 6,
   },
   {
-    slug: 'contour-survey',
-    title: 'Contour Survey',
-    description: 'Elevation isolines, spot levels, watershed grading, and earthwork volume surface models.',
+    slug: 'field-operations',
+    title: 'Field Operations',
+    description: 'On-site surveying deployment, instrument stationing, and client verification.',
     sortOrder: 7,
   },
   {
-    slug: 'gis-mapping',
-    title: 'GIS Mapping',
-    description: 'Spatial GeoJSON, KML, DXF, and coordinate-referenced CAD/GIS deliverable preparation.',
+    slug: 'completed-projects',
+    title: 'Completed Projects',
+    description: 'Delivered AutoCAD DXF drawings, certified survey blueprints, and verified handovers.',
     sortOrder: 8,
-  },
-  {
-    slug: 'field-team-operations',
-    title: 'Field Team Operations',
-    description: 'On-site deployment, prism stationing, base-rover setup, and client walkthroughs.',
-    sortOrder: 9,
-  },
-];
-
-const SEED_GALLERY_TEMPLATES: Array<{
-  categorySlug: string;
-  projectTitle: string;
-  caption: string;
-  location: string;
-  imageUrl: string;
-  isCover: boolean;
-}> = [
-  {
-    categorySlug: 'boundary-survey',
-    projectTitle: 'Agricultural & Plot Boundary Template',
-    caption: 'Sample template visual — replace in Admin CMS with verified S.R. Associates field photographs.',
-    location: 'Daund Taluka (Sample Template)',
-    imageUrl: '/assets/aistudio/image_3_c3acd1b2.png',
-    isCover: true,
-  },
-  {
-    categorySlug: 'topographical-survey',
-    projectTitle: 'Topographic Relief & Drainage Template',
-    caption: 'Sample template visual — hillside spot levels and existing terrain capture.',
-    location: 'Pune District (Sample Template)',
-    imageUrl: '/assets/aistudio/image_5_48b77bfa.png',
-    isCover: true,
-  },
-  {
-    categorySlug: 'land-measurement',
-    projectTitle: 'Plot Area & Traverse Template',
-    caption: 'Sample template visual — replace with approved client-cleared field photos.',
-    location: 'Maharashtra Region (Sample Template)',
-    imageUrl: '/images/step-1-site-visit.jpg',
-    isCover: true,
-  },
-  {
-    categorySlug: 'total-station-survey',
-    projectTitle: 'Optical Prism & Total Station Studio',
-    caption: 'Sample instrument template — Leica Total Station class setup for millimeter angle & EDM readings.',
-    location: 'Instrument Reference (Sample)',
-    imageUrl: '/assets/aistudio/image_2_8a7318ee.png',
-    isCover: true,
-  },
-  {
-    categorySlug: 'gps-dgps-survey',
-    projectTitle: 'GNSS / RTK Tilt-Compensated Rover',
-    caption: 'Sample instrument template — Trimble R12i class carbon rover rod for rapid control surveys.',
-    location: 'Instrument Reference (Sample)',
-    imageUrl: '/assets/aistudio/image_1_93b6a7a1.png',
-    isCover: true,
-  },
-  {
-    categorySlug: 'construction-site-survey',
-    projectTitle: 'Structural Grade & Deck Stakeout Template',
-    caption: 'Sample engineering template — centerline prism checks on structural concrete works.',
-    location: 'Infrastructure Reference (Sample)',
-    imageUrl: '/assets/aistudio/image_4_ee0d7327.png',
-    isCover: true,
-  },
-  {
-    categorySlug: 'contour-survey',
-    projectTitle: 'Digital Terrain Contour Mesh Template',
-    caption: 'Sample elevation wireframe — continuous surface contour isolines for grading planning.',
-    location: 'Terrain Model Reference (Sample)',
-    imageUrl: '/assets/aistudio/image_6_57c483d3.png',
-    isCover: true,
-  },
-  {
-    categorySlug: 'gis-mapping',
-    projectTitle: 'Corridor & Spatial Layer Mapping Template',
-    caption: 'Sample GIS corridor template — replace with actual S.R. Associates CAD/GIS exports.',
-    location: 'GIS Reference (Sample)',
-    imageUrl: '/assets/aistudio/image_7_9685108b.png',
-    isCover: true,
-  },
-  {
-    categorySlug: 'field-team-operations',
-    projectTitle: 'Field Crew Station & Calibration Template',
-    caption: 'Sample operations template — tripod leveling, prism alignment, and field book logging.',
-    location: 'Daund Field Ops (Sample)',
-    imageUrl: '/images/step-2-setup.jpg',
-    isCover: true,
   },
 ];
 
@@ -326,7 +238,7 @@ const SEED_SECTIONS = [
     slug: 'digital-platform',
     eyebrow: 'DIGITAL SURVEYING PLATFORM',
     title: 'From site request to verified GIS drawing — online.',
-    subtitle: 'SurveyGPT AI, Client Portal, GIS Map Explorer, and Human-Verified Technical Reports.',
+    subtitle: 'SurveyX AI, Client Portal, GIS Map Explorer, and Human-Verified Technical Reports.',
     body: '',
     sectionType: 'platform',
     navLabel: 'Platform',
@@ -397,33 +309,16 @@ export async function ensureCmsSeeded(): Promise<void> {
           await db.insert(cmsSections).values(SEED_SECTIONS);
         }
 
+        // Ensure the 8 predefined categories exist without preloading any fake/sample images
         const existingCats = await db.select().from(galleryCategories);
-        if (existingCats.length === 0) {
-          const insertedCats = await db
-            .insert(galleryCategories)
-            .values(SEED_GALLERY_CATEGORIES)
-            .returning();
-          const catMap = new Map(insertedCats.map((c) => [c.slug, c.id]));
-
-          const imageRows = SEED_GALLERY_TEMPLATES.map((tpl, idx) => ({
-            categoryId: catMap.get(tpl.categorySlug)!,
-            projectTitle: tpl.projectTitle,
-            caption: tpl.caption,
-            location: tpl.location,
-            mimeType: tpl.imageUrl.endsWith('.png') ? 'image/png' : 'image/jpeg',
-            sizeBytes: 0,
-            imageUrl: tpl.imageUrl,
-            isCover: tpl.isCover,
-            isDemo: true,
-            visible: true,
-            status: 'published',
-            sortOrder: idx + 1,
-          })).filter((row) => Boolean(row.categoryId));
-
-          if (imageRows.length > 0) {
-            await db.insert(galleryImages).values(imageRows);
-          }
+        const existingSlugs = new Set(existingCats.map((c) => c.slug));
+        const missingCats = SEED_GALLERY_CATEGORIES.filter((c) => !existingSlugs.has(c.slug));
+        if (missingCats.length > 0) {
+          await db.insert(galleryCategories).values(missingCats);
         }
+
+        // Purge any demo or template images so gallery is genuinely clean and empty by default
+        await db.delete(galleryImages).where(eq(galleryImages.isDemo, true));
 
         const existingSteps = await db.select().from(processSteps).limit(1);
         if (existingSteps.length === 0) {
@@ -445,13 +340,62 @@ export async function ensureCmsSeeded(): Promise<void> {
   return seedPromise;
 }
 
+const PRIMARY_GALLERY_SLUG_ORDER: Record<string, number> = {
+  'total-station-survey': 1,
+  'gnss-gps-survey': 2,
+  'land-measurement': 3,
+  'topographic-survey': 4,
+  'boundary-survey': 5,
+  'construction-survey': 6,
+  'field-operations': 7,
+  'completed-projects': 8,
+};
+
+const LEGACY_GALLERY_SLUG_ALIAS: Record<string, string> = {
+  'topographical-survey': 'topographic-survey',
+  'gps-dgps-survey': 'gnss-gps-survey',
+  'construction-site-survey': 'construction-survey',
+  'field-team-operations': 'field-operations',
+  'contour-survey': 'topographic-survey',
+  'gis-mapping': 'completed-projects',
+};
+
+function dedupeAndOrderGalleryCategories<T extends { slug: string; sortOrder: number }>(cats: T[]): T[] {
+  const seenSlugs = new Set<string>();
+  return cats
+    .map((row) => {
+      const canonical = LEGACY_GALLERY_SLUG_ALIAS[row.slug] || row.slug;
+      return {
+        row,
+        canonicalSlug: canonical,
+        order: PRIMARY_GALLERY_SLUG_ORDER[canonical] ?? 100 + row.sortOrder,
+      };
+    })
+    .filter((item) => {
+      if (seenSlugs.has(item.canonicalSlug)) return false;
+      seenSlugs.add(item.canonicalSlug);
+      return true;
+    })
+    .sort((a, b) => a.order - b.order)
+    .map((item) => item.row);
+}
+
+function normalizeBrandCopy(text?: string | null): string {
+  if (!text) return '';
+  return text.replace(/SurveyGPT(?:\s+AI)?/gi, 'SurveyX AI');
+}
+
 function parseConfigJson(raw?: string | null): CmsSiteConfigPayload {
   if (!raw) return DEFAULT_CMS_SITE_CONFIG;
   try {
     const parsed = JSON.parse(raw) as Partial<CmsSiteConfigPayload>;
+    const normalizedSurveyXTitle = parsed.surveyGptTitle
+      ? normalizeBrandCopy(parsed.surveyGptTitle)
+      : DEFAULT_CMS_SITE_CONFIG.surveyGptTitle;
     return {
       ...DEFAULT_CMS_SITE_CONFIG,
       ...parsed,
+      surveyGptTitle: normalizedSurveyXTitle,
       navVisibility: {
         ...DEFAULT_CMS_SITE_CONFIG.navVisibility,
         ...(parsed.navVisibility || {}),
@@ -597,9 +541,12 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
       ]);
 
       const siteConfig = parseConfigJson(cfgRows[0]?.payloadJson);
-      const visibleSections = secRows.filter((s) =>
-        wantDraft ? s.visible : s.visible && s.status === 'published'
-      );
+      const visibleSections = secRows
+        .filter((s) => (wantDraft ? s.visible : s.visible && s.status === 'published'))
+        .map((s) => ({
+          ...s,
+          subtitle: normalizeBrandCopy(s.subtitle),
+        }));
 
       res.json({
         previewMode: wantDraft ? 'draft' : 'published',
@@ -676,7 +623,9 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
           createdAt: img.createdAt,
         }));
 
-      res.json({ categories: cats, images: filteredImages });
+      const orderedCats = dedupeAndOrderGalleryCategories(cats);
+
+      res.json({ categories: orderedCats, images: filteredImages });
     } catch (err) {
       console.error('Public gallery load failed:', err);
       res.status(500).json({ error: 'Could not load gallery.' });
@@ -873,8 +822,8 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
       res.json({
         draftConfig: parseConfigJson(draftRow?.payloadJson),
         publishedConfig: parseConfigJson(pubRow?.payloadJson),
-        sections,
-        categories: cats,
+        sections: sections.map((s) => ({ ...s, subtitle: normalizeBrandCopy(s.subtitle) })),
+        categories: dedupeAndOrderGalleryCategories(cats),
         images: imgs.map((img) => ({
           ...img,
           hasBinary: undefined,

@@ -21,7 +21,7 @@ export const MobileBottomNav: React.FC = () => {
   return (
     <nav
       aria-label="Mobile bottom navigation"
-      className="min-[840px]:hidden fixed bottom-0 inset-x-0 z-40 border-t border-[#242424] bg-[#000000]/95 backdrop-blur-md pb-[max(0.35rem,env(safe-area-inset-bottom))]"
+      className="min-[840px]:hidden fixed bottom-0 inset-x-0 z-40 border-t border-slate-200 dark:border-[#242424] bg-white/95 dark:bg-[#000000]/95 backdrop-blur-md pb-[max(0.35rem,env(safe-area-inset-bottom))]"
     >
       <div
         className="grid items-center h-14 px-1"
@@ -34,7 +34,7 @@ export const MobileBottomNav: React.FC = () => {
             end={it.end}
             className={({ isActive }) =>
               `flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-lg text-[10px] font-semibold transition-colors ${
-                isActive ? 'text-[#168BFF]' : 'text-[#A1A1AA] hover:text-white'
+                isActive ? 'text-[#168BFF]' : 'text-slate-600 dark:text-[#A1A1AA] hover:text-slate-900 dark:hover:text-white'
               }`
             }
           >

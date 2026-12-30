@@ -116,8 +116,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       <button
         type="button"
         onClick={() => setOpenModal(true)}
-        className={`inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#242424] bg-[#0A0A0A] text-white hover:border-[#168BFF] hover:text-[#00C8FF] transition-colors font-semibold whitespace-nowrap ${
-          compact ? 'px-2.5 py-2 text-xs' : 'px-3.5 py-2 text-xs'
+        className={`inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#0A0A0A] text-slate-800 dark:text-white hover:border-[#168BFF] hover:text-[#168BFF] dark:hover:text-[#00C8FF] transition-colors font-semibold whitespace-nowrap ${
+          compact ? 'px-2.5 py-1.5 text-xs' : 'px-3.5 py-2 text-xs'
         } ${className}`}
         title="Install S.R. Associates Web App"
       >
@@ -132,33 +132,33 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
       {openModal && (
         <div
           data-no-swipe="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/85 p-4 backdrop-blur-md"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
           role="dialog"
           aria-modal="true"
           aria-label="Install S.R. Associates App"
         >
-          <div className="w-full max-w-md rounded-2xl border border-[#242424] bg-[#0A0A0A] p-6 shadow-instrument text-white space-y-5">
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-6 shadow-instrument text-slate-900 dark:text-white space-y-5">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 <img
                   src="/pwa-192x192.png"
                   alt="S.R. Associates"
-                  className="h-12 w-12 rounded-xl border border-[#242424] object-cover"
+                  className="h-12 w-12 rounded-xl border border-slate-200 dark:border-[#242424] object-cover"
                 />
                 <div>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#00C8FF]">
+                  <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-[#168BFF] dark:text-[#00C8FF]">
                     <Sparkles className="w-3 h-3" /> Installable App
                   </span>
-                  <h3 className="font-display text-lg font-bold text-white">S.R. Associates</h3>
-                  <p className="text-xs text-[#A1A1AA]">
-                    Surveying Platform · Portal, GIS &amp; SurveyGPT
+                  <h3 className="font-display text-lg font-bold text-slate-900 dark:text-white">S.R. Associates</h3>
+                  <p className="text-xs text-slate-500 dark:text-[#A1A1AA]">
+                    Surveying Platform · Portal, GIS &amp; SurveyX AI
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setOpenModal(false)}
-                className="rounded-lg p-1.5 text-[#A1A1AA] hover:bg-[#111111] hover:text-white"
+                className="rounded-lg p-1.5 text-slate-500 dark:text-[#A1A1AA] hover:bg-slate-100 dark:hover:bg-[#111111] hover:text-slate-900 dark:hover:text-white"
                 aria-label="Close install dialog"
               >
                 <X className="w-4 h-4" />

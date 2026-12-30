@@ -6,9 +6,9 @@ interface CleanAiMessageProps {
 }
 
 /**
- * Renders SurveyGPT output cleanly without raw markdown characters (** ## ```)
+ * Renders SurveyX AI output cleanly without raw markdown characters (** ## ```)
  * or dangerouslySetInnerHTML, formatting headings, concise bullets, numbered
- * steps, and tables naturally inside the pitch-black theme.
+ * steps, and tables naturally across Light & Dark themes.
  */
 function renderInlineSegments(line: string): React.ReactNode[] {
   const cleaned = line
@@ -20,7 +20,7 @@ function renderInlineSegments(line: string): React.ReactNode[] {
     const cleanPart = part.replace(/\*/g, '');
     if (idx % 2 === 1) {
       return (
-        <strong key={idx} className="font-semibold text-white">
+        <strong key={idx} className="font-semibold text-slate-900 dark:text-white">
           {cleanPart}
         </strong>
       );
@@ -46,7 +46,7 @@ export const CleanAiMessage: React.FC<CleanAiMessageProps> = ({ text, lang }) =>
       continue;
     }
 
-    // Markdown table block -> sleek dark grid table
+    // Markdown table block -> sleek adaptive grid table
     if (rawLine.startsWith('|') && rawLine.endsWith('|')) {
       const tableLines: string[] = [];
       while (i < lines.length && lines[i].trim().startsWith('|') && lines[i].trim().endsWith('|')) {
@@ -65,10 +65,10 @@ export const CleanAiMessage: React.FC<CleanAiMessageProps> = ({ text, lang }) =>
         );
         const [header, ...bodyRows] = rows;
         blocks.push(
-          <div key={`tbl-${i}`} className="overflow-x-auto rounded-lg border border-[#242424] bg-[#050505] my-2">
+          <div key={`tbl-${i}`} className="overflow-x-auto rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] my-2">
             <table className="w-full text-left text-xs">
               <thead>
-                <tr className="border-b border-[#242424] bg-[#111111] text-[#00C8FF]">
+                <tr className="border-b border-slate-200 dark:border-[#242424] bg-slate-100 dark:bg-[#111111] text-sky-700 dark:text-[#00C8FF]">
                   {header.map((h, ci) => (
                     <th key={ci} className="px-3 py-2 font-display font-semibold">
                       {h}
@@ -76,11 +76,11 @@ export const CleanAiMessage: React.FC<CleanAiMessageProps> = ({ text, lang }) =>
                   ))}
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#242424]/70">
+              <tbody className="divide-y divide-slate-200/70 dark:divide-[#242424]/70">
                 {bodyRows.map((r, ri) => (
-                  <tr key={ri} className="hover:bg-[#111111]/60">
+                  <tr key={ri} className="hover:bg-slate-100/60 dark:hover:bg-[#111111]/60">
                     {r.map((cell, ci) => (
-                      <td key={ci} className="px-3 py-2 text-[#A1A1AA]">
+                      <td key={ci} className="px-3 py-2 text-slate-700 dark:text-[#A1A1AA]">
                         {cell}
                       </td>
                     ))}
@@ -100,7 +100,7 @@ export const CleanAiMessage: React.FC<CleanAiMessageProps> = ({ text, lang }) =>
       blocks.push(
         <h4
           key={`h-${i}`}
-          className="font-display text-xs sm:text-sm font-bold uppercase tracking-wide text-[#00C8FF] pt-2 first:pt-0"
+          className="font-display text-xs sm:text-sm font-bold uppercase tracking-wide text-sky-700 dark:text-[#00C8FF] pt-2 first:pt-0"
         >
           {title}
         </h4>
@@ -117,7 +117,7 @@ export const CleanAiMessage: React.FC<CleanAiMessageProps> = ({ text, lang }) =>
       blocks.push(
         <h4
           key={`hc-${i}`}
-          className="font-display text-xs sm:text-sm font-bold text-[#00C8FF] pt-1.5 first:pt-0"
+          className="font-display text-xs sm:text-sm font-bold text-sky-700 dark:text-[#00C8FF] pt-1.5 first:pt-0"
         >
           {rawLine.replace(/\*\*/g, '')}
         </h4>
@@ -136,7 +136,7 @@ export const CleanAiMessage: React.FC<CleanAiMessageProps> = ({ text, lang }) =>
       blocks.push(
         <ul key={`ul-${i}`} className="space-y-1.5 pl-1">
           {items.map((item, bi) => (
-            <li key={bi} className="flex items-start gap-2 text-[13px] text-[#E4E4E7] leading-relaxed">
+            <li key={bi} className="flex items-start gap-2 text-[13px] text-slate-700 dark:text-[#E4E4E7] leading-relaxed">
               <span className="mt-2 h-1.5 w-1.5 rounded-full bg-[#168BFF] shrink-0" aria-hidden="true" />
               <span>{renderInlineSegments(item)}</span>
             </li>
@@ -159,8 +159,8 @@ export const CleanAiMessage: React.FC<CleanAiMessageProps> = ({ text, lang }) =>
       blocks.push(
         <ol key={`ol-${i}`} className="space-y-1.5 pl-1">
           {items.map((item, oi) => (
-            <li key={oi} className="flex items-start gap-2.5 text-[13px] text-[#E4E4E7] leading-relaxed">
-              <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-[#168BFF]/15 text-[11px] font-bold text-[#00C8FF] tabular-nums">
+            <li key={oi} className="flex items-start gap-2.5 text-[13px] text-slate-700 dark:text-[#E4E4E7] leading-relaxed">
+              <span className="mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded bg-[#168BFF]/15 text-[11px] font-bold text-sky-700 dark:text-[#00C8FF] tabular-nums">
                 {item.num}
               </span>
               <span>{renderInlineSegments(item.body)}</span>
@@ -173,7 +173,7 @@ export const CleanAiMessage: React.FC<CleanAiMessageProps> = ({ text, lang }) =>
 
     // Standard clean paragraph
     blocks.push(
-      <p key={`p-${i}`} className="text-[13px] text-[#E4E4E7] leading-relaxed">
+      <p key={`p-${i}`} className="text-[13px] text-slate-700 dark:text-[#E4E4E7] leading-relaxed">
         {renderInlineSegments(rawLine)}
       </p>
     );

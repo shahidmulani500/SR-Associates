@@ -51,7 +51,7 @@ const PRIVILEGED_SET = new Set<string>(['super_admin', 'admin', 'project_manager
 const DEFAULT_USER_SETTINGS = (uid: string): UserSettings => ({
   uid,
   language: 'en',
-  theme: 'dark',
+  theme: 'light',
   accentColor: '#168BFF',
   defaultAreaUnit: 'guntha',
   notificationsEnabled: true,
@@ -327,6 +327,8 @@ interface AppContextValue {
     patch: Partial<Pick<UserProfile, 'displayName' | 'phone' | 'companyOrVillage' | 'address' | 'city'>>
   ) => Promise<boolean>;
   saveBusinessSettings: (next: Omit<BusinessSettings, 'updatedBy' | 'updatedAt'>) => Promise<boolean>;
+  theme: ThemePreference;
+  toggleTheme: () => void;
   refreshNotifications: () => Promise<void>;
   markNotificationRead: (id: string) => Promise<void>;
   markAllNotificationsRead: () => Promise<void>;
@@ -342,9 +344,17 @@ function loadGuestPreferences(): UserSettings {
   const base = DEFAULT_USER_SETTINGS('guest');
   try {
     const raw = localStorage.getItem(GUEST_PREFS_KEY);
+    const storedTheme = localStorage.getItem('sr_theme_mode');
+    if (storedTheme === 'dark' || storedTheme === 'light' || storedTheme === 'system') {
+      base.theme = storedTheme as ThemePreference;
+    }
     if (!raw) return base;
     const parsed = JSON.parse(raw) as SqlPreferencesPayload;
-    return mapSqlPreferences('guest', parsed);
+    const mapped = mapSqlPreferences('guest', parsed);
+    if (storedTheme === 'dark' || storedTheme === 'light' || storedTheme === 'system') {
+      mapped.theme = storedTheme as ThemePreference;
+    }
+    return mapped;
   } catch {
     return base;
   }
@@ -534,7 +544,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (d.siteConfig) {
         setCmsConfig({ ...DEFAULT_CMS_CONFIG, ...d.siteConfig });
         if (d.siteConfig.primaryAccent) {
-          applyThemeAndAccent('dark', d.siteConfig.primaryAccent);
+          applyThemeAndAccent(userSettings?.theme || 'light', d.siteConfig.primaryAccent);
         }
         if (d.siteConfig.secondaryAccent && typeof document !== 'undefined') {
           document.documentElement.style.setProperty('--accent-secondary', d.siteConfig.secondaryAccent);
@@ -1120,6 +1130,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return perm;
   }, [pushToast, saveUserSettings, user]);
 
+  const currentTheme: ThemePreference = userSettings?.theme || 'light';
+
+  const toggleTheme = useCallback(() => {
+    const nextTheme: ThemePreference = currentTheme === 'dark' ? 'light' : 'dark';
+    void saveUserSettings({ theme: nextTheme });
+  }, [currentTheme, saveUserSettings]);
+
+  useEffect(() => {
+    applyThemeAndAccent(userSettings?.theme || 'light', userSettings?.accentColor || '#168BFF');
+  }, [userSettings?.theme, userSettings?.accentColor]);
+
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   return (
@@ -1133,6 +1154,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         userSettings,
         settingsLoaded,
         settingsSaving,
+        theme: currentTheme,
+        toggleTheme,
         businessSettings,
         cmsConfig,
         cmsSections,

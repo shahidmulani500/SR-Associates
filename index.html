@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" class="light">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,7 +8,26 @@
       name="description"
       content="SR Associates provides land surveying services including boundary measurement, topographic and contour mapping, layout marking, road and canal levelling, subdivision plans, and construction stakeout. Led by Amir Mulani."
     />
-    <meta name="theme-color" content="#000000" />
+    <meta name="theme-color" content="#FFFFFF" id="theme-color-meta" />
+    <script>
+      (function() {
+        try {
+          var saved = localStorage.getItem('sr_theme_mode');
+          var isDark = saved === 'dark' || (saved === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+          if (isDark) {
+            document.documentElement.classList.add('dark');
+            document.documentElement.classList.remove('light');
+            var m = document.getElementById('theme-color-meta');
+            if (m) m.setAttribute('content', '#000000');
+          } else {
+            document.documentElement.classList.add('light');
+            document.documentElement.classList.remove('dark');
+            var m = document.getElementById('theme-color-meta');
+            if (m) m.setAttribute('content', '#FFFFFF');
+          }
+        } catch(e) {}
+      })();
+    </script>
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -71,7 +90,7 @@
       }
     </script>
   </head>
-  <body class="bg-black text-white antialiased selection:bg-[#168BFF] selection:text-white">
+  <body class="bg-[#F8FAFC] dark:bg-black text-slate-900 dark:text-white antialiased selection:bg-[#168BFF] selection:text-white transition-colors duration-150">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

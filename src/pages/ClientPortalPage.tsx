@@ -698,7 +698,7 @@ export const ClientPortalPage: React.FC = () => {
                     to="/survey-gpt"
                     className="rounded-lg border border-gridline bg-paper p-3 text-left text-xs font-semibold text-navy hover:border-peg"
                   >
-                    Ask SurveyGPT AI
+                    Ask SurveyX AI
                   </Link>
                   <button
                     type="button"

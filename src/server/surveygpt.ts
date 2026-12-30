@@ -728,7 +728,7 @@ export function registerSurveyGptRoutes(
     if (!ai) {
       res.status(503).json({
         error:
-          'SurveyGPT is currently unavailable because GEMINI_API_KEY is not configured in server secrets.',
+          'SurveyX AI is currently unavailable because GEMINI_API_KEY is not configured in server secrets.',
       });
       return;
     }
@@ -1087,7 +1087,7 @@ export function registerSurveyGptRoutes(
           if (!res.writableEnded) {
             res.write(
               `event: error\ndata: ${JSON.stringify({
-                error: 'SurveyGPT took too long to finish streaming. Please retry.',
+                error: 'SurveyX AI took too long to finish streaming. Please retry.',
               })}\n\n`
             );
             res.end();
@@ -1113,7 +1113,7 @@ export function registerSurveyGptRoutes(
           if (!res.writableEnded) {
             res.write(
               `event: error\ndata: ${JSON.stringify({
-                error: 'SurveyGPT returned an empty response. Please rephrase and try again.',
+                error: 'SurveyX AI returned an empty response. Please rephrase and try again.',
               })}\n\n`
             );
             res.end();
@@ -1165,7 +1165,7 @@ export function registerSurveyGptRoutes(
         if (!res.writableEnded) {
           res.write(
             `event: error\ndata: ${JSON.stringify({
-              error: `SurveyGPT error: ${msg.slice(0, 260)}`,
+              error: `SurveyX AI error: ${msg.slice(0, 260)}`,
             })}\n\n`
           );
           res.end();
@@ -1201,7 +1201,7 @@ export function registerSurveyGptRoutes(
             )
           );
           const reply = (interaction.output_text || '').trim();
-          if (!reply) throw new Error('SurveyGPT returned an empty response.');
+          if (!reply) throw new Error('SurveyX AI returned an empty response.');
           const entry: CachedReply = {
             agentId: chosenAgent,
             agentLabel: AGENT_LABELS[chosenAgent],
@@ -1259,7 +1259,7 @@ export function registerSurveyGptRoutes(
         ? 403
         : 502;
       res.status(status).json({
-        error: `SurveyGPT error: ${msg.slice(0, 280)}`,
+        error: `SurveyX AI error: ${msg.slice(0, 280)}`,
       });
     }
   });

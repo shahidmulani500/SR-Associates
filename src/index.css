@@ -8,6 +8,7 @@
   --bg-paper-pure: #0A0A0A;
   --bg-paper-warm: #111111;
   --bg-secondary: #050505;
+  --text-navy: #FFFFFF;
   --text-ink: #FFFFFF;
   --text-ink-muted: #A1A1AA;
   --text-ink-subtle: #71717A;
@@ -24,6 +25,7 @@
   --bg-paper-pure: #FFFFFF;
   --bg-paper-warm: #F1F5F9;
   --bg-secondary: #E2E8F0;
+  --text-navy: #0F172A;
   --text-ink: #0F172A;
   --text-ink-muted: #475569;
   --text-ink-subtle: #64748B;
@@ -39,13 +41,13 @@
   html {
     scroll-behavior: smooth;
     font-family: 'Inter', 'Noto Sans Devanagari', system-ui, sans-serif;
-    background-color: #000000;
-    color: #FFFFFF;
+    background-color: var(--bg-paper);
+    color: var(--text-ink);
   }
 
   body {
-    background-color: #000000;
-    color: #FFFFFF;
+    background-color: var(--bg-paper);
+    color: var(--text-ink);
   }
 
   /* Crisp Hindi & Marathi Devanagari rendering without broken conjuncts/word-splits */
@@ -82,23 +84,49 @@
   input,
   textarea,
   select {
+    background-color: var(--bg-paper-pure);
+    color: var(--text-ink);
+    border-color: var(--border-gridline);
+  }
+
+  .dark input,
+  .dark textarea,
+  .dark select {
     background-color: #050505;
     color: #FFFFFF;
     border-color: #242424;
   }
 
-  input::placeholder,
-  textarea::placeholder {
-    color: #71717A;
+  .light input,
+  .light textarea,
+  .light select {
+    background-color: #FFFFFF;
+    color: #0F172A;
+    border-color: #E2E8F0;
   }
 
-  input:-webkit-autofill,
-  input:-webkit-autofill:hover,
-  input:-webkit-autofill:focus,
-  textarea:-webkit-autofill,
-  select:-webkit-autofill {
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--text-ink-subtle);
+  }
+
+  .dark input:-webkit-autofill,
+  .dark input:-webkit-autofill:hover,
+  .dark input:-webkit-autofill:focus,
+  .dark textarea:-webkit-autofill,
+  .dark select:-webkit-autofill {
     -webkit-text-fill-color: #FFFFFF;
     -webkit-box-shadow: 0 0 0px 1000px #0A0A0A inset;
+    transition: background-color 5000s ease-in-out 0s;
+  }
+
+  .light input:-webkit-autofill,
+  .light input:-webkit-autofill:hover,
+  .light input:-webkit-autofill:focus,
+  .light textarea:-webkit-autofill,
+  .light select:-webkit-autofill {
+    -webkit-text-fill-color: #0F172A;
+    -webkit-box-shadow: 0 0 0px 1000px #FFFFFF inset;
     transition: background-color 5000s ease-in-out 0s;
   }
 
@@ -121,39 +149,69 @@
   }
 }
 
-/* Guarantee dark contrast even where legacy utility combinations exist */
-.bg-navy {
+/* Dark mode styles */
+.dark .bg-navy {
   background-color: #050505;
   color: #FFFFFF;
 }
 
-.bg-navy .text-paper {
-  color: #FFFFFF;
-}
-
-.text-paper {
-  color: #FFFFFF;
-}
-
-.bg-navy-soft,
-.bg-navy-soft\/70 {
+.dark .bg-navy-soft {
   background-color: #0A0A0A;
 }
 
-.border-navy {
+.dark .border-navy {
   border-color: #242424;
 }
 
-/* Pitch-black glass card & subtle controlled blue glow */
+.dark .text-paper {
+  color: #FFFFFF;
+}
+
+/* Light mode styles */
+.light .bg-navy {
+  background-color: #F8FAFC;
+  color: #0F172A;
+}
+
+.light .bg-navy-soft {
+  background-color: #FFFFFF;
+  color: #0F172A;
+}
+
+.light .border-navy {
+  border-color: #E2E8F0;
+}
+
+.light .text-paper {
+  color: #0F172A;
+}
+
+/* Pitch-card and Light Cards */
 .pitch-card {
+  background: var(--bg-paper-pure);
+  border: 1px solid var(--border-gridline);
+}
+
+.dark .pitch-card {
   background: linear-gradient(180deg, rgba(17, 17, 17, 0.72) 0%, rgba(10, 10, 10, 0.94) 100%);
   border: 1px solid #242424;
   backdrop-filter: blur(12px);
 }
 
-.pitch-card:hover {
+.dark .pitch-card:hover {
   border-color: rgba(22, 139, 255, 0.55);
   box-shadow: 0 18px 42px -18px rgba(22, 139, 255, 0.25);
+}
+
+.light .pitch-card {
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05), 0 1px 2px -1px rgba(0, 0, 0, 0.05);
+}
+
+.light .pitch-card:hover {
+  border-color: #0284C7;
+  box-shadow: 0 10px 25px -5px rgba(2, 132, 199, 0.15);
 }
 
 .blue-halo {
@@ -174,7 +232,7 @@
   transform: translateY(-4px) rotateX(1.6deg) rotateY(-1.6deg);
 }
 
-/* Dark scrollbars */
+/* Theme scrollbars */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -188,6 +246,16 @@
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #3A3A3F;
+}
+.light ::-webkit-scrollbar-track {
+  background: #F1F5F9;
+}
+.light ::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 999px;
+}
+.light ::-webkit-scrollbar-thumb:hover {
+  background: #94A3B8;
 }
 
 /* Guarantee any stray browser/Google translate banner never shows */
@@ -244,6 +312,10 @@ input[type='range'].survey-slider-light {
   background: #242424;
   border-radius: 999px;
 }
+.light input[type='range'].survey-slider,
+.light input[type='range'].survey-slider-light {
+  background: #CBD5E1;
+}
 input[type='range'].survey-slider::-webkit-slider-thumb,
 input[type='range'].survey-slider-light::-webkit-slider-thumb {
   -webkit-appearance: none;
@@ -252,9 +324,13 @@ input[type='range'].survey-slider-light::-webkit-slider-thumb {
   height: 18px;
   border-radius: 50%;
   background: var(--accent-peg);
-  border: 2px solid #000000;
-  box-shadow: 0 0 10px rgba(22, 139, 255, 0.55);
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 0 10px rgba(22, 139, 255, 0.45);
   cursor: pointer;
+}
+.dark input[type='range'].survey-slider::-webkit-slider-thumb,
+.dark input[type='range'].survey-slider-light::-webkit-slider-thumb {
+  border-color: #000000;
 }
 input[type='range'].survey-slider::-moz-range-thumb,
 input[type='range'].survey-slider-light::-moz-range-thumb {
@@ -262,6 +338,10 @@ input[type='range'].survey-slider-light::-moz-range-thumb {
   height: 18px;
   border-radius: 50%;
   background: var(--accent-peg);
-  border: 2px solid #000000;
+  border: 2px solid #FFFFFF;
   cursor: pointer;
+}
+.dark input[type='range'].survey-slider::-moz-range-thumb,
+.dark input[type='range'].survey-slider-light::-moz-range-thumb {
+  border-color: #000000;
 }

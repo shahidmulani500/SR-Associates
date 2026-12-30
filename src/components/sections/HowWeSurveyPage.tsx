@@ -100,7 +100,7 @@ export const HowWeSurveyPage: React.FC = () => {
   const current = steps[safeIdx] || FALLBACK_STEPS[0];
 
   return (
-    <section className="bg-[#000000] py-14 lg:py-20 min-h-[75vh]">
+    <section className="bg-slate-50 dark:bg-[#000000] py-14 lg:py-20 min-h-[75vh] transition-colors duration-200">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <SectionHeader
           eyebrow="Field to Drawing"
@@ -121,11 +121,11 @@ export const HowWeSurveyPage: React.FC = () => {
                 onClick={() => setActiveIdx(idx)}
                 className={`inline-flex items-center gap-2 rounded-lg border px-4 py-2.5 text-xs sm:text-sm font-semibold transition-colors ${
                   active
-                    ? 'border-[#168BFF] bg-[#168BFF]/15 text-white'
-                    : 'border-[#242424] bg-[#0A0A0A] text-[#A1A1AA] hover:border-[#168BFF]/50 hover:text-white'
+                    ? 'border-[#168BFF] bg-[#168BFF]/15 text-slate-900 dark:text-white'
+                    : 'border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-slate-600 dark:text-[#A1A1AA] hover:border-[#168BFF]/50 hover:text-slate-900 dark:hover:text-white'
                 }`}
               >
-                <span className={`tabular-nums ${active ? 'text-[#00C8FF]' : 'text-[#168BFF]'}`}>
+                <span className={`tabular-nums ${active ? 'text-sky-600 dark:text-[#00C8FF]' : 'text-[#168BFF]'}`}>
                   {num}
                 </span>
                 <span>{s.title}</span>
@@ -134,9 +134,9 @@ export const HowWeSurveyPage: React.FC = () => {
           })}
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center border border-[#242424] bg-[#0A0A0A] rounded-2xl p-6 sm:p-8 shadow-sheet">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] rounded-2xl p-6 sm:p-8 shadow-sm dark:shadow-sheet">
           <div className="lg:col-span-6">
-            <div className="aspect-[4/3] w-full overflow-hidden rounded-xl border border-[#242424] bg-[#050505] relative">
+            <div className="aspect-[4/3] w-full overflow-hidden rounded-xl border border-slate-200 dark:border-[#242424] bg-slate-100 dark:bg-[#050505] relative">
               <img
                 src={current.imageUrl}
                 alt={current.title}
@@ -144,25 +144,25 @@ export const HowWeSurveyPage: React.FC = () => {
                 loading="lazy"
               />
               {current.isDemo && (
-                <span className="absolute top-3 left-3 rounded bg-black/75 border border-[#242424] px-2.5 py-1 text-[10px] font-semibold text-[#A1A1AA] backdrop-blur-sm">
+                <span className="absolute top-3 left-3 rounded bg-black/75 border border-[#242424] px-2.5 py-1 text-[10px] font-semibold text-[#E4E4E7] backdrop-blur-sm">
                   Sample Workflow Visual
                 </span>
               )}
             </div>
-            <p className="mt-2 text-[11px] text-[#A1A1AA]">
+            <p className="mt-2 text-[11px] text-slate-600 dark:text-[#A1A1AA]">
               {current.subtitle || `Stage ${String(current.stepNumber).padStart(2, '0')} · ${current.title}`}
             </p>
           </div>
 
           <div className="lg:col-span-6 space-y-4">
-            <span className="inline-block font-display text-xs font-bold uppercase tracking-[0.18em] text-[#00C8FF] tabular-nums">
+            <span className="inline-block font-display text-xs font-bold uppercase tracking-[0.18em] text-sky-600 dark:text-[#00C8FF] tabular-nums">
               Step {String(current.stepNumber).padStart(2, '0')} / {String(steps.length).padStart(2, '0')}
             </span>
-            <h3 className="font-display text-2xl sm:text-3xl font-bold text-white">
+            <h3 className="font-display text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white">
               {current.title}
             </h3>
-            <p className="text-base font-medium text-white/90 leading-relaxed">{current.caption}</p>
-            <p className="text-sm text-[#A1A1AA] leading-relaxed">{current.detail}</p>
+            <p className="text-base font-medium text-slate-700 dark:text-white/90 leading-relaxed">{current.caption}</p>
+            <p className="text-sm text-slate-600 dark:text-[#A1A1AA] leading-relaxed">{current.detail}</p>
 
             <div className="pt-4 flex flex-wrap gap-3">
               <Link
@@ -173,7 +173,7 @@ export const HowWeSurveyPage: React.FC = () => {
               </Link>
               <Link
                 to="/instrument-lab"
-                className="inline-flex items-center gap-2 rounded-lg border border-[#242424] bg-[#050505] px-5 py-3 text-sm font-semibold text-white hover:border-[#168BFF] transition-colors"
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-5 py-3 text-sm font-semibold text-slate-800 dark:text-white hover:border-[#168BFF] transition-colors"
               >
                 Try Instrument Lab
               </Link>

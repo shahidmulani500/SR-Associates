@@ -24,12 +24,12 @@ export const Footer: React.FC<FooterProps> = ({ content }) => {
   const hoursDisplay = businessSettings.workingHours || BUSINESS_CONFIG.workingHours;
 
   return (
-    <footer className="bg-[#050505] text-white border-t border-[#168BFF]/40">
+    <footer className="bg-white dark:bg-[#050505] text-slate-900 dark:text-white border-t border-slate-200 dark:border-[#168BFF]/40 transition-colors duration-200">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-14">
         <div className="grid grid-cols-1 gap-10 md:grid-cols-12">
           <div className="md:col-span-5">
-            <Logo dark />
-            <p className="mt-4 max-w-md text-sm leading-relaxed text-[#A1A1AA]">
+            <Logo />
+            <p className="mt-4 max-w-md text-sm leading-relaxed text-slate-600 dark:text-[#A1A1AA]">
               {businessSettings.tagline || BUSINESS_CONFIG.tagline}. Practical land surveying using Total Station, GNSS/RTK, and
               Auto Level — clear drawings you can trust for planning and construction.
             </p>
@@ -37,17 +37,17 @@ export const Footer: React.FC<FooterProps> = ({ content }) => {
               <a
                 href={`tel:${phoneDisplay.replace(/\s+/g, '')}`}
                 onClick={() => trackEvent('call_tap', 'footer')}
-                className="inline-flex items-center gap-2 rounded-md border border-[#242424] bg-[#0A0A0A] px-3 py-2 text-xs font-semibold text-white hover:border-[#168BFF] hover:text-[#00C8FF] transition-colors tabular-nums"
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#0A0A0A] px-3 py-2 text-xs font-semibold text-slate-800 dark:text-white hover:border-[#168BFF] hover:text-[#168BFF] dark:hover:text-[#00C8FF] transition-colors tabular-nums"
               >
                 <Phone className="w-3.5 h-3.5 text-[#168BFF]" />
                 {phoneDisplay}
               </a>
-              <CopyButton text={phoneDisplay} dark />
+              <CopyButton text={phoneDisplay} />
             </div>
             <div className="mt-2.5 flex flex-wrap items-center gap-2">
               <a
                 href={buildMailtoLink(emailDisplay)}
-                className="inline-flex items-center gap-2 rounded-md border border-[#242424] bg-[#0A0A0A] px-3 py-2 text-xs font-semibold text-white hover:border-[#168BFF] hover:text-[#00C8FF] transition-colors"
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#0A0A0A] px-3 py-2 text-xs font-semibold text-slate-800 dark:text-white hover:border-[#168BFF] hover:text-[#168BFF] dark:hover:text-[#00C8FF] transition-colors"
               >
                 <Mail className="w-3.5 h-3.5 text-[#168BFF]" />
                 {emailDisplay}
@@ -56,11 +56,11 @@ export const Footer: React.FC<FooterProps> = ({ content }) => {
                 href={buildGmailLink(emailDisplay)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 rounded border border-[#242424] bg-[#0A0A0A] px-2.5 py-1.5 text-[11px] font-semibold text-[#A1A1AA] hover:border-[#168BFF] hover:text-white transition-colors"
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#0A0A0A] px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 dark:text-[#A1A1AA] hover:border-[#168BFF] hover:text-slate-900 dark:hover:text-white transition-colors"
               >
                 Open in Gmail <ExternalLink className="w-3 h-3" />
               </a>
-              <CopyButton text={emailDisplay} dark />
+              <CopyButton text={emailDisplay} />
             </div>
           </div>
 
@@ -108,14 +108,14 @@ export const Footer: React.FC<FooterProps> = ({ content }) => {
           </div>
         </div>
 
-        <div className="mt-10 rounded-lg border border-[#242424] bg-[#0A0A0A] p-4 sm:p-5 flex gap-3.5 items-start">
+        <div className="mt-10 rounded-xl border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#0A0A0A] p-4 sm:p-5 flex gap-3.5 items-start">
           <AlertTriangle className="w-5 h-5 text-[#168BFF] shrink-0 mt-0.5" aria-hidden="true" />
-          <p className="text-xs sm:text-sm leading-relaxed text-[#A1A1AA]">
+          <p className="text-xs sm:text-sm leading-relaxed text-slate-600 dark:text-[#A1A1AA]">
             {businessSettings.disclaimer || content.site.footer.govDisclaimer}
           </p>
         </div>
 
-        <div className="mt-8 pt-6 border-t border-[#242424] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-[#71717A]">
+        <div className="mt-8 pt-6 border-t border-slate-200 dark:border-[#242424] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-xs text-slate-500 dark:text-[#71717A]">
           <p>{content.site.footer.copyrightNote.replace('{year}', String(year))}</p>
           <div className="flex flex-wrap items-center gap-5">
             <button

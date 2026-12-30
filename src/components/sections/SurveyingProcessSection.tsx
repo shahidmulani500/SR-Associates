@@ -99,25 +99,25 @@ export const SurveyingProcessSection: React.FC = () => {
   return (
     <section
       id="surveying-process"
-      className="relative bg-[#050505] border-b border-[#242424] py-14 lg:py-20"
+      className="relative bg-slate-50 dark:bg-[#050505] border-b border-slate-200 dark:border-[#242424] py-14 lg:py-20 transition-colors duration-200"
     >
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-10">
         <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div className="max-w-2xl space-y-2.5">
-            <p className="font-display text-[11px] font-bold uppercase tracking-[0.22em] text-[#00C8FF]">
+            <p className="font-display text-[11px] font-bold uppercase tracking-[0.22em] text-sky-600 dark:text-[#00C8FF]">
               Five-Stage Engineering Methodology
             </p>
-            <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-white">
+            <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-slate-900 dark:text-white">
               {cmsConfig.processTitle || 'How Our Surveying Process Works'}
             </h2>
-            <p className="text-sm sm:text-base text-[#A1A1AA] leading-relaxed">
+            <p className="text-sm sm:text-base text-slate-600 dark:text-[#A1A1AA] leading-relaxed">
               {cmsConfig.processSubtitle ||
                 'Every survey follows a disciplined five-step engineering sequence from document verification to signed CAD/GIS delivery.'}
             </p>
           </div>
           <Link
             to="/how-we-survey"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#00C8FF] hover:text-white transition-colors shrink-0"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-600 dark:text-[#00C8FF] hover:text-[#168BFF] dark:hover:text-white transition-colors shrink-0"
           >
             Full Interactive Walkthrough <ArrowRight className="w-3.5 h-3.5" />
           </Link>
@@ -126,7 +126,7 @@ export const SurveyingProcessSection: React.FC = () => {
         {/* Connected Progress Track + 5 Numbered Step Cards */}
         <div className="relative">
           <div
-            className="hidden lg:block absolute top-6 left-10 right-10 h-0.5 bg-[#242424]"
+            className="hidden lg:block absolute top-6 left-10 right-10 h-0.5 bg-slate-200 dark:bg-[#242424]"
             aria-hidden="true"
           >
             <div
@@ -148,8 +148,8 @@ export const SurveyingProcessSection: React.FC = () => {
                   onMouseEnter={() => setActiveIdx(idx)}
                   className={`text-left rounded-2xl border p-4 transition-all duration-200 flex flex-col justify-between gap-3 ${
                     isActive
-                      ? 'border-[#168BFF] bg-[#111111] shadow-glow'
-                      : 'border-[#242424] bg-[#0A0A0A] hover:border-[#168BFF]/50'
+                      ? 'border-[#168BFF] bg-white dark:bg-[#111111] shadow-md dark:shadow-glow'
+                      : 'border-slate-200 dark:border-[#242424] bg-white/80 dark:bg-[#0A0A0A] hover:border-[#168BFF]/50'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
@@ -158,18 +158,18 @@ export const SurveyingProcessSection: React.FC = () => {
                         isActive
                           ? 'bg-gradient-to-br from-[#168BFF] to-[#00C8FF] text-white'
                           : isPast
-                          ? 'bg-[#168BFF]/20 text-[#00C8FF]'
-                          : 'bg-[#050505] border border-[#242424] text-[#A1A1AA]'
+                          ? 'bg-[#168BFF]/15 text-sky-600 dark:text-[#00C8FF]'
+                          : 'bg-slate-100 dark:bg-[#050505] border border-slate-200 dark:border-[#242424] text-slate-600 dark:text-[#A1A1AA]'
                       }`}
                     >
                       {num}
                     </span>
                     {isActive && (
-                      <CheckCircle2 className="w-4 h-4 text-[#00C8FF] shrink-0" />
+                      <CheckCircle2 className="w-4 h-4 text-[#168BFF] dark:text-[#00C8FF] shrink-0" />
                     )}
                   </div>
 
-                  <div className="aspect-[16/10] w-full overflow-hidden rounded-lg border border-[#242424] bg-[#000000]">
+                  <div className="aspect-[16/10] w-full overflow-hidden rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-100 dark:bg-[#000000]">
                     <img
                       src={step.imageUrl}
                       alt={step.title}
@@ -179,10 +179,10 @@ export const SurveyingProcessSection: React.FC = () => {
                   </div>
 
                   <div>
-                    <h3 className="font-display text-sm font-bold text-white leading-snug">
+                    <h3 className="font-display text-sm font-bold text-slate-900 dark:text-white leading-snug">
                       {step.title}
                     </h3>
-                    <p className="text-[11px] text-[#A1A1AA] line-clamp-2 mt-1">
+                    <p className="text-[11px] text-slate-600 dark:text-[#A1A1AA] line-clamp-2 mt-1">
                       {step.caption}
                     </p>
                   </div>
@@ -193,30 +193,30 @@ export const SurveyingProcessSection: React.FC = () => {
         </div>
 
         {/* Active Stage Highlight Strip */}
-        <div className="rounded-2xl border border-[#242424] bg-[#0A0A0A] p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+        <div className="rounded-2xl border border-slate-200 dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-5 sm:p-6 grid grid-cols-1 lg:grid-cols-12 gap-6 items-center shadow-sm dark:shadow-none">
           <div className="lg:col-span-5">
-            <div className="aspect-[16/10] w-full overflow-hidden rounded-xl border border-[#242424] bg-[#000000] relative">
+            <div className="aspect-[16/10] w-full overflow-hidden rounded-xl border border-slate-200 dark:border-[#242424] bg-slate-100 dark:bg-[#000000] relative">
               <img
                 src={current.imageUrl}
                 alt={current.title}
                 className="h-full w-full object-cover"
               />
               {current.isDemo && (
-                <span className="absolute bottom-2.5 left-2.5 rounded bg-black/80 border border-[#242424] px-2.5 py-1 text-[10px] text-[#A1A1AA]">
+                <span className="absolute bottom-2.5 left-2.5 rounded bg-black/80 border border-[#242424] px-2.5 py-1 text-[10px] text-[#E4E4E7]">
                   Sample Workflow Illustration
                 </span>
               )}
             </div>
           </div>
           <div className="lg:col-span-7 space-y-3">
-            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#00C8FF]">
+            <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-sky-600 dark:text-[#00C8FF]">
               <span>Stage {String(current.stepNumber).padStart(2, '0')}</span>
-              <span className="text-[#242424]">•</span>
-              <span className="text-[#A1A1AA]">{current.subtitle}</span>
+              <span className="text-slate-300 dark:text-[#242424]">•</span>
+              <span className="text-slate-600 dark:text-[#A1A1AA]">{current.subtitle}</span>
             </div>
-            <h3 className="font-display text-2xl font-bold text-white">{current.title}</h3>
-            <p className="text-sm text-white/90 leading-relaxed">{current.caption}</p>
-            <p className="text-xs sm:text-sm text-[#A1A1AA] leading-relaxed">{current.detail}</p>
+            <h3 className="font-display text-2xl font-bold text-slate-900 dark:text-white">{current.title}</h3>
+            <p className="text-sm text-slate-700 dark:text-white/90 leading-relaxed">{current.caption}</p>
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-[#A1A1AA] leading-relaxed">{current.detail}</p>
             <div className="pt-2 flex flex-wrap gap-3">
               <Link
                 to="/contact"
@@ -226,7 +226,7 @@ export const SurveyingProcessSection: React.FC = () => {
               </Link>
               <Link
                 to="/portal"
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#242424] bg-[#050505] px-4 py-2.5 text-xs font-semibold text-white hover:border-[#168BFF]"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 dark:border-[#242424] bg-slate-50 dark:bg-[#050505] px-4 py-2.5 text-xs font-semibold text-slate-800 dark:text-white hover:border-[#168BFF] transition-colors"
               >
                 Track Live Milestones in Portal
               </Link>

@@ -6,10 +6,10 @@ export default {
     extend: {
       colors: {
         navy: {
-          DEFAULT: '#FFFFFF',
-          deep: '#000000',
-          soft: '#111111',
-          muted: '#1A1A1A',
+          DEFAULT: 'var(--text-navy, #0F172A)',
+          deep: 'var(--bg-paper, #F8FAFC)',
+          soft: 'var(--bg-paper-warm, #F1F5F9)',
+          muted: 'var(--bg-secondary, #E2E8F0)',
         },
         pitch: {
           DEFAULT: '#000000',
