@@ -1,0 +1,5 @@
+{
+  "name": "S.R. Associates — Land Surveying Platform",
+  "description": "AI-powered land surveying website, client portal, admin operations dashboard, SurveyGPT multi-agent assistant, GIS mapping, and installable PWA for S.R. Associates (Daund, Pune).",
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

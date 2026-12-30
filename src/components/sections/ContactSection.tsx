@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Phone, Mail, MapPin, Clock, MessageCircle, CheckCircle2, AlertCircle, Send, ExternalLink } from 'lucide-react';
 import { SectionHeader } from '../ui/SectionHeader';
 import { DatePickerDDMMYYYY, isValidFutureOrTodayDDMMYYYY } from '../ui/DatePickerDDMMYYYY';
@@ -31,6 +32,7 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
   const [honeypot, setHoneypot] = useState('');
   const [consent, setConsent] = useState(false);
 
+  const [searchParams] = useSearchParams();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<{
@@ -43,6 +45,19 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
   useEffect(() => {
     setSurveyType(preselectedService);
   }, [preselectedService]);
+
+  useEffect(() => {
+    const locParam = searchParams.get('loc');
+    const latParam = searchParams.get('lat');
+    const lngParam = searchParams.get('lng');
+    if (locParam || (latParam && lngParam)) {
+      const coords = latParam && lngParam ? `(${latParam}, ${lngParam})` : '';
+      const combined = [locParam, coords].filter(Boolean).join(' ');
+      if (combined) {
+        setLocation((prev) => prev || combined);
+      }
+    }
+  }, [searchParams]);
 
   const validate = () => {
     const next: Record<string, string> = {};
@@ -118,6 +133,16 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
           title={content.contact.title}
           subtitle={content.contact.subtitle}
         />
+
+        <div className="mb-6 rounded-xl border border-[#242424] bg-[#0A0A0A] px-4 py-3 text-xs text-white flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[#A1A1AA]">
+            Want to track project milestones, upload 7/12 extracts or GIS files, and receive verified quotations online?
+          </span>
+          <span className="inline-flex items-center gap-3 font-semibold">
+            <Link to="/portal" className="text-[#00C8FF] underline underline-offset-2 hover:text-white">Open Client Portal</Link>
+            <Link to="/survey-gpt" className="text-[#168BFF] underline underline-offset-2 hover:text-white">Ask SurveyGPT</Link>
+          </span>
+        </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-start">
           {/* Direct Contact + Office Map */}
@@ -416,9 +441,17 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
                   <span>Thank you! Your enquiry is saved.</span>
                 </div>
                 {result.enquiryId && (
-                  <p className="text-sm font-semibold tabular-nums">
-                    Enquiry Reference ID: <span className="text-peg">{result.enquiryId}</span>
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold tabular-nums">
+                      Enquiry Reference ID: <span className="text-peg">{result.enquiryId}</span>
+                    </p>
+                    <Link
+                      to={`/portal?ref=${encodeURIComponent(result.enquiryId)}`}
+                      className="inline-flex items-center gap-1 rounded bg-navy px-3 py-1.5 text-xs font-semibold text-paper hover:bg-navy-soft"
+                    >
+                      Track Status in Portal →
+                    </Link>
+                  </div>
                 )}
                 <p className="text-xs text-ink-muted">{result.message}</p>
               </div>

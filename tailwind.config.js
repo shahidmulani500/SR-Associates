@@ -1,47 +1,55 @@
 /** @type {import('tailwindcss').Config} */
 export default {
+  darkMode: 'class',
   content: ['./index.html', './src/**/*.{js,ts,jsx,tsx}'],
   theme: {
     extend: {
       colors: {
         navy: {
-          DEFAULT: '#0B1F3A',
-          deep: '#071426',
-          soft: '#163256',
-          muted: '#24456E',
+          DEFAULT: '#FFFFFF',
+          deep: '#000000',
+          soft: '#111111',
+          muted: '#1A1A1A',
+        },
+        pitch: {
+          DEFAULT: '#000000',
+          secondary: '#050505',
+          card: '#0A0A0A',
+          elevated: '#111111',
         },
         paper: {
-          DEFAULT: '#F7F6F1',
-          pure: '#FFFFFF',
-          warm: '#EFEDE4',
+          DEFAULT: 'var(--bg-paper)',
+          pure: 'var(--bg-paper-pure)',
+          warm: 'var(--bg-paper-warm)',
         },
         contour: {
-          DEFAULT: '#2E6F4E',
-          light: '#4B8E6C',
-          pale: '#E3EFE8',
+          DEFAULT: '#00C8FF',
+          light: '#38D6FF',
+          pale: 'rgba(0, 200, 255, 0.14)',
         },
         peg: {
-          DEFAULT: '#E85D04',
-          hover: '#C84E02',
-          pale: '#FDEEE4',
+          DEFAULT: 'var(--accent-peg)',
+          hover: 'var(--accent-peg-hover)',
+          pale: 'var(--accent-peg-pale)',
         },
         ink: {
-          DEFAULT: '#112236',
-          muted: '#4E6278',
-          subtle: '#6B7E93',
+          DEFAULT: 'var(--text-ink)',
+          muted: 'var(--text-ink-muted)',
+          subtle: 'var(--text-ink-subtle)',
         },
         gridline: {
-          DEFAULT: '#D5DEE7',
-          dark: '#1D3759',
+          DEFAULT: 'var(--border-gridline)',
+          dark: '#242424',
         },
       },
       fontFamily: {
-        display: ['"Space Grotesk"', 'system-ui', 'sans-serif'],
-        sans: ['"Inter"', 'system-ui', 'sans-serif'],
+        display: ['"Space Grotesk"', '"Noto Sans Devanagari"', 'system-ui', 'sans-serif'],
+        sans: ['"Inter"', '"Noto Sans Devanagari"', 'system-ui', 'sans-serif'],
       },
       boxShadow: {
-        sheet: '0 1px 0 0 rgba(11,31,58,0.06), 0 10px 30px -15px rgba(11,31,58,0.12)',
-        instrument: '0 24px 60px -24px rgba(7,20,38,0.65)',
+        sheet: '0 1px 0 0 rgba(255,255,255,0.04), 0 14px 36px -18px rgba(0,0,0,0.9)',
+        instrument: '0 24px 64px -20px rgba(0,0,0,0.95), 0 0 32px -12px rgba(22,139,255,0.22)',
+        glow: '0 0 28px -6px rgba(22,139,255,0.35)',
       },
     },
   },

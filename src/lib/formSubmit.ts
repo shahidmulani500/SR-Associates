@@ -38,16 +38,37 @@ export async function submitBookingEnquiry(payload: BookingPayload): Promise<Sub
     };
   }
 
-  const scriptUrl = (import.meta.env.VITE_APPS_SCRIPT_URL || '').trim();
   saveEnquiryLocally(payload);
 
+  // Primary submission: Cloud SQL PostgreSQL public intake endpoint
+  try {
+    const dbRes = await fetch('/api/public/enquiries', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      body: JSON.stringify(payload),
+    });
+    if (dbRes.ok) {
+      const dbJson = (await dbRes.json()) as { ok?: boolean; referenceId?: string };
+      return {
+        ok: true,
+        mode: 'live',
+        enquiryId: dbJson.referenceId,
+        message: `Enquiry saved to S.R. Associates system! Reference ID: ${dbJson.referenceId || ''}`,
+      };
+    }
+  } catch {
+    // Fall through cleanly if offline
+  }
+
+  const scriptUrl = (import.meta.env.VITE_APPS_SCRIPT_URL || '').trim();
   if (!scriptUrl) {
     return {
       ok: true,
       mode: 'unconfigured',
       enquiryId: `SR-${Date.now().toString().slice(-6)}`,
       message:
-        'Saved to local Excel-ready log! You can download the Excel (.csv) file below, or tap "Send on WhatsApp". (Add VITE_APPS_SCRIPT_URL in .env to also sync to Google Sheets.)',
+        'Saved to local Excel-ready log! You can download the Excel (.csv) file below, or tap "Send on WhatsApp".',
     };
   }
 

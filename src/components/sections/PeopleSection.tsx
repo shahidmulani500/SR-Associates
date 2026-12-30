@@ -135,7 +135,7 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({ content }) => {
               { src: '/images/gnss-rover.jpg', alt: 'GNSS RTK Rover' },
               { src: '/images/auto-level.jpg', alt: 'Auto Level on tripod' },
             ].map((img) => (
-              <div key={img.src} className="overflow-hidden rounded-lg border border-gridline bg-white aspect-[4/3]">
+              <div key={img.src} className="overflow-hidden rounded-xl border border-[#242424] bg-[#0A0A0A] aspect-[4/3]">
                 <img src={img.src} alt={img.alt} className="w-full h-full object-contain p-2" loading="lazy" />
               </div>
             ))}

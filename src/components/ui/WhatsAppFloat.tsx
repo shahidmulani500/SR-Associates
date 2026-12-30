@@ -2,77 +2,107 @@ import React, { useState } from 'react';
 import { MessageCircle, X } from 'lucide-react';
 import { BUSINESS_CONFIG, buildWhatsAppLink } from '../../config/business';
 import { trackEvent } from '../../lib/analytics';
+import { useApp } from '../../contexts/AppContext';
 
 /**
- * Floating WhatsApp button that opens a compact chooser for the 3 team members.
- * Positioned in bottom-left on mobile/desktop or compact bottom-right with safe margin
- * so it never covers form submit buttons.
+ * Clean floating WhatsApp quick action pinned safely in bottom-right above mobile nav,
+ * driven by Admin CMS visibility/phone/prefill controls.
  */
 export const WhatsAppFloat: React.FC = () => {
+  const { cmsConfig } = useApp();
   const [open, setOpen] = useState(false);
 
+  if (cmsConfig.whatsappVisible === false) {
+    return null;
+  }
+
+  const officeDigits = (cmsConfig.whatsappNumber || BUSINESS_CONFIG.owner.whatsappDigits).replace(/\D/g, '');
+  const prefill = cmsConfig.whatsappPrefill || BUSINESS_CONFIG.whatsappPrefill;
+  const label = cmsConfig.whatsappLabel || 'Chat with us';
+
   return (
-    <div className="hidden md:flex fixed bottom-4 left-4 z-40 flex-col items-start gap-2">
+    <div className="fixed bottom-[4.75rem] min-[840px]:bottom-5 right-4 z-30 flex flex-col items-end gap-2">
       {open && (
         <div
-          className="w-72 rounded-lg border border-gridline bg-paper-pure shadow-instrument p-4 space-y-3"
+          data-no-swipe="true"
+          className="w-72 rounded-2xl border border-[#242424] bg-[#0A0A0A]/95 shadow-instrument p-4 space-y-3 backdrop-blur-md"
           role="dialog"
-          aria-label="Choose a team member on WhatsApp"
+          aria-label="WhatsApp S.R. Associates"
         >
-          <div className="flex items-center justify-between border-b border-gridline pb-2">
+          <div className="flex items-center justify-between border-b border-[#242424] pb-2">
             <div>
-              <p className="font-display text-xs font-bold uppercase tracking-wider text-contour">
-                WhatsApp Team
+              <p className="font-display text-xs font-bold uppercase tracking-wider text-[#00C8FF]">
+                WhatsApp Support
               </p>
-              <p className="text-[11px] text-ink-muted">Tap a surveyor to chat</p>
+              <p className="text-[11px] text-[#A1A1AA]">Message our field team directly</p>
             </div>
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="rounded p-1 text-ink-muted hover:bg-paper-warm hover:text-navy"
-              aria-label="Close WhatsApp chooser"
+              className="rounded p-1 text-[#A1A1AA] hover:bg-[#111111] hover:text-white"
+              aria-label="Close WhatsApp menu"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
 
-          <div className="space-y-2">
+          <a
+            href={buildWhatsAppLink(officeDigits, prefill)}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={() => {
+              trackEvent('whatsapp_tap', 'float_primary');
+              setOpen(false);
+            }}
+            className="flex items-center justify-between rounded-xl border border-[#168BFF]/40 bg-[#168BFF]/10 px-3 py-2.5 hover:border-[#168BFF] transition-colors"
+          >
+            <div>
+              <p className="font-display text-sm font-bold text-white">{BUSINESS_CONFIG.owner.name}</p>
+              <p className="text-[11px] text-[#00C8FF]">Primary Office &amp; Enquiries</p>
+            </div>
+            <span className="inline-flex items-center gap-1 rounded-lg bg-[#168BFF] px-2.5 py-1 text-[11px] font-semibold text-white">
+              <MessageCircle className="w-3 h-3" /> Chat
+            </span>
+          </a>
+
+          <div className="space-y-1.5">
             {BUSINESS_CONFIG.team.map((member) => (
               <a
                 key={member.id}
-                href={buildWhatsAppLink(member.whatsappDigits, BUSINESS_CONFIG.whatsappPrefill)}
+                href={buildWhatsAppLink(member.whatsappDigits, prefill)}
                 target="_blank"
                 rel="noopener noreferrer"
                 onClick={() => {
                   trackEvent('whatsapp_tap', `float_${member.id}`);
                   setOpen(false);
                 }}
-                className="flex items-center justify-between rounded-md border border-gridline bg-paper px-3 py-2.5 hover:border-contour hover:bg-contour-pale/50 transition-colors"
+                className="flex items-center justify-between rounded-xl border border-[#242424] bg-[#050505] px-3 py-2 hover:border-[#168BFF]/60 transition-colors"
               >
                 <div>
-                  <p className="font-display text-sm font-bold text-navy">{member.name}</p>
-                  <p className="text-[11px] text-ink-muted">{member.role}</p>
+                  <p className="font-display text-xs font-bold text-white">{member.name}</p>
+                  <p className="text-[10px] text-[#A1A1AA]">{member.role}</p>
                 </div>
-                <span className="inline-flex items-center gap-1 rounded bg-contour px-2.5 py-1 text-[11px] font-semibold text-white">
-                  <MessageCircle className="w-3 h-3" />
-                  Chat
-                </span>
+                <span className="text-[11px] font-semibold text-[#00C8FF]">Chat →</span>
               </a>
             ))}
           </div>
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        aria-label="Open WhatsApp team chooser"
-        className="inline-flex items-center gap-2 rounded-full bg-contour px-4 py-3 text-sm font-semibold text-white shadow-lg hover:bg-contour-light transition-colors"
-      >
-        <MessageCircle className="w-5 h-5" />
-        <span className="hidden sm:inline">WhatsApp</span>
-      </button>
+      <div className="group flex items-center gap-2">
+        <span className="hidden sm:inline-block pointer-events-none opacity-0 translate-x-1 group-hover:opacity-100 group-hover:translate-x-0 transition-all rounded-lg border border-[#242424] bg-[#0A0A0A] px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-sheet">
+          {label}
+        </span>
+        <button
+          type="button"
+          onClick={() => setOpen((v) => !v)}
+          aria-expanded={open}
+          aria-label={label}
+          className="inline-flex h-12 w-12 items-center justify-center rounded-full border border-[#168BFF]/60 bg-gradient-to-br from-[#168BFF] to-[#00C8FF] text-white shadow-glow hover:scale-105 transition-transform"
+        >
+          <MessageCircle className="w-5 h-5" />
+        </button>
+      </div>
     </div>
   );
 };

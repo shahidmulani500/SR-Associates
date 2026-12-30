@@ -1,0 +1,424 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User account profile with role metadata and PII strictly isolated to owner and admin.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "companyOrVillage": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["client", "surveyor", "staff", "admin", "super_admin"] },
+        "photoURL": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "UserSettings": {
+      "title": "UserSettings",
+      "description": "Permanent per-account user preferences synchronized with Firestore.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "language": { "type": "string", "enum": ["en", "mr", "hi"] },
+        "defaultAreaUnit": { "type": "string", "enum": ["sqm", "sqft", "guntha", "acre", "hectare", "are"] },
+        "notificationsEnabled": { "type": "boolean" },
+        "pushEnabled": { "type": "boolean" },
+        "soundEnabled": { "type": "boolean" },
+        "swipeEnabled": { "type": "boolean" },
+        "compactDashboard": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "language", "defaultAreaUnit", "notificationsEnabled", "pushEnabled", "soundEnabled", "swipeEnabled", "compactDashboard", "updatedAt"]
+    },
+    "BusinessSettings": {
+      "title": "BusinessSettings",
+      "description": "Global company configuration and service pricing rates managed by admins.",
+      "type": "object",
+      "properties": {
+        "companyName": { "type": "string", "maxLength": 120 },
+        "tagline": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "email": { "type": "string", "maxLength": 160 },
+        "address": { "type": "string", "maxLength": 300 },
+        "workingHours": { "type": "string", "maxLength": 160 },
+        "serviceRates": { "type": "object" },
+        "disclaimer": { "type": "string", "maxLength": 600 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["companyName", "tagline", "phone", "email", "address", "workingHours", "serviceRates", "disclaimer", "updatedBy", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Explicit RBAC record granting admin or super_admin privileges.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["admin", "super_admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "SurveyRequest": {
+      "title": "SurveyRequest",
+      "description": "Client survey service enquiry submitted from the Client Portal or Contact page.",
+      "type": "object",
+      "properties": {
+        "referenceId": { "type": "string", "maxLength": 64 },
+        "clientUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 160 },
+        "surveyType": { "type": "string", "maxLength": 120 },
+        "location": { "type": "string", "maxLength": 240 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "areaValue": { "type": "string", "maxLength": 40 },
+        "areaUnit": { "type": "string", "maxLength": 30 },
+        "preferredDate": { "type": "string", "maxLength": 40 },
+        "notes": { "type": "string", "maxLength": 1500 },
+        "status": { "type": "string", "enum": ["pending", "reviewing", "quoted", "accepted", "rejected", "converted"] },
+        "isDemo": { "type": "boolean" },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referenceId", "clientUid", "clientName", "phone", "surveyType", "location", "status", "isDemo", "createdAt", "updatedAt"]
+    },
+    "Project": {
+      "title": "Project",
+      "description": "Active or completed land surveying project with status milestones and location metadata.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 160 },
+        "clientUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "surveyType": { "type": "string", "maxLength": 120 },
+        "location": { "type": "string", "maxLength": 240 },
+        "lat": { "type": "number" },
+        "lng": { "type": "number" },
+        "areaText": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["intake", "scheduled", "field_survey", "gis_processing", "qc_review", "completed", "on_hold"] },
+        "progressPct": { "type": "number" },
+        "assignedSurveyorId": { "type": "string", "maxLength": 128 },
+        "assignedSurveyorName": { "type": "string", "maxLength": 120 },
+        "assignedEquipment": { "type": "string", "maxLength": 240 },
+        "scheduledDate": { "type": "string", "maxLength": 40 },
+        "summary": { "type": "string", "maxLength": 1500 },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "title", "clientUid", "clientName", "surveyType", "location", "status", "progressPct", "isDemo", "createdAt", "updatedAt"]
+    },
+    "ProjectUpdate": {
+      "title": "ProjectUpdate",
+      "description": "Field survey milestone or status update belonging to a project.",
+      "type": "object",
+      "properties": {
+        "authorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "authorName": { "type": "string", "maxLength": 120 },
+        "stage": { "type": "string", "maxLength": 60 },
+        "note": { "type": "string", "maxLength": 1500 },
+        "coordinatesNote": { "type": "string", "maxLength": 240 },
+        "clientVisible": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["authorUid", "authorName", "stage", "note", "clientVisible", "createdAt"]
+    },
+    "ProjectDocument": {
+      "title": "ProjectDocument",
+      "description": "Authorized land document, drawing, photo, or geospatial file attached to a project.",
+      "type": "object",
+      "properties": {
+        "fileName": { "type": "string", "maxLength": 180 },
+        "folder": { "type": "string", "enum": ["land_records", "drawings", "field_photos", "gis_data", "reports", "other"] },
+        "mimeType": { "type": "string", "maxLength": 120 },
+        "sizeBytes": { "type": "number" },
+        "version": { "type": "number" },
+        "uploadedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploadedByName": { "type": "string", "maxLength": 120 },
+        "clientVisible": { "type": "boolean" },
+        "verified": { "type": "boolean" },
+        "summary": { "type": "string", "maxLength": 1200 },
+        "contentPreview": { "type": "string", "maxLength": 250000 },
+        "storageType": { "type": "string", "enum": ["inline_preview", "metadata_only"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["fileName", "folder", "mimeType", "sizeBytes", "version", "uploadedByUid", "uploadedByName", "clientVisible", "verified", "storageType", "createdAt"]
+    },
+    "Quotation": {
+      "title": "Quotation",
+      "description": "Project quotation with configured pricing items and mandatory human verification status.",
+      "type": "object",
+      "properties": {
+        "quoteNumber": { "type": "string", "maxLength": 64 },
+        "clientUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clientName": { "type": "string", "maxLength": 120 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "requestId": { "type": "string", "maxLength": 128 },
+        "surveyType": { "type": "string", "maxLength": 120 },
+        "location": { "type": "string", "maxLength": 240 },
+        "areaText": { "type": "string", "maxLength": 80 },
+        "subtotal": { "type": "number" },
+        "taxAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "currency": { "type": "string", "maxLength": 8 },
+        "lineItemsSummary": { "type": "string", "maxLength": 2000 },
+        "notes": { "type": "string", "maxLength": 1200 },
+        "status": { "type": "string", "enum": ["draft", "sent", "approved", "rejected"] },
+        "humanVerified": { "type": "boolean" },
+        "verifiedBy": { "type": "string", "maxLength": 120 },
+        "aiAssisted": { "type": "boolean" },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["quoteNumber", "clientUid", "clientName", "surveyType", "location", "subtotal", "taxAmount", "totalAmount", "currency", "status", "humanVerified", "aiAssisted", "isDemo", "createdAt", "updatedAt"]
+    },
+    "StaffMember": {
+      "title": "StaffMember",
+      "description": "Surveyor or staff record managed by Admin.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "maxLength": 80 },
+        "phone": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 160 },
+        "specialization": { "type": "string", "maxLength": 200 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "role", "phone", "active", "createdAt", "updatedAt"]
+    },
+    "EquipmentItem": {
+      "title": "EquipmentItem",
+      "description": "Surveying instrument record such as Trimble GPS R12i and Leica Total Station 16.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 120 },
+        "model": { "type": "string", "maxLength": 120 },
+        "serialNumber": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "enum": ["gnss_rtk", "total_station", "auto_level", "accessory", "drone"] },
+        "status": { "type": "string", "enum": ["available", "in_field", "calibration", "maintenance"] },
+        "lastCalibration": { "type": "string", "maxLength": 40 },
+        "assignedProjectCode": { "type": "string", "maxLength": 60 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "model", "category", "status", "updatedAt"]
+    },
+    "ScheduleItem": {
+      "title": "ScheduleItem",
+      "description": "Site visit and field survey schedule entry.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 160 },
+        "projectId": { "type": "string", "maxLength": 128 },
+        "clientUid": { "type": "string", "maxLength": 128 },
+        "surveyorName": { "type": "string", "maxLength": 120 },
+        "equipmentName": { "type": "string", "maxLength": 120 },
+        "visitDate": { "type": "string", "maxLength": 40 },
+        "timeSlot": { "type": "string", "maxLength": 60 },
+        "location": { "type": "string", "maxLength": 240 },
+        "status": { "type": "string", "enum": ["scheduled", "confirmed", "completed", "rescheduled", "cancelled"] },
+        "isDemo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "clientUid", "visitDate", "timeSlot", "location", "status", "isDemo", "createdAt", "updatedAt"]
+    },
+    "NotificationItem": {
+      "title": "NotificationItem",
+      "description": "User-scoped in-app notification with deduplication key.",
+      "type": "object",
+      "properties": {
+        "recipientUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dedupeKey": { "type": "string", "maxLength": 160 },
+        "type": { "type": "string", "enum": ["request", "quotation", "schedule", "project", "document", "system"] },
+        "title": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 600 },
+        "link": { "type": "string", "maxLength": 200 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["recipientUid", "type", "title", "message", "read", "createdAt"]
+    },
+    "AiSession": {
+      "title": "AiSession",
+      "description": "SurveyGPT multi-agent conversation session owned by an authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "maxLength": 160 },
+        "activeAgent": { "type": "string", "enum": ["orchestrator", "client_support", "quotation", "gis_analysis", "document", "project_manager"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "title", "activeAgent", "createdAt", "updatedAt"]
+    },
+    "AiMessage": {
+      "title": "AiMessage",
+      "description": "Individual message inside a SurveyGPT session with optional cached translations.",
+      "type": "object",
+      "properties": {
+        "role": { "type": "string", "enum": ["user", "assistant"] },
+        "agentId": { "type": "string", "maxLength": 40 },
+        "text": { "type": "string", "maxLength": 12000 },
+        "requiresHumanVerification": { "type": "boolean" },
+        "translationHi": { "type": "string", "maxLength": 14000 },
+        "translationMr": { "type": "string", "maxLength": 14000 },
+        "translationEn": { "type": "string", "maxLength": 14000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["role", "text", "createdAt"]
+    },
+    "AiKnowledgeDoc": {
+      "title": "AiKnowledgeDoc",
+      "description": "Company knowledge-base entry referenced by SurveyGPT agents.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 160 },
+        "category": { "type": "string", "enum": ["pricing", "services", "sop", "equipment", "legal"] },
+        "content": { "type": "string", "maxLength": 6000 },
+        "enabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "content", "enabled", "updatedAt"]
+    },
+    "AiAgentConfig": {
+      "title": "AiAgentConfig",
+      "description": "Admin-managed configuration for each SurveyGPT specialist agent.",
+      "type": "object",
+      "properties": {
+        "agentId": { "type": "string", "enum": ["orchestrator", "client_support", "quotation", "gis_analysis", "document", "project_manager"] },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "enabled": { "type": "boolean" },
+        "instructions": { "type": "string", "maxLength": 2000 },
+        "requireVerification": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["agentId", "displayName", "enabled", "requireVerification", "updatedAt"]
+    },
+    "GisLayer": {
+      "title": "GisLayer",
+      "description": "Verified uploaded geospatial layer metadata and bounded geometry points.",
+      "type": "object",
+      "properties": {
+        "projectId": { "type": "string", "maxLength": 128 },
+        "clientUid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "sourceFormat": { "type": "string", "enum": ["geojson", "kml", "kmz", "csv", "xlsx", "manual_marker"] },
+        "verified": { "type": "boolean" },
+        "centerLat": { "type": "number" },
+        "centerLng": { "type": "number" },
+        "featureCount": { "type": "number" },
+        "geojsonData": { "type": "string", "maxLength": 250000 },
+        "equipmentUsed": { "type": "string", "maxLength": 120 },
+        "uploadedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "sourceFormat", "verified", "centerLat", "centerLng", "featureCount", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only administrative and security audit log.",
+      "type": "object",
+      "properties": {
+        "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "action": { "type": "string", "maxLength": 120 },
+        "targetType": { "type": "string", "maxLength": 80 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["actorUid", "actorEmail", "action", "targetType", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{uid}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Isolated per-user profiles with role and contact info."
+    },
+    "/userSettings/{uid}": {
+      "schema": { "$ref": "#/entities/UserSettings" },
+      "description": "Permanent per-account preferences."
+    },
+    "/businessSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/BusinessSettings" },
+      "description": "Global company settings and pricing configuration."
+    },
+    "/admins/{uid}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted RBAC admin lookup collection."
+    },
+    "/surveyRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/SurveyRequest" },
+      "description": "Client survey service requests."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Land surveying projects."
+    },
+    "/projects/{projectId}/updates/{updateId}": {
+      "schema": { "$ref": "#/entities/ProjectUpdate" },
+      "description": "Field survey progress updates."
+    },
+    "/projects/{projectId}/documents/{docId}": {
+      "schema": { "$ref": "#/entities/ProjectDocument" },
+      "description": "Authorized project documents and drawings."
+    },
+    "/projects/{projectId}/gisLayers/{layerId}": {
+      "schema": { "$ref": "#/entities/GisLayer" },
+      "description": "Verified uploaded geospatial layers for a project."
+    },
+    "/quotations/{quotationId}": {
+      "schema": { "$ref": "#/entities/Quotation" },
+      "description": "Professional quotations with verification state."
+    },
+    "/staff/{staffId}": {
+      "schema": { "$ref": "#/entities/StaffMember" },
+      "description": "Surveyor and staff management records."
+    },
+    "/equipment/{equipmentId}": {
+      "schema": { "$ref": "#/entities/EquipmentItem" },
+      "description": "Survey instruments inventory (Trimble GPS R12i, Leica TS16, Auto Level)."
+    },
+    "/schedules/{scheduleId}": {
+      "schema": { "$ref": "#/entities/ScheduleItem" },
+      "description": "Site visit schedules."
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/NotificationItem" },
+      "description": "Real-time user notifications."
+    },
+    "/aiSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/AiSession" },
+      "description": "SurveyGPT multi-agent sessions."
+    },
+    "/aiSessions/{sessionId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/AiMessage" },
+      "description": "SurveyGPT messages and cached translations."
+    },
+    "/aiKnowledge/{docId}": {
+      "schema": { "$ref": "#/entities/AiKnowledgeDoc" },
+      "description": "SurveyGPT company knowledge base documents."
+    },
+    "/aiAgentConfig/{agentId}": {
+      "schema": { "$ref": "#/entities/AiAgentConfig" },
+      "description": "Admin-managed configuration for SurveyGPT specialist agents."
+    },
+    "/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable security and administrative audit logs."
+    }
+  }
+}

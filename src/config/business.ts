@@ -14,7 +14,7 @@ export interface TeamContact {
 export const BUSINESS_CONFIG = {
   brandName: 'S.R. Associates',
   tagline: 'From Field to Drawing',
-  logoSrc: '/images/logo.jpg',
+  logoSrc: '/assets/aistudio/square-image__1__4896e53e.jpg',
   businessEmail: 'srassociatesdaund@gmail.com',
   directEmail: 'amirmulani82@gmail.com',
   owner: {

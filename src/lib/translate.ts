@@ -1,52 +1,38 @@
 import type { LocaleCode } from '../content';
+import { translateContentCached } from './translationCache';
 
-declare global {
-  interface Window {
-    googleTranslateElementInit?: () => void;
-    google?: {
-      translate?: {
-        TranslateElement: new (
-          opts: { pageLanguage: string; includedLanguages: string; autoDisplay: boolean },
-          id: string
-        ) => void;
-      };
-    };
-  }
-}
-
-let loaded = false;
-
+/**
+ * Removes any legacy Google Translate DOM artifacts or cookies so the
+ * native browser / Google Translate popup banner NEVER appears.
+ */
 export function initGoogleTranslate(): void {
-  if (loaded || typeof window === 'undefined') return;
-  loaded = true;
-
-  if (!document.getElementById('google_translate_element')) {
-    const div = document.createElement('div');
-    div.id = 'google_translate_element';
-    div.style.display = 'none';
-    document.body.appendChild(div);
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  try {
+    // Clear legacy googtrans cookies if previously set
+    document.cookie = 'googtrans=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;';
+    document.cookie = `googtrans=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/; domain=.${window.location.hostname};`;
+    document.getElementById('google_translate_element')?.remove();
+    document.querySelectorAll('.goog-te-banner-frame, .skiptranslate').forEach((el) => el.remove());
+    document.body.style.top = '0px';
+  } catch {
+    // Ignore cookie/DOM restrictions
   }
-
-  window.googleTranslateElementInit = () => {
-    if (window.google?.translate?.TranslateElement) {
-      new window.google.translate.TranslateElement(
-        { pageLanguage: 'en', includedLanguages: 'en,mr,hi', autoDisplay: false },
-        'google_translate_element'
-      );
-    }
-  };
-
-  const script = document.createElement('script');
-  script.src = 'https://translate.google.com/translate_a/element.js?cb=googleTranslateElementInit';
-  script.async = true;
-  document.head.appendChild(script);
 }
 
+/**
+ * Applies the selected language cleanly to the React HTML root
+ * (zero third-party DOM mutation, zero Google popup).
+ */
 export function applyPageLanguage(locale: LocaleCode): void {
   if (typeof document === 'undefined') return;
-  const combo = document.querySelector<HTMLSelectElement>('.goog-te-combo');
-  if (combo) {
-    combo.value = locale;
-    combo.dispatchEvent(new Event('change'));
-  }
+  document.documentElement.lang = locale;
+  document.documentElement.setAttribute('data-locale', locale);
+  initGoogleTranslate();
+}
+
+export async function translateDynamicSnippet(
+  text: string,
+  targetLang: LocaleCode
+): Promise<{ translatedText: string; cached: boolean }> {
+  return translateContentCached(text, targetLang);
 }

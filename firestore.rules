@@ -1,0 +1,687 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: default deny everything
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Reusable Zero-Trust Security Primitives
+    // ------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwner(uid) {
+      return isVerified() && request.auth.uid == uid;
+    }
+
+    function isBootstrapSuperAdmin() {
+      return isVerified() && request.auth.token.email == 'shahidmulani500@gmail.com';
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'shahidmulani500@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isSuperAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'shahidmulani500@gmail.com' ||
+        (exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'super_admin')
+      );
+    }
+
+    function isOptStr(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isOptNum(data, field) {
+      return !(field in data) || (data[field] is number);
+    }
+
+    function isOptBool(data, field) {
+      return !(field in data) || (data[field] is bool);
+    }
+
+    // ------------------------------------------------------------------
+    // Entity Validation Blueprints (Anti-Update-Gap)
+    // ------------------------------------------------------------------
+    function isValidUserProfile(d) {
+      return d.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['uid', 'email', 'displayName', 'phone', 'companyOrVillage', 'role', 'photoURL', 'createdAt', 'updatedAt'])
+        && d.uid is string && isValidId(d.uid)
+        && d.email is string && d.email.size() <= 200
+        && d.displayName is string && d.displayName.size() >= 1 && d.displayName.size() <= 120
+        && isOptStr(d, 'phone', 30)
+        && isOptStr(d, 'companyOrVillage', 160)
+        && isOptStr(d, 'photoURL', 500)
+        && d.role in ['client', 'surveyor', 'staff', 'admin', 'super_admin']
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidUserSettings(d) {
+      return d.keys().hasAll(['uid', 'language', 'defaultAreaUnit', 'notificationsEnabled', 'pushEnabled', 'soundEnabled', 'swipeEnabled', 'compactDashboard', 'updatedAt'])
+        && d.keys().hasOnly(['uid', 'language', 'defaultAreaUnit', 'notificationsEnabled', 'pushEnabled', 'soundEnabled', 'swipeEnabled', 'compactDashboard', 'updatedAt'])
+        && d.uid is string && isValidId(d.uid)
+        && d.language in ['en', 'mr', 'hi']
+        && d.defaultAreaUnit in ['sqm', 'sqft', 'guntha', 'acre', 'hectare', 'are']
+        && d.notificationsEnabled is bool
+        && d.pushEnabled is bool
+        && d.soundEnabled is bool
+        && d.swipeEnabled is bool
+        && d.compactDashboard is bool
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidBusinessSettings(d) {
+      return d.keys().hasAll(['companyName', 'tagline', 'phone', 'email', 'address', 'workingHours', 'serviceRates', 'disclaimer', 'updatedBy', 'updatedAt'])
+        && d.keys().hasOnly(['companyName', 'tagline', 'phone', 'email', 'address', 'workingHours', 'serviceRates', 'disclaimer', 'updatedBy', 'updatedAt'])
+        && d.companyName is string && d.companyName.size() >= 1 && d.companyName.size() <= 120
+        && d.tagline is string && d.tagline.size() <= 160
+        && d.phone is string && d.phone.size() <= 40
+        && d.email is string && d.email.size() <= 160
+        && d.address is string && d.address.size() <= 300
+        && d.workingHours is string && d.workingHours.size() <= 160
+        && d.serviceRates is map && d.serviceRates.size() <= 30
+        && d.disclaimer is string && d.disclaimer.size() <= 600
+        && d.updatedBy is string && d.updatedBy.size() <= 128
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidAdminRecord(d) {
+      return d.keys().hasAll(['uid', 'email', 'role', 'createdAt'])
+        && d.keys().hasOnly(['uid', 'email', 'role', 'createdAt'])
+        && d.uid is string && isValidId(d.uid)
+        && d.email is string && d.email.size() <= 200
+        && d.role in ['admin', 'super_admin']
+        && d.createdAt is timestamp;
+    }
+
+    function isValidSurveyRequest(d) {
+      return d.keys().hasAll(['referenceId', 'clientUid', 'clientName', 'phone', 'surveyType', 'location', 'status', 'isDemo', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['referenceId', 'clientUid', 'clientName', 'phone', 'email', 'surveyType', 'location', 'lat', 'lng', 'areaValue', 'areaUnit', 'preferredDate', 'notes', 'status', 'isDemo', 'projectId', 'createdAt', 'updatedAt'])
+        && d.referenceId is string && d.referenceId.size() >= 2 && d.referenceId.size() <= 64
+        && d.clientUid is string && isValidId(d.clientUid)
+        && d.clientName is string && d.clientName.size() >= 2 && d.clientName.size() <= 120
+        && d.phone is string && d.phone.size() >= 7 && d.phone.size() <= 30
+        && isOptStr(d, 'email', 160)
+        && d.surveyType is string && d.surveyType.size() >= 2 && d.surveyType.size() <= 120
+        && d.location is string && d.location.size() >= 2 && d.location.size() <= 240
+        && isOptNum(d, 'lat') && isOptNum(d, 'lng')
+        && isOptStr(d, 'areaValue', 40)
+        && isOptStr(d, 'areaUnit', 30)
+        && isOptStr(d, 'preferredDate', 40)
+        && isOptStr(d, 'notes', 1500)
+        && isOptStr(d, 'projectId', 128)
+        && d.status in ['pending', 'reviewing', 'quoted', 'accepted', 'rejected', 'converted']
+        && d.isDemo is bool
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidProject(d) {
+      return d.keys().hasAll(['code', 'title', 'clientUid', 'clientName', 'surveyType', 'location', 'status', 'progressPct', 'isDemo', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['code', 'title', 'clientUid', 'clientName', 'surveyType', 'location', 'lat', 'lng', 'areaText', 'status', 'progressPct', 'assignedSurveyorId', 'assignedSurveyorName', 'assignedEquipment', 'scheduledDate', 'summary', 'isDemo', 'createdAt', 'updatedAt'])
+        && d.code is string && d.code.size() >= 2 && d.code.size() <= 40
+        && d.title is string && d.title.size() >= 2 && d.title.size() <= 160
+        && d.clientUid is string && isValidId(d.clientUid)
+        && d.clientName is string && d.clientName.size() >= 1 && d.clientName.size() <= 120
+        && d.surveyType is string && d.surveyType.size() <= 120
+        && d.location is string && d.location.size() <= 240
+        && isOptNum(d, 'lat') && isOptNum(d, 'lng')
+        && isOptStr(d, 'areaText', 80)
+        && d.status in ['intake', 'scheduled', 'field_survey', 'gis_processing', 'qc_review', 'completed', 'on_hold']
+        && d.progressPct is number && d.progressPct >= 0 && d.progressPct <= 100
+        && isOptStr(d, 'assignedSurveyorId', 128)
+        && isOptStr(d, 'assignedSurveyorName', 120)
+        && isOptStr(d, 'assignedEquipment', 240)
+        && isOptStr(d, 'scheduledDate', 40)
+        && isOptStr(d, 'summary', 1500)
+        && d.isDemo is bool
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidProjectUpdate(d) {
+      return d.keys().hasAll(['authorUid', 'authorName', 'stage', 'note', 'clientVisible', 'createdAt'])
+        && d.keys().hasOnly(['authorUid', 'authorName', 'stage', 'note', 'coordinatesNote', 'clientVisible', 'createdAt'])
+        && d.authorUid is string && isValidId(d.authorUid)
+        && d.authorName is string && d.authorName.size() <= 120
+        && d.stage is string && d.stage.size() <= 60
+        && d.note is string && d.note.size() >= 1 && d.note.size() <= 1500
+        && isOptStr(d, 'coordinatesNote', 240)
+        && d.clientVisible is bool
+        && d.createdAt is timestamp;
+    }
+
+    function isValidProjectDocument(d) {
+      return d.keys().hasAll(['fileName', 'folder', 'mimeType', 'sizeBytes', 'version', 'uploadedByUid', 'uploadedByName', 'clientVisible', 'verified', 'storageType', 'createdAt'])
+        && d.keys().hasOnly(['fileName', 'folder', 'mimeType', 'sizeBytes', 'version', 'uploadedByUid', 'uploadedByName', 'clientVisible', 'verified', 'summary', 'contentPreview', 'storageType', 'createdAt'])
+        && d.fileName is string && d.fileName.size() >= 1 && d.fileName.size() <= 180
+        && d.folder in ['land_records', 'drawings', 'field_photos', 'gis_data', 'reports', 'other']
+        && d.mimeType is string && d.mimeType.size() <= 120
+        && d.sizeBytes is number && d.sizeBytes >= 0 && d.sizeBytes <= 52428800
+        && d.version is number && d.version >= 1
+        && d.uploadedByUid is string && isValidId(d.uploadedByUid)
+        && d.uploadedByName is string && d.uploadedByName.size() <= 120
+        && d.clientVisible is bool
+        && d.verified is bool
+        && isOptStr(d, 'summary', 1200)
+        && isOptStr(d, 'contentPreview', 250000)
+        && d.storageType in ['inline_preview', 'metadata_only']
+        && d.createdAt is timestamp;
+    }
+
+    function isValidGisLayer(d) {
+      return d.keys().hasAll(['name', 'sourceFormat', 'verified', 'centerLat', 'centerLng', 'featureCount', 'createdAt'])
+        && d.keys().hasOnly(['projectId', 'clientUid', 'name', 'sourceFormat', 'verified', 'centerLat', 'centerLng', 'featureCount', 'geojsonData', 'equipmentUsed', 'uploadedByName', 'createdAt'])
+        && isOptStr(d, 'projectId', 128)
+        && isOptStr(d, 'clientUid', 128)
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 160
+        && d.sourceFormat in ['geojson', 'kml', 'kmz', 'csv', 'xlsx', 'manual_marker']
+        && d.verified is bool
+        && d.centerLat is number && d.centerLat >= -90 && d.centerLat <= 90
+        && d.centerLng is number && d.centerLng >= -180 && d.centerLng <= 180
+        && d.featureCount is number && d.featureCount >= 0 && d.featureCount <= 5000
+        && isOptStr(d, 'geojsonData', 250000)
+        && isOptStr(d, 'equipmentUsed', 120)
+        && isOptStr(d, 'uploadedByName', 120)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidQuotation(d) {
+      return d.keys().hasAll(['quoteNumber', 'clientUid', 'clientName', 'surveyType', 'location', 'subtotal', 'taxAmount', 'totalAmount', 'currency', 'status', 'humanVerified', 'aiAssisted', 'isDemo', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['quoteNumber', 'clientUid', 'clientName', 'projectId', 'requestId', 'surveyType', 'location', 'areaText', 'subtotal', 'taxAmount', 'totalAmount', 'currency', 'lineItemsSummary', 'notes', 'status', 'humanVerified', 'verifiedBy', 'aiAssisted', 'isDemo', 'createdAt', 'updatedAt'])
+        && d.quoteNumber is string && d.quoteNumber.size() >= 2 && d.quoteNumber.size() <= 64
+        && d.clientUid is string && isValidId(d.clientUid)
+        && d.clientName is string && d.clientName.size() <= 120
+        && isOptStr(d, 'projectId', 128)
+        && isOptStr(d, 'requestId', 128)
+        && d.surveyType is string && d.surveyType.size() <= 120
+        && d.location is string && d.location.size() <= 240
+        && isOptStr(d, 'areaText', 80)
+        && d.subtotal is number && d.subtotal >= 0
+        && d.taxAmount is number && d.taxAmount >= 0
+        && d.totalAmount is number && d.totalAmount >= 0
+        && d.currency is string && d.currency.size() <= 8
+        && isOptStr(d, 'lineItemsSummary', 2000)
+        && isOptStr(d, 'notes', 1200)
+        && d.status in ['draft', 'sent', 'approved', 'rejected']
+        && d.humanVerified is bool
+        && isOptStr(d, 'verifiedBy', 120)
+        && d.aiAssisted is bool
+        && d.isDemo is bool
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidStaffMember(d) {
+      return d.keys().hasAll(['name', 'role', 'phone', 'active', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['name', 'role', 'phone', 'email', 'specialization', 'active', 'createdAt', 'updatedAt'])
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 120
+        && d.role is string && d.role.size() <= 80
+        && d.phone is string && d.phone.size() <= 30
+        && isOptStr(d, 'email', 160)
+        && isOptStr(d, 'specialization', 200)
+        && d.active is bool
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidEquipment(d) {
+      return d.keys().hasAll(['name', 'model', 'category', 'status', 'updatedAt'])
+        && d.keys().hasOnly(['name', 'model', 'serialNumber', 'category', 'status', 'lastCalibration', 'assignedProjectCode', 'notes', 'updatedAt'])
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 120
+        && d.model is string && d.model.size() <= 120
+        && isOptStr(d, 'serialNumber', 80)
+        && d.category in ['gnss_rtk', 'total_station', 'auto_level', 'accessory', 'drone']
+        && d.status in ['available', 'in_field', 'calibration', 'maintenance']
+        && isOptStr(d, 'lastCalibration', 40)
+        && isOptStr(d, 'assignedProjectCode', 60)
+        && isOptStr(d, 'notes', 600)
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidSchedule(d) {
+      return d.keys().hasAll(['title', 'clientUid', 'visitDate', 'timeSlot', 'location', 'status', 'isDemo', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['title', 'projectId', 'clientUid', 'surveyorName', 'equipmentName', 'visitDate', 'timeSlot', 'location', 'status', 'isDemo', 'createdAt', 'updatedAt'])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
+        && isOptStr(d, 'projectId', 128)
+        && d.clientUid is string && isValidId(d.clientUid)
+        && isOptStr(d, 'surveyorName', 120)
+        && isOptStr(d, 'equipmentName', 120)
+        && d.visitDate is string && d.visitDate.size() <= 40
+        && d.timeSlot is string && d.timeSlot.size() <= 60
+        && d.location is string && d.location.size() <= 240
+        && d.status in ['scheduled', 'confirmed', 'completed', 'rescheduled', 'cancelled']
+        && d.isDemo is bool
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidNotification(d) {
+      return d.keys().hasAll(['recipientUid', 'type', 'title', 'message', 'read', 'createdAt'])
+        && d.keys().hasOnly(['recipientUid', 'dedupeKey', 'type', 'title', 'message', 'link', 'read', 'createdAt'])
+        && d.recipientUid is string && isValidId(d.recipientUid)
+        && isOptStr(d, 'dedupeKey', 160)
+        && d.type in ['request', 'quotation', 'schedule', 'project', 'document', 'system']
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
+        && d.message is string && d.message.size() >= 1 && d.message.size() <= 600
+        && isOptStr(d, 'link', 200)
+        && d.read is bool
+        && d.createdAt is timestamp;
+    }
+
+    function isValidAiSession(d) {
+      return d.keys().hasAll(['ownerUid', 'title', 'activeAgent', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['ownerUid', 'title', 'activeAgent', 'createdAt', 'updatedAt'])
+        && d.ownerUid is string && isValidId(d.ownerUid)
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
+        && d.activeAgent in ['orchestrator', 'client_support', 'quotation', 'gis_analysis', 'document', 'project_manager']
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidAiMessage(d) {
+      return d.keys().hasAll(['role', 'text', 'createdAt'])
+        && d.keys().hasOnly(['role', 'agentId', 'text', 'requiresHumanVerification', 'translationHi', 'translationMr', 'translationEn', 'createdAt'])
+        && d.role in ['user', 'assistant']
+        && isOptStr(d, 'agentId', 40)
+        && d.text is string && d.text.size() >= 1 && d.text.size() <= 12000
+        && isOptBool(d, 'requiresHumanVerification')
+        && isOptStr(d, 'translationHi', 14000)
+        && isOptStr(d, 'translationMr', 14000)
+        && isOptStr(d, 'translationEn', 14000)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidAiKnowledgeDoc(d) {
+      return d.keys().hasAll(['title', 'category', 'content', 'enabled', 'updatedAt'])
+        && d.keys().hasOnly(['title', 'category', 'content', 'enabled', 'updatedAt'])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
+        && d.category in ['pricing', 'services', 'sop', 'equipment', 'legal']
+        && d.content is string && d.content.size() >= 1 && d.content.size() <= 6000
+        && d.enabled is bool
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidAiAgentConfig(d) {
+      return d.keys().hasAll(['agentId', 'displayName', 'enabled', 'requireVerification', 'updatedAt'])
+        && d.keys().hasOnly(['agentId', 'displayName', 'enabled', 'instructions', 'requireVerification', 'updatedAt'])
+        && d.agentId in ['orchestrator', 'client_support', 'quotation', 'gis_analysis', 'document', 'project_manager']
+        && d.displayName is string && d.displayName.size() <= 80
+        && d.enabled is bool
+        && isOptStr(d, 'instructions', 2000)
+        && d.requireVerification is bool
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidAuditLog(d) {
+      return d.keys().hasAll(['actorUid', 'actorEmail', 'action', 'targetType', 'createdAt'])
+        && d.keys().hasOnly(['actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'details', 'createdAt'])
+        && d.actorUid is string && isValidId(d.actorUid)
+        && d.actorEmail is string && d.actorEmail.size() <= 200
+        && d.action is string && d.action.size() <= 120
+        && d.targetType is string && d.targetType.size() <= 80
+        && isOptStr(d, 'targetId', 128)
+        && isOptStr(d, 'details', 1500)
+        && d.createdAt is timestamp;
+    }
+
+    // ------------------------------------------------------------------
+    // Collection Rules
+    // ------------------------------------------------------------------
+
+    // Users (PII isolated to owner & admin)
+    match /users/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isValidUserProfile(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(uid) && incoming().role == 'client') ||
+          isBootstrapSuperAdmin() ||
+          isSuperAdmin()
+        );
+      allow update: if isValidId(uid) && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isOwner(uid) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'companyOrVillage', 'photoURL', 'updatedAt'])) ||
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'companyOrVillage', 'role', 'photoURL', 'updatedAt']))
+        );
+      allow delete: if false;
+    }
+
+    // Per-account permanent settings
+    match /userSettings/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if false;
+      allow create: if isValidId(uid) && isOwner(uid) && isValidUserSettings(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(uid) && isOwner(uid) && isValidUserSettings(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['language', 'defaultAreaUnit', 'notificationsEnabled', 'pushEnabled', 'soundEnabled', 'swipeEnabled', 'compactDashboard', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Global company settings (public read of non-PII business info, admin write)
+    match /businessSettings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'global';
+      allow list: if false;
+      allow create: if isValidId(settingId) && settingId == 'global' && isAdmin()
+        && isValidBusinessSettings(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId) && settingId == 'global' && isAdmin()
+        && isValidBusinessSettings(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['companyName', 'tagline', 'phone', 'email', 'address', 'workingHours', 'serviceRates', 'disclaimer', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Explicit Admin RBAC collection
+    match /admins/{uid} {
+      allow get: if isValidId(uid) && (isOwner(uid) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isValidId(uid) && isValidAdminRecord(incoming())
+        && incoming().uid == uid
+        && incoming().createdAt == request.time
+        && (
+          (isBootstrapSuperAdmin() && uid == request.auth.uid && incoming().role == 'super_admin') ||
+          isSuperAdmin()
+        );
+      allow update: if isValidId(uid) && isSuperAdmin() && isValidAdminRecord(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'email']);
+      allow delete: if isValidId(uid) && isSuperAdmin() && uid != request.auth.uid;
+    }
+
+    // Survey Requests
+    match /surveyRequests/{requestId} {
+      allow get: if isValidId(requestId) && isVerified() && (existing().clientUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.clientUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(requestId) && isVerified() && isValidSurveyRequest(incoming())
+        && incoming().clientUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(requestId) && isVerified() && isValidSurveyRequest(incoming())
+        && incoming().clientUid == existing().clientUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'projectId', 'notes', 'preferredDate', 'areaValue', 'areaUnit', 'lat', 'lng', 'updatedAt'])) ||
+          (existing().clientUid == request.auth.uid && existing().status == 'pending' && incoming().status == 'pending' && incoming().diff(existing()).affectedKeys().hasOnly(['notes', 'preferredDate', 'location', 'areaValue', 'areaUnit', 'lat', 'lng', 'updatedAt']))
+        );
+      allow delete: if isValidId(requestId) && isSuperAdmin() && (existing().isDemo == true || existing().status == 'pending');
+    }
+
+    // Projects
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId) && isVerified() && (existing().clientUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.clientUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(projectId) && isAdmin() && isValidProject(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(projectId) && isAdmin() && isValidProject(incoming())
+        && incoming().clientUid == existing().clientUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'surveyType', 'location', 'lat', 'lng', 'areaText', 'status', 'progressPct', 'assignedSurveyorId', 'assignedSurveyorName', 'assignedEquipment', 'scheduledDate', 'summary', 'updatedAt']);
+      allow delete: if isValidId(projectId) && isSuperAdmin() && existing().isDemo == true;
+
+      // Project Updates (Master Gate)
+      match /updates/{updateId} {
+        allow get: if isValidId(projectId) && isValidId(updateId) && isVerified() && (
+          isAdmin() ||
+          (get(/databases/$(database)/documents/projects/$(projectId)).data.clientUid == request.auth.uid && existing().clientVisible == true)
+        );
+        allow list: if isVerified() && (
+          isAdmin() ||
+          (get(/databases/$(database)/documents/projects/$(projectId)).data.clientUid == request.auth.uid && resource.data.clientVisible == true)
+        );
+        allow create: if isValidId(projectId) && isValidId(updateId) && isAdmin() && isValidProjectUpdate(incoming())
+          && incoming().authorUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/projects/$(projectId));
+        allow update: if isValidId(projectId) && isValidId(updateId) && isAdmin() && isValidProjectUpdate(incoming())
+          && incoming().authorUid == existing().authorUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['note', 'stage', 'coordinatesNote', 'clientVisible']);
+        allow delete: if isValidId(projectId) && isValidId(updateId) && isSuperAdmin()
+          && get(/databases/$(database)/documents/projects/$(projectId)).data.isDemo == true;
+      }
+
+      // Project Documents (Master Gate)
+      match /documents/{docId} {
+        allow get: if isValidId(projectId) && isValidId(docId) && isVerified() && (
+          isAdmin() ||
+          (get(/databases/$(database)/documents/projects/$(projectId)).data.clientUid == request.auth.uid && existing().clientVisible == true)
+        );
+        allow list: if isVerified() && (
+          isAdmin() ||
+          (get(/databases/$(database)/documents/projects/$(projectId)).data.clientUid == request.auth.uid && resource.data.clientVisible == true)
+        );
+        allow create: if isValidId(projectId) && isValidId(docId) && isVerified() && isValidProjectDocument(incoming())
+          && incoming().uploadedByUid == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && (
+            isAdmin() ||
+            (get(/databases/$(database)/documents/projects/$(projectId)).data.clientUid == request.auth.uid && incoming().verified == false)
+          );
+        allow update: if isValidId(projectId) && isValidId(docId) && isAdmin() && isValidProjectDocument(incoming())
+          && incoming().uploadedByUid == existing().uploadedByUid
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['folder', 'version', 'clientVisible', 'verified', 'summary']);
+        allow delete: if isValidId(projectId) && isValidId(docId) && isSuperAdmin()
+          && get(/databases/$(database)/documents/projects/$(projectId)).data.isDemo == true;
+      }
+
+      // Project GIS Layers (Master Gate)
+      match /gisLayers/{layerId} {
+        allow get: if isValidId(projectId) && isValidId(layerId) && isVerified() && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/projects/$(projectId)).data.clientUid == request.auth.uid
+        );
+        allow list: if isVerified() && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/projects/$(projectId)).data.clientUid == request.auth.uid
+        );
+        allow create: if isValidId(projectId) && isValidId(layerId) && isVerified() && isValidGisLayer(incoming())
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/projects/$(projectId))
+          && (
+            isAdmin() ||
+            (get(/databases/$(database)/documents/projects/$(projectId)).data.clientUid == request.auth.uid && incoming().verified == false)
+          );
+        allow update: if isValidId(projectId) && isValidId(layerId) && isAdmin() && isValidGisLayer(incoming())
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'verified', 'equipmentUsed']);
+        allow delete: if isValidId(projectId) && isValidId(layerId) && isAdmin();
+      }
+    }
+
+    // Quotations
+    match /quotations/{quotationId} {
+      allow get: if isValidId(quotationId) && isVerified() && (existing().clientUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.clientUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(quotationId) && isAdmin() && isValidQuotation(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(quotationId) && isVerified() && isValidQuotation(incoming())
+        && incoming().clientUid == existing().clientUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['subtotal', 'taxAmount', 'totalAmount', 'lineItemsSummary', 'notes', 'status', 'humanVerified', 'verifiedBy', 'updatedAt'])) ||
+          (existing().clientUid == request.auth.uid && existing().status == 'sent' && existing().humanVerified == true && incoming().status in ['approved', 'rejected'] && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+      allow delete: if isValidId(quotationId) && isSuperAdmin() && existing().isDemo == true && existing().status != 'approved';
+    }
+
+    // Staff & Surveyors (Admin only)
+    match /staff/{staffId} {
+      allow get: if isValidId(staffId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(staffId) && isAdmin() && isValidStaffMember(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(staffId) && isAdmin() && isValidStaffMember(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'role', 'phone', 'email', 'specialization', 'active', 'updatedAt']);
+      allow delete: if isValidId(staffId) && isAdmin();
+    }
+
+    // Surveying Equipment Inventory (Admin write, verified read for equipment transparency)
+    match /equipment/{equipmentId} {
+      allow get: if isValidId(equipmentId) && isVerified();
+      allow list: if isVerified();
+      allow create: if isValidId(equipmentId) && isAdmin() && isValidEquipment(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(equipmentId) && isAdmin() && isValidEquipment(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'model', 'serialNumber', 'category', 'status', 'lastCalibration', 'assignedProjectCode', 'notes', 'updatedAt']);
+      allow delete: if isValidId(equipmentId) && isAdmin();
+    }
+
+    // Site Visit Schedules
+    match /schedules/{scheduleId} {
+      allow get: if isValidId(scheduleId) && isVerified() && (existing().clientUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.clientUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(scheduleId) && isAdmin() && isValidSchedule(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(scheduleId) && isAdmin() && isValidSchedule(incoming())
+        && incoming().clientUid == existing().clientUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'surveyorName', 'equipmentName', 'visitDate', 'timeSlot', 'location', 'status', 'updatedAt']);
+      allow delete: if isValidId(scheduleId) && isSuperAdmin() && (existing().isDemo == true || existing().status in ['scheduled', 'cancelled']);
+    }
+
+    // Notifications (strictly recipient-scoped)
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isVerified() && (existing().recipientUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && resource.data.recipientUid == request.auth.uid;
+      allow create: if isValidId(notificationId) && isVerified() && isValidNotification(incoming())
+        && incoming().createdAt == request.time
+        && (isAdmin() || incoming().recipientUid == request.auth.uid);
+      allow update: if isValidId(notificationId) && isVerified() && isValidNotification(incoming())
+        && existing().recipientUid == request.auth.uid
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if isValidId(notificationId) && isVerified() && (existing().recipientUid == request.auth.uid || isSuperAdmin());
+    }
+
+    // SurveyGPT AI Sessions & Messages (Master Gate)
+    match /aiSessions/{sessionId} {
+      allow get: if isValidId(sessionId) && isVerified() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && resource.data.ownerUid == request.auth.uid;
+      allow create: if isValidId(sessionId) && isVerified() && isValidAiSession(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(sessionId) && isVerified() && isValidAiSession(incoming())
+        && existing().ownerUid == request.auth.uid
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'activeAgent', 'updatedAt']);
+      allow delete: if isValidId(sessionId) && isVerified() && existing().ownerUid == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow get: if isValidId(sessionId) && isValidId(messageId) && isVerified() && (
+          get(/databases/$(database)/documents/aiSessions/$(sessionId)).data.ownerUid == request.auth.uid || isAdmin()
+        );
+        allow list: if isVerified() && (
+          get(/databases/$(database)/documents/aiSessions/$(sessionId)).data.ownerUid == request.auth.uid || isAdmin()
+        );
+        allow create: if isValidId(sessionId) && isValidId(messageId) && isVerified() && isValidAiMessage(incoming())
+          && incoming().createdAt == request.time
+          && get(/databases/$(database)/documents/aiSessions/$(sessionId)).data.ownerUid == request.auth.uid;
+        allow update: if isValidId(sessionId) && isValidId(messageId) && isVerified() && isValidAiMessage(incoming())
+          && get(/databases/$(database)/documents/aiSessions/$(sessionId)).data.ownerUid == request.auth.uid
+          && incoming().role == existing().role
+          && incoming().text == existing().text
+          && incoming().createdAt == existing().createdAt
+          && incoming().diff(existing()).affectedKeys().hasOnly(['translationHi', 'translationMr', 'translationEn']);
+        allow delete: if isValidId(sessionId) && isValidId(messageId) && isVerified()
+          && get(/databases/$(database)/documents/aiSessions/$(sessionId)).data.ownerUid == request.auth.uid;
+      }
+    }
+
+    // SurveyGPT Knowledge Base & Agent Config
+    match /aiKnowledge/{docId} {
+      allow get: if isValidId(docId) && isVerified();
+      allow list: if isVerified();
+      allow create: if isValidId(docId) && isAdmin() && isValidAiKnowledgeDoc(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(docId) && isAdmin() && isValidAiKnowledgeDoc(incoming())
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'content', 'enabled', 'updatedAt']);
+      allow delete: if isValidId(docId) && isAdmin();
+    }
+
+    match /aiAgentConfig/{agentId} {
+      allow get: if isValidId(agentId) && isVerified();
+      allow list: if isVerified();
+      allow create: if isValidId(agentId) && isAdmin() && isValidAiAgentConfig(incoming())
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(agentId) && isAdmin() && isValidAiAgentConfig(incoming())
+        && incoming().agentId == existing().agentId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'enabled', 'instructions', 'requireVerification', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Immutable Append-Only Audit Logs
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(logId) && isVerified() && isValidAuditLog(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Startup connection check document
+    match /test/connection {
+      allow get: if true;
+    }
+  }
+}
