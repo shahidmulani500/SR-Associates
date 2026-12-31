@@ -20,6 +20,18 @@
   --accent-contour-light: #38D6FF;
   --accent-contour-pale: rgba(0, 200, 255, 0.14);
   --accent-secondary: #00C8FF;
+  /* Centralized semantic theme tokens */
+  --sr-bg: #000000;
+  --sr-surface: #0A0A0A;
+  --sr-border: #242424;
+  --sr-text: #FFFFFF;
+  --sr-text-secondary: #C4C4CC;
+  --sr-text-muted: #A1A1AA;
+  --sr-icon: #E4E4E7;
+  --sr-close-icon: #FFFFFF;
+  --sr-popup-bg: #0E0E12;
+  --sr-popup-text: #FFFFFF;
+  --sr-button-text: #FFFFFF;
   color-scheme: dark;
 }
 
@@ -40,6 +52,18 @@
   --accent-contour-light: #D49B2A;
   --accent-contour-pale: #FDF0D5;
   --accent-secondary: #D49B2A;
+  /* Centralized semantic theme tokens */
+  --sr-bg: #FFF9F2;
+  --sr-surface: #FFFFFF;
+  --sr-border: #EAD8C5;
+  --sr-text: #181411;
+  --sr-text-secondary: #4A3B2E;
+  --sr-text-muted: #6E5A49;
+  --sr-icon: #181411;
+  --sr-close-icon: #181411;
+  --sr-popup-bg: #FFFFFF;
+  --sr-popup-text: #181411;
+  --sr-button-text: #FFFFFF;
   color-scheme: light;
 }
 
@@ -937,4 +961,224 @@ html[data-motion='reduced'] .sr-img-frame:hover .sr-img-zoom {
   }
 }
 
+/* Global Light Theme close/cross icon & modal contrast safeguards */
+.light [role='dialog'] button[aria-label*='Close' i]:not([class*='bg-black']):not([class*='bg-[#181411]']):not([class*='bg-rose']),
+.light [role='dialog'] button[aria-label*='close' i]:not([class*='bg-black']):not([class*='bg-[#181411]']):not([class*='bg-rose']) {
+  color: var(--sr-close-icon);
+}
 
+.light button.bg-white,
+.light a.bg-white,
+.light [role='dialog'] .bg-white:not(.bg-navy) {
+  color: var(--sr-popup-text);
+}
+
+.light [role='dialog'] button[aria-label*='Close' i]:not([class*='bg-black']):not([class*='bg-[#181411]']) svg,
+.light button[aria-label*='Dismiss' i]:not([class*='bg-black']) svg {
+  color: var(--sr-close-icon);
+  stroke: currentColor;
+}
+
+.dark [role='dialog'] button[aria-label*='Close' i] svg,
+.dark button[aria-label*='Dismiss' i] svg {
+  color: var(--sr-close-icon);
+  stroke: currentColor;
+}
+
+/* User-selected independent icon color */
+html[data-custom-icon-color='true'] svg.lucide:not([data-keep-color='true']) {
+  color: var(--sr-user-icon-color) !important;
+}
+
+/* User-selected theme accent color applied smoothly to active accents */
+html[data-custom-accent='true'] .sidebar-active-pill,
+html[data-custom-accent='true'] .sr-nav-link[data-active='true'],
+html[data-custom-accent='true'] .sr-sidebar-link[aria-current='page'],
+html[data-custom-accent='true'] [data-sr-accent-btn='true'] {
+  background-color: var(--sr-user-accent) !important;
+  border-color: var(--sr-user-accent) !important;
+  color: var(--sr-user-accent-contrast, #FFFFFF) !important;
+}
+
+html[data-custom-accent='true'] .sr-nav-link::after {
+  background: var(--sr-user-accent) !important;
+}
+
+html[data-custom-accent='true'] .sr-accent-text {
+  color: var(--sr-user-accent) !important;
+}
+
+@keyframes srEditorialFadeUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.sr-fade-up {
+  animation: srEditorialFadeUp var(--sr-reveal-duration, 0.5s) cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* ============================================================================
+   Seamless GPU-Composited Gallery Image Flow (Vertical Columns & Horizontal Tracks)
+   ============================================================================ */
+@keyframes srFlowLeft {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+@keyframes srFlowRight {
+  0% {
+    transform: translate3d(-50%, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes srFlowUp {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(0, -50%, 0);
+  }
+}
+
+@keyframes srFlowDown {
+  0% {
+    transform: translate3d(0, -50%, 0);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes srScaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes srSlideIn {
+  from {
+    opacity: 0;
+    transform: translate3d(calc(var(--sr-reveal-distance, 18px) * -1), 0, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.sr-flow-track-h {
+  display: flex;
+  width: max-content;
+  will-change: transform;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.sr-flow-track-v {
+  display: flex;
+  flex-direction: column;
+  will-change: transform;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+.sr-flow-left {
+  animation-name: srFlowLeft;
+}
+
+.sr-flow-right {
+  animation-name: srFlowRight;
+}
+
+.sr-flow-up {
+  animation-name: srFlowUp;
+}
+
+.sr-flow-down {
+  animation-name: srFlowDown;
+}
+
+.sr-flow-paused,
+.sr-flow-hover-pause:hover .sr-flow-track-h,
+.sr-flow-hover-pause:hover .sr-flow-track-v,
+.sr-flow-hover-pause:focus-within .sr-flow-track-h,
+.sr-flow-hover-pause:focus-within .sr-flow-track-v {
+  animation-play-state: paused !important;
+}
+
+.sr-flow-mask-h {
+  -webkit-mask-image: linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%);
+  mask-image: linear-gradient(to right, transparent 0%, black 5%, black 95%, transparent 100%);
+}
+
+.sr-flow-mask-v {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, black 8%, black 92%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, black 8%, black 92%, transparent 100%);
+}
+
+.sr-enter-fade-up {
+  animation: srEditorialFadeUp var(--sr-reveal-duration, 480ms) cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sr-enter-scale-in {
+  animation: srScaleIn var(--sr-reveal-duration, 480ms) cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.sr-enter-slide-in {
+  animation: srSlideIn var(--sr-reveal-duration, 480ms) cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sr-flow-track-h,
+  .sr-flow-track-v {
+    animation: none !important;
+    transform: none !important;
+  }
+}
+
+/* Print-optimized corporate receipt layout (A4, white background, chrome hidden) */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 8mm;
+  }
+  body * {
+    visibility: hidden !important;
+  }
+  .sr-printable-receipt,
+  .sr-printable-receipt * {
+    visibility: visible !important;
+  }
+  .sr-printable-receipt {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}

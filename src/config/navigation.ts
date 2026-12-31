@@ -69,7 +69,7 @@ export const SIDEBAR_NAV_GROUPS: NavMenuGroup[] = [
       {
         key: 'gis',
         to: '/gis',
-        label: 'GIS Map Explorer',
+        label: 'GIS & Land Resources Hub',
         icon: MapPin,
         iconBgClass: 'bg-emerald-100 dark:bg-emerald-500/20',
         iconColorClass: 'text-emerald-700 dark:text-emerald-300',

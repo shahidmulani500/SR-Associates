@@ -39,7 +39,10 @@ export function trackPageView(path: string, title: string): void {
   }
 }
 
-export function trackEvent(eventName: 'call_tap' | 'whatsapp_tap', label: string): void {
+export function trackEvent(
+  eventName: 'call_tap' | 'whatsapp_tap' | 'quotation_submitted',
+  label: string
+): void {
   if (typeof window !== 'undefined' && window.gtag && import.meta.env.VITE_GA4_ID) {
     window.gtag('event', eventName, { event_label: label });
   }

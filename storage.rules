@@ -1,0 +1,118 @@
+rules_version = '2';
+
+// S.R. Associates — Firebase Storage Zero-Trust Security Rules
+// Deploy in Firebase Console -> Storage -> Rules or via:
+//   firebase deploy --only storage
+//
+// Bucket: praxis-card-j07pf.firebasestorage.app
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // ------------------------------------------------------------------
+    // Reusable Security Helpers
+    // ------------------------------------------------------------------
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapSuperAdmin() {
+      return isVerified() && request.auth.token.email == 'shahidmulani500@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapSuperAdmin() || (
+        isVerified() &&
+        firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isImage() {
+      return request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    function isVideo() {
+      return request.resource.contentType.matches('video/(mp4|webm)');
+    }
+
+    function isModel() {
+      return request.resource.contentType in [
+        'model/gltf-binary',
+        'model/gltf+json',
+        'application/octet-stream'
+      ];
+    }
+
+    function isDocOrImage() {
+      return isImage() || request.resource.contentType == 'application/pdf';
+    }
+
+    function underMb(mb) {
+      return request.resource.size > 0 && request.resource.size <= mb * 1024 * 1024;
+    }
+
+    // ------------------------------------------------------------------
+    // Public Published Assets (Public Read, Admin-Only Write/Delete)
+    // ------------------------------------------------------------------
+    match /public/gallery/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isImage() && underMb(15);
+      allow delete: if isAdmin();
+    }
+
+    match /public/projects/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isImage() && underMb(15);
+      allow delete: if isAdmin();
+    }
+
+    match /public/team/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isImage() && underMb(8);
+      allow delete: if isAdmin();
+    }
+
+    match /public/equipment/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isImage() && underMb(15);
+      allow delete: if isAdmin();
+    }
+
+    match /public/hero/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isImage() && underMb(15);
+      allow delete: if isAdmin();
+    }
+
+    match /public/videos/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isVideo() && underMb(120);
+      allow delete: if isAdmin();
+    }
+
+    match /public/models/{fileName} {
+      allow read: if true;
+      allow create, update: if isAdmin() && isModel() && underMb(60);
+      allow delete: if isAdmin();
+    }
+
+    // ------------------------------------------------------------------
+    // Private User/Client Documents (Strictly Owner or Admin)
+    // ------------------------------------------------------------------
+    match /private/users/{uid}/documents/{fileName} {
+      allow read: if isVerified() && (request.auth.uid == uid || isAdmin());
+      allow create, update: if isVerified() && (request.auth.uid == uid || isAdmin()) && isDocOrImage() && underMb(25);
+      allow delete: if isAdmin() || (isVerified() && request.auth.uid == uid);
+    }
+
+    // ------------------------------------------------------------------
+    // Default Deny Everything Else
+    // ------------------------------------------------------------------
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

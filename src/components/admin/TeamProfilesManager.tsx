@@ -1,6 +1,11 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
+  ArrowDown,
+  ArrowUp,
   Camera,
+  FolderOpen,
+  GripVertical,
   Loader2,
   Pencil,
   Plus,
@@ -16,6 +21,8 @@ import {
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { useApp } from '../../contexts/AppContext';
+import { ImageEditorModal, type EditedImageResult } from './ImageEditorModal';
+import { MediaPickerModal } from './MediaPickerModal';
 
 export interface AdminTeamMember {
   id: number;
@@ -63,39 +70,6 @@ function getInitials(name: string): string {
     .join('') || 'SR';
 }
 
-async function compressAvatarFile(file: File): Promise<{ dataUrl: string; mime: string }> {
-  const valid = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
-  if (!valid.has(file.type)) {
-    throw new Error('Please upload a JPG, PNG, or WebP photograph.');
-  }
-  const bitmap = await createImageBitmap(file);
-  const maxDim = 900;
-  const scale = Math.min(1, maxDim / Math.max(bitmap.width, bitmap.height));
-  const w = Math.max(1, Math.round(bitmap.width * scale));
-  const h = Math.max(1, Math.round(bitmap.height * scale));
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    bitmap.close();
-    throw new Error('Could not process image.');
-  }
-  ctx.drawImage(bitmap, 0, 0, w, h);
-  bitmap.close();
-
-  const outMime = 'image/jpeg';
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, outMime, 0.88));
-  if (!blob) throw new Error('Could not compress image.');
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Failed to read image.'));
-    reader.readAsDataURL(blob);
-  });
-  return { dataUrl, mime: outMime };
-}
-
 interface TeamProfilesManagerProps {
   onUpdated?: () => void;
 }
@@ -112,6 +86,14 @@ export const TeamProfilesManager: React.FC<TeamProfilesManagerProps> = ({ onUpda
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const quickPhotoInputRef = useRef<HTMLInputElement | null>(null);
   const [quickPhotoTargetId, setQuickPhotoTargetId] = useState<number | null>(null);
+  const [dragMemberId, setDragMemberId] = useState<number | null>(null);
+  const [reordering, setReordering] = useState(false);
+  const [pickerTarget, setPickerTarget] = useState<null | 'form' | number>(null);
+  const [editorTarget, setEditorTarget] = useState<{
+    mode: 'form' | 'quick';
+    memberId?: number;
+    file: File;
+  } | null>(null);
 
   const loadTeam = useCallback(async () => {
     setLoading(true);
@@ -157,36 +139,45 @@ export const TeamProfilesManager: React.FC<TeamProfilesManagerProps> = ({ onUpda
     setRemovePhotoFlag(false);
   };
 
-  const handlePhotoFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePhotoFile = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    try {
-      const { dataUrl, mime } = await compressAvatarFile(file);
-      setForm((prev) => ({ ...prev, photoData: dataUrl, photoMime: mime }));
-      setRemovePhotoFlag(false);
-    } catch (err) {
-      pushToast((err as Error).message || 'Invalid image file.', 'error');
-    }
+    setEditorTarget({ mode: 'form', file });
   };
 
-  const handleQuickReplacePhoto = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleQuickReplacePhoto = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     const targetId = quickPhotoTargetId;
     setQuickPhotoTargetId(null);
     if (!file || !targetId) return;
-    try {
-      const { dataUrl, mime } = await compressAvatarFile(file);
-      await apiFetch(`/api/admin/team/${targetId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ photoData: dataUrl, photoMime: mime }),
-      });
-      pushToast('Updated Successfully', 'success');
-      await loadTeam();
-      onUpdated?.();
-    } catch (err) {
-      pushToast((err as Error).message || 'Could not update photo.', 'error');
+    setEditorTarget({ mode: 'quick', memberId: targetId, file });
+  };
+
+  const handleEditorConfirm = async (result: EditedImageResult) => {
+    const target = editorTarget;
+    setEditorTarget(null);
+    if (!target) return;
+    const dataUrl = `data:${result.mimeType};base64,${result.base64}`;
+    if (target.mode === 'form') {
+      setForm((prev) => ({ ...prev, photoData: dataUrl, photoMime: result.mimeType }));
+      setRemovePhotoFlag(false);
+      pushToast(`Portrait cropped (${result.width}×${result.height}, ${Math.round(result.sizeBytes / 1024)} KB)`, 'info');
+      return;
+    }
+    if (target.mode === 'quick' && target.memberId) {
+      try {
+        await apiFetch(`/api/admin/team/${target.memberId}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ photoData: dataUrl, photoMime: result.mimeType }),
+        });
+        pushToast('Updated Successfully', 'success');
+        await loadTeam();
+        onUpdated?.();
+      } catch (err) {
+        pushToast((err as Error).message || 'Could not update photo.', 'error');
+      }
     }
   };
 
@@ -234,6 +225,50 @@ export const TeamProfilesManager: React.FC<TeamProfilesManagerProps> = ({ onUpda
     } catch (err) {
       pushToast((err as Error).message || 'Could not delete team member.', 'error');
     }
+  };
+
+  const persistOrder = async (nextList: AdminTeamMember[]) => {
+    const ordered = nextList.map((m, i) => ({ ...m, sortOrder: i + 1 }));
+    setMembers(ordered);
+    setReordering(true);
+    try {
+      await apiFetch('/api/admin/team/reorder', {
+        method: 'POST',
+        body: JSON.stringify({ orderedIds: ordered.map((m) => m.id) }),
+      });
+      pushToast('Team order saved.', 'success');
+      onUpdated?.();
+    } catch (err) {
+      pushToast((err as Error).message || 'Could not save team order.', 'error');
+      await loadTeam();
+    } finally {
+      setReordering(false);
+    }
+  };
+
+  const moveMember = (id: number, dir: -1 | 1) => {
+    const idx = members.findIndex((m) => m.id === id);
+    const target = idx + dir;
+    if (idx < 0 || target < 0 || target >= members.length) return;
+    const copy = [...members];
+    const [moved] = copy.splice(idx, 1);
+    copy.splice(target, 0, moved);
+    void persistOrder(copy);
+  };
+
+  const handleDropMember = (targetId: number) => {
+    if (!dragMemberId || dragMemberId === targetId) {
+      setDragMemberId(null);
+      return;
+    }
+    const fromIdx = members.findIndex((m) => m.id === dragMemberId);
+    const toIdx = members.findIndex((m) => m.id === targetId);
+    setDragMemberId(null);
+    if (fromIdx < 0 || toIdx < 0) return;
+    const copy = [...members];
+    const [moved] = copy.splice(fromIdx, 1);
+    copy.splice(toIdx, 0, moved);
+    void persistOrder(copy);
   };
 
   return (
@@ -291,10 +326,18 @@ export const TeamProfilesManager: React.FC<TeamProfilesManagerProps> = ({ onUpda
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {members.map((m) => (
+          {members.map((m, idx) => (
             <article
               key={m.id}
-              className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] overflow-hidden shadow-sm flex flex-col justify-between"
+              draggable={!reordering}
+              onDragStart={() => setDragMemberId(m.id)}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={() => handleDropMember(m.id)}
+              className={`rounded-2xl border bg-white dark:bg-[#0A0A0A] overflow-hidden shadow-sm flex flex-col justify-between transition-all ${
+                dragMemberId === m.id
+                  ? 'border-[#D49B2A] dark:border-[#168BFF] opacity-70 scale-[0.98]'
+                  : 'border-[#EAD8C5] dark:border-[#242424]'
+              }`}
             >
               <div>
                 <div className="relative aspect-[4/3] w-full bg-[#FDF1E6] dark:bg-[#111111] flex items-center justify-center overflow-hidden">
@@ -312,6 +355,17 @@ export const TeamProfilesManager: React.FC<TeamProfilesManagerProps> = ({ onUpda
                       <span className="text-[11px] font-medium">No photo uploaded</span>
                     </div>
                   )}
+                  <div className="absolute top-3 left-3 flex items-center gap-1">
+                    <span
+                      title="Drag card to reorder"
+                      className="inline-flex h-7 w-7 cursor-grab items-center justify-center rounded-lg bg-black/65 text-white"
+                    >
+                      <GripVertical className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="rounded-lg bg-black/65 px-2 py-1 text-[10px] font-bold text-white tabular-nums">
+                      #{idx + 1}
+                    </span>
+                  </div>
                   <span
                     className={`absolute top-3 right-3 rounded-lg px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                       m.active
@@ -366,7 +420,25 @@ export const TeamProfilesManager: React.FC<TeamProfilesManagerProps> = ({ onUpda
                 </div>
               </div>
 
-              <div className="border-t border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] p-3 flex flex-wrap items-center gap-2">
+              <div className="border-t border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] p-3 flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={idx === 0 || reordering}
+                  onClick={() => moveMember(m.id, -1)}
+                  title="Move earlier"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] disabled:opacity-35"
+                >
+                  <ArrowUp className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={idx === members.length - 1 || reordering}
+                  onClick={() => moveMember(m.id, 1)}
+                  title="Move later"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] disabled:opacity-35"
+                >
+                  <ArrowDown className="w-3.5 h-3.5" />
+                </button>
                 <button
                   type="button"
                   onClick={() => openEdit(m)}
@@ -380,10 +452,10 @@ export const TeamProfilesManager: React.FC<TeamProfilesManagerProps> = ({ onUpda
                     setQuickPhotoTargetId(m.id);
                     quickPhotoInputRef.current?.click();
                   }}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] px-3 py-2 text-xs font-semibold text-[#181411] dark:text-white hover:border-[#D49B2A]"
+                  className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] px-2.5 py-2 text-xs font-semibold text-[#181411] dark:text-white hover:border-[#D49B2A]"
                 >
                   <Camera className="w-3.5 h-3.5 text-[#B47B1B] dark:text-[#00C8FF]" />
-                  Replace Photo
+                  Photo
                 </button>
                 {confirmDeleteId === m.id ? (
                   <div className="w-full flex items-center justify-between gap-2 pt-1">
@@ -422,16 +494,16 @@ export const TeamProfilesManager: React.FC<TeamProfilesManagerProps> = ({ onUpda
       )}
 
       {/* Simple Edit / Add Modal */}
-      {editingId !== null && (
+      {editingId !== null && typeof document !== 'undefined' && createPortal(
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-4 overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-label={editingId === 'new' ? 'Add Team Member' : 'Edit Team Member'}
         >
           <form
             onSubmit={handleSave}
-            className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-3xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] shadow-2xl"
+            className="relative w-full max-w-2xl max-h-[90vh] overflow-y-auto rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] shadow-2xl my-auto"
           >
             <div className="sticky top-0 z-10 flex items-center justify-between border-b border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#050505] px-6 py-4">
               <div>
@@ -445,7 +517,8 @@ export const TeamProfilesManager: React.FC<TeamProfilesManagerProps> = ({ onUpda
               <button
                 type="button"
                 onClick={() => setEditingId(null)}
-                className="h-9 w-9 rounded-xl border border-[#EAD8C5] dark:border-[#242424] flex items-center justify-center text-[#6E5A49] hover:text-[#181411]"
+                aria-label="Close team member editor"
+                className="h-9 w-9 rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] bg-[#FFF9F2] dark:bg-[#141414] flex items-center justify-center text-[#181411] dark:text-white hover:bg-[#FDF1E6] dark:hover:bg-[#1F1F1F]"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -483,6 +556,13 @@ export const TeamProfilesManager: React.FC<TeamProfilesManagerProps> = ({ onUpda
                     >
                       <Upload className="w-3.5 h-3.5" />
                       {form.photoData && !removePhotoFlag ? 'Replace Photo' : 'Upload Photo'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPickerTarget('form')}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAD8C5] dark:border-[#2A2A2A] px-3 py-2 text-xs font-semibold text-[#181411] dark:text-white"
+                    >
+                      <FolderOpen className="w-3.5 h-3.5" /> Pick Library
                     </button>
                     {form.photoData && !removePhotoFlag && (
                       <button
@@ -643,8 +723,45 @@ export const TeamProfilesManager: React.FC<TeamProfilesManagerProps> = ({ onUpda
               </button>
             </div>
           </form>
-        </div>
+        </div>,
+        document.body
       )}
+
+      <ImageEditorModal
+        open={editorTarget !== null}
+        file={editorTarget?.file || null}
+        initialAspect="1:1"
+        title="Crop & Optimize Portrait Photo"
+        onCancel={() => setEditorTarget(null)}
+        onConfirm={(res) => void handleEditorConfirm(res)}
+      />
+
+      <MediaPickerModal
+        open={pickerTarget !== null}
+        title="Select Team Portrait from Media Library"
+        onClose={() => setPickerTarget(null)}
+        onSelect={async (asset) => {
+          const target = pickerTarget;
+          setPickerTarget(null);
+          if (target === 'form') {
+            setForm((prev) => ({ ...prev, photoData: asset.url, photoMime: 'image/jpeg' }));
+            setRemovePhotoFlag(false);
+            pushToast('Portrait selected from Media Library.', 'info');
+          } else if (typeof target === 'number') {
+            try {
+              await apiFetch(`/api/admin/team/${target}`, {
+                method: 'PATCH',
+                body: JSON.stringify({ photoData: asset.url, photoMime: 'image/jpeg' }),
+              });
+              pushToast('Updated Successfully', 'success');
+              await loadTeam();
+              onUpdated?.();
+            } catch (err) {
+              pushToast((err as Error).message || 'Could not update photo.', 'error');
+            }
+          }
+        }}
+      />
     </div>
   );
 };

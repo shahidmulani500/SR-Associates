@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { parseGisFile, type ParsedGisResult } from '../../lib/gisParser';
 import { useApp } from '../../contexts/AppContext';
+import { MaharashtraLandRecordPanel } from './MaharashtraLandRecordPanel';
 import type { GisLayer } from '../../types/platform';
 
 interface GisMapExplorerProps {
@@ -37,7 +38,7 @@ interface GisMapExplorerProps {
   heightClass?: string;
 }
 
-const DEFAULT_COORDS = { lat: 18.4631, lng: 74.5791 }; // Daund, Pune
+const DEFAULT_COORDS = { lat: 18.5142, lng: 73.8588 }; // Ganesh Peth, Pune, Maharashtra, 411002
 
 type MapModeType = 'roadmap' | 'hybrid' | 'terrain';
 
@@ -338,7 +339,7 @@ export const GisMapExplorer: React.FC<GisMapExplorerProps> = ({
   const [quotaBlocked, setQuotaBlocked] = useState(false);
   const [locating, setLocating] = useState(false);
   const [uploadStatus, setUploadStatus] = useState<{ ok: boolean; msg: string } | null>(null);
-  const [equipmentUsed, setEquipmentUsed] = useState('Trimble GPS R12i');
+  const equipmentUsed = 'Trimble GPS R12i';
   const [localParsed, setLocalParsed] = useState<ParsedGisResult | null>(null);
 
   useEffect(() => {
@@ -479,18 +480,6 @@ export const GisMapExplorer: React.FC<GisMapExplorerProps> = ({
             <span>My GPS</span>
           </button>
 
-          <select
-            value={equipmentUsed}
-            onChange={(e) => setEquipmentUsed(e.target.value)}
-            aria-label="Field instrument source"
-            className="rounded-lg border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] px-2.5 py-1.5 text-[11px] font-medium text-[#241A12] dark:text-white"
-          >
-            <option value="Trimble GPS R12i">Trimble GPS R12i</option>
-            <option value="Leica TS10 Total Station">Leica TS10 Total Station</option>
-            <option value="Auto Level">Auto Level</option>
-            <option value="Uploaded Client File">Client Upload</option>
-          </select>
-
           <label className="inline-flex items-center gap-1.5 rounded-lg bg-[#8C5828] hover:bg-[#6E431C] dark:bg-gradient-to-r dark:from-[#168BFF] dark:to-[#00C8FF] px-3.5 py-1.5 text-[11px] font-semibold text-white cursor-pointer transition-all">
             <Upload className="w-3.5 h-3.5" />
             <span>GIS Layer File</span>
@@ -559,7 +548,7 @@ export const GisMapExplorer: React.FC<GisMapExplorerProps> = ({
             >
               {/* Default Office Marker when no custom markers exist */}
               {markers.length === 0 && (
-                <AdvancedMarker position={DEFAULT_COORDS} title="S.R. Associates Office · Daund, Pune">
+                <AdvancedMarker position={DEFAULT_COORDS} title="S.R. Associates Office · Ganesh Peth, Pune, Maharashtra, 411002">
                   <Pin background="#168BFF" borderColor="#FFFFFF" glyphColor="#FFFFFF" />
                 </AdvancedMarker>
               )}
@@ -669,6 +658,11 @@ export const GisMapExplorer: React.FC<GisMapExplorerProps> = ({
             Map pins &amp; GIS previews are spatial references only — not official legal boundary demarcation.
           </span>
         </div>
+      </div>
+
+      {/* Honest Maharashtra Bhumi Abhilekh 7/12 & 8A Official Portal Redirect */}
+      <div className="mt-5">
+        <MaharashtraLandRecordPanel />
       </div>
     </div>
   );

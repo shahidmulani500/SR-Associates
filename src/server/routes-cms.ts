@@ -51,14 +51,14 @@ export interface CmsSiteConfigPayload {
 }
 
 export const DEFAULT_CMS_SITE_CONFIG: CmsSiteConfigPayload = {
-  heroEyebrow: 'DAUND · PUNE DISTRICT · PRIVATE LAND SURVEYORS',
+  heroEyebrow: 'GANESH PETH, PUNE · MAHARASHTRA · PRIVATE LAND SURVEYORS',
   heroHeadline: 'Precision Land Surveying. From Field to Verified Drawing.',
   heroSubheadline:
     'Boundary demarcation, contour mapping, layout marking, road & canal levelling, and GIS deliverables executed with Trimble GPS R12i GNSS/RTK and Leica Total Station 16.',
   heroPrimaryCta: 'Get a Free Quote',
   heroSecondaryCta: 'Explore Our Work',
   heroMetaNote:
-    'Amir Mulani & Team · Roshan Manzil, Patil Chowk, Lingali, Daund · Mon–Sun 9 AM – 6 PM',
+    'Amir Mulani & Team · Ganesh Peth, Pune, Maharashtra, 411002 · Mon–Sun 9 AM – 6 PM',
   heroImage: '/assets/aistudio/ts10_1f19a925.jpg',
   heroSecondaryImage: '/assets/aistudio/rover_0f531264.jpg',
   galleryTitle: 'Explore Our Surveying Work',
@@ -1262,7 +1262,7 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
     }
   });
 
-  app.post('/api/admin/gallery/upload', requireRole(ADMIN_ROLES), async (req: SessionRequest, res: Response) => {
+  const handleGalleryUpload = async (req: SessionRequest, res: Response) => {
     try {
       const b = req.body as {
         categoryId?: number;
@@ -1318,7 +1318,7 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
           projectTitle,
           projectName: String(b.projectName || '').trim().slice(0, 140),
           caption: String(b.caption || '').slice(0, 800),
-          location: String(b.location || 'Daund, Pune').slice(0, 140),
+          location: String(b.location || 'Ganesh Peth, Pune').slice(0, 140),
           surveyType: String(b.surveyType || '').slice(0, 120),
           dateOfWork: String(b.dateOfWork || '').slice(0, 80),
           equipmentUsed: String(b.equipmentUsed || '').slice(0, 160),
@@ -1383,7 +1383,10 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
       console.error('Gallery upload failed:', err);
       res.status(500).json({ error: 'Image upload failed.' });
     }
-  });
+  };
+
+  app.post('/api/admin/gallery/upload', requireRole(ADMIN_ROLES), handleGalleryUpload);
+  app.post('/api/admin/gallery/images', requireRole(ADMIN_ROLES), handleGalleryUpload);
 
   app.patch('/api/admin/gallery/images/:id', requireRole(ADMIN_ROLES), async (req: SessionRequest, res: Response) => {
     const id = Number(req.params.id);
@@ -1890,13 +1893,17 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
   // ---------------------------------------------------------------------------
   const MAX_MODEL_BYTES = 16 * 1024 * 1024;
 
-  function parseInstrumentParam(raw: unknown): 'leica' | 'trimble' | null {
+  function parseInstrumentParam(raw: unknown): 'sokkia' | 'leica' | 'trimble' | null {
     const val = String(raw || '').toLowerCase();
-    if (val === 'leica' || val === 'trimble') return val;
+    if (val === 'sokkia' || val === 'leica' || val === 'trimble') return val;
     return null;
   }
 
-  function sanitizeModelFilename(raw: string, instrument: 'leica' | 'trimble', ext: 'glb' | 'gltf'): string {
+  function sanitizeModelFilename(
+    raw: string,
+    instrument: 'sokkia' | 'leica' | 'trimble',
+    ext: 'glb' | 'gltf'
+  ): string {
     const base = raw
       .replace(/[/\\]/g, '')
       .replace(/[^a-zA-Z0-9._-]+/g, '-')
@@ -1950,7 +1957,7 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
     async (req: SessionRequest, res: Response) => {
       const instrument = parseInstrumentParam(req.params.instrument);
       if (!instrument) {
-        res.status(400).json({ error: 'Invalid instrument identifier. Use leica or trimble.' });
+        res.status(400).json({ error: 'Invalid instrument identifier. Use sokkia, leica, or trimble.' });
         return;
       }
       const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
@@ -2090,8 +2097,9 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
 
   app.get('/api/equipment/models/:name', async (req: Request, res: Response) => {
     const rawName = String(req.params.name || '').trim().toLowerCase();
-    let instrument: 'leica' | 'trimble' | null = null;
-    if (rawName === 'leica' || rawName.startsWith('leica-')) instrument = 'leica';
+    let instrument: 'sokkia' | 'leica' | 'trimble' | null = null;
+    if (rawName === 'sokkia' || rawName.startsWith('sokkia-')) instrument = 'sokkia';
+    else if (rawName === 'leica' || rawName.startsWith('leica-')) instrument = 'leica';
     else if (rawName === 'trimble' || rawName.startsWith('trimble-')) instrument = 'trimble';
 
     if (!instrument) {

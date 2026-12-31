@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Bot,
   Send,
@@ -16,11 +16,17 @@ import {
   CheckCircle2,
   RotateCcw,
   Square,
+  Pause,
+  Play,
+  ArrowDown,
+  AlertCircle,
 } from 'lucide-react';
 import { useApp } from '../contexts/AppContext';
 import { apiFetch } from '../lib/api';
 import { parseGisFile } from '../lib/gisParser';
 import { translateContentCached } from '../lib/translationCache';
+import { useSpeechAssistant } from '../hooks/useSpeechAssistant';
+import { useUserDisplayPreferences } from '../hooks/useUserPreferences';
 import { CleanAiMessage } from '../components/ui/CleanAiMessage';
 import { SiteDocumentAnalysisPanel } from '../components/ai/SiteDocumentAnalysisPanel';
 import {
@@ -83,15 +89,61 @@ interface LocalMessage extends AiMessage {
   streaming?: boolean;
   coordinatedAgents?: string[];
   routingReason?: string;
+  originalLang?: LocaleCode;
   activeViewLang?: LocaleCode;
   translating?: boolean;
+  translationError?: string;
 }
 
+const AI_LANG_OPTIONS: Array<{ code: LocaleCode; label: string; shortLabel: string }> = [
+  { code: 'en', label: 'English', shortLabel: 'EN' },
+  { code: 'hi', label: 'हिन्दी', shortLabel: 'हिन्दी' },
+  { code: 'mr', label: 'मराठी', shortLabel: 'मराठी' },
+];
+
 const GUEST_CHAT_KEY = 'sr_guest_surveygpt_msgs';
+const SESSION_AI_LANG_KEY = 'sr_surveyx_ai_lang';
 export const GUEST_VERIFIED_CTX_KEY = 'sr_guest_verified_ctx';
 
 export const SurveyGptPage: React.FC = () => {
   const { user, profile, businessSettings, locale, pushToast, openAuthModal } = useApp();
+  const { prefs, updatePrefs } = useUserDisplayPreferences(user?.uid);
+  const speech = useSpeechAssistant();
+
+  const [aiLang, setAiLang] = useState<LocaleCode>(() => {
+    try {
+      const saved = sessionStorage.getItem(SESSION_AI_LANG_KEY);
+      if (saved === 'en' || saved === 'hi' || saved === 'mr') return saved;
+    } catch {
+      // ignore storage errors
+    }
+    if (prefs.aiLanguage === 'en' || prefs.aiLanguage === 'hi' || prefs.aiLanguage === 'mr') {
+      return prefs.aiLanguage;
+    }
+    return locale;
+  });
+
+  // Keep AI language aligned with user Settings preference when set explicitly
+  useEffect(() => {
+    if (prefs.aiLanguage === 'en' || prefs.aiLanguage === 'hi' || prefs.aiLanguage === 'mr') {
+      setAiLang(prefs.aiLanguage);
+      try {
+        sessionStorage.setItem(SESSION_AI_LANG_KEY, prefs.aiLanguage);
+      } catch {
+        // ignore
+      }
+    }
+  }, [prefs.aiLanguage]);
+
+  const handleSelectAiLanguage = (nextLang: LocaleCode) => {
+    setAiLang(nextLang);
+    try {
+      sessionStorage.setItem(SESSION_AI_LANG_KEY, nextLang);
+    } catch {
+      // ignore
+    }
+    updatePrefs({ aiLanguage: nextLang });
+  };
 
   const [sessions, setSessions] = useState<SqlConversation[]>([]);
   const [activeConversationId, setActiveConversationId] = useState<number | null>(null);
@@ -110,7 +162,7 @@ export const SurveyGptPage: React.FC = () => {
   const [requestedAgent, setRequestedAgent] = useState<AgentId>('orchestrator');
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
-  const [streamStage, setStreamStage] = useState<'routing' | 'streaming' | ''>('');
+  const [streamStage, setStreamStage] = useState<'thinking' | 'preparing' | 'streaming' | ''>('');
   const [errorState, setErrorState] = useState<{
     message: string;
     failedPrompt: string;
@@ -124,10 +176,68 @@ export const SurveyGptPage: React.FC = () => {
   const [attachment, setAttachment] = useState<AttachmentPayload | null>(null);
 
   const [listening, setListening] = useState(false);
+  const [showScrollLatest, setShowScrollLatest] = useState(false);
   const recognitionRef = useRef<{ stop: () => void } | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const inFlightLockRef = useRef(false);
-  const endRef = useRef<HTMLDivElement>(null);
+  const chatScrollRef = useRef<HTMLDivElement>(null);
+  const isNearBottomRef = useRef(true);
+  const stageTimerRef = useRef<number | null>(null);
+
+  const clearStageTimer = useCallback(() => {
+    if (stageTimerRef.current !== null) {
+      window.clearTimeout(stageTimerRef.current);
+      stageTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      clearStageTimer();
+      abortRef.current?.abort();
+    };
+  }, [clearStageTimer]);
+
+  const handleChatScroll = useCallback(() => {
+    const el = chatScrollRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distanceFromBottom < 80;
+    isNearBottomRef.current = nearBottom;
+    if (nearBottom) {
+      setShowScrollLatest(false);
+    }
+  }, []);
+
+  const scrollToLatestMessage = useCallback(() => {
+    const el = chatScrollRef.current;
+    if (!el) return;
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+    isNearBottomRef.current = true;
+    setShowScrollLatest(false);
+  }, []);
+
+  const getVoiceLangForMessage = useCallback(
+    (msgLang: LocaleCode): LocaleCode => {
+      if (prefs.voiceLanguage === 'en' || prefs.voiceLanguage === 'hi' || prefs.voiceLanguage === 'mr') {
+        return prefs.voiceLanguage;
+      }
+      return msgLang;
+    },
+    [prefs.voiceLanguage]
+  );
+
+  const speakMessage = useCallback(
+    (id: string, text: string, msgLang: LocaleCode) => {
+      const targetVoiceLang = getVoiceLangForMessage(msgLang);
+      speech.speak(id, text, targetVoiceLang, {
+        rate: prefs.speechRate,
+        onFallbackNotice: (notice) => pushToast(notice, 'info'),
+        onError: (errMsg) => pushToast(errMsg, 'error'),
+      });
+    },
+    [getVoiceLangForMessage, prefs.speechRate, pushToast, speech]
+  );
 
   // Persist guest conversation history across page navigation
   useEffect(() => {
@@ -228,15 +338,31 @@ export const SurveyGptPage: React.FC = () => {
       .catch(() => setMessages([]));
   }, [user, activeConversationId]);
 
+  // Never auto-scroll the webpage or jump the user away from older messages.
+  // Only reveal the subtle "Scroll to Latest" button if new content sits below the fold.
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = chatScrollRef.current;
+    if (!el || messages.length === 0) {
+      setShowScrollLatest(false);
+      return;
+    }
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distanceFromBottom > 90 && !isNearBottomRef.current) {
+      setShowScrollLatest(true);
+    } else if (distanceFromBottom > 120) {
+      setShowScrollLatest(true);
+    }
   }, [messages, sending]);
 
   const handleNewChat = async () => {
+    speech.stop();
     if (sending) {
       abortRef.current?.abort();
     }
+    clearStageTimer();
     setErrorState(null);
+    setShowScrollLatest(false);
+    isNearBottomRef.current = true;
     if (!user) {
       setMessages([]);
       setActiveConversationId(null);
@@ -341,7 +467,7 @@ export const SurveyGptPage: React.FC = () => {
       start: () => void;
       stop: () => void;
     };
-    rec.lang = locale === 'mr' ? 'mr-IN' : locale === 'hi' ? 'hi-IN' : 'en-IN';
+    rec.lang = aiLang === 'mr' ? 'mr-IN' : aiLang === 'hi' ? 'hi-IN' : 'en-IN';
     rec.interimResults = false;
     rec.onresult = (ev) => {
       const transcript = ev.results?.[0]?.[0]?.transcript || '';
@@ -354,18 +480,8 @@ export const SurveyGptPage: React.FC = () => {
     rec.start();
   };
 
-  const speakText = (text: string, lang: LocaleCode = locale) => {
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
-      pushToast('Read-aloud voice output is not supported here.', 'info');
-      return;
-    }
-    window.speechSynthesis.cancel();
-    const utt = new SpeechSynthesisUtterance(text.replace(/[*#_`]/g, ''));
-    utt.lang = lang === 'mr' ? 'mr-IN' : lang === 'hi' ? 'hi-IN' : 'en-IN';
-    window.speechSynthesis.speak(utt);
-  };
-
   const stopGeneration = () => {
+    clearStageTimer();
     abortRef.current?.abort();
   };
 
@@ -378,7 +494,10 @@ export const SurveyGptPage: React.FC = () => {
     if (!prompt || inFlightLockRef.current) return;
 
     const usedAttachment = retryOpts?.retryAttachment !== undefined ? retryOpts.retryAttachment : attachment;
+    const requestLang: LocaleCode = aiLang;
     inFlightLockRef.current = true;
+    speech.stop();
+    clearStageTimer();
     setErrorState(null);
     if (!retryOpts?.skipUserBubble && !customText) {
       setInput('');
@@ -398,6 +517,8 @@ export const SurveyGptPage: React.FC = () => {
           id: userMsgId,
           role: 'user',
           text: usedAttachment ? `${prompt}\n[Attachment: ${usedAttachment.fileName}]` : prompt,
+          originalLang: requestLang,
+          activeViewLang: requestLang,
         });
       }
       next.push({
@@ -406,18 +527,24 @@ export const SurveyGptPage: React.FC = () => {
         agentId: forcedAgent || requestedAgent,
         text: '',
         streaming: true,
-        activeViewLang: locale,
+        originalLang: requestLang,
+        activeViewLang: requestLang,
       });
       return next;
     });
 
     setSending(true);
-    setStreamStage('routing');
+    setStreamStage('thinking');
+    stageTimerRef.current = window.setTimeout(() => {
+      setStreamStage((curr) => (curr === 'thinking' ? 'preparing' : curr));
+    }, 3500);
 
     const ctrl = new AbortController();
     abortRef.current = ctrl;
 
     let receivedAnyDelta = false;
+    let finalReplyForSpeech = '';
+    let finalMsgIdForSpeech = assistantMsgId;
 
     try {
       const res = await fetch('/api/ai/surveygpt?stream=1', {
@@ -436,7 +563,7 @@ export const SurveyGptPage: React.FC = () => {
           history: historyPayload,
           businessRates: businessSettings.serviceRates,
           projectContext,
-          language: locale,
+          language: requestLang,
           userRole: profile?.role || (user ? 'client' : 'guest'),
           attachment: usedAttachment || undefined,
         }),
@@ -465,16 +592,29 @@ export const SurveyGptPage: React.FC = () => {
           cached?: boolean;
         };
         if (!data.reply) throw new Error('SurveyX AI returned an empty response.');
+        clearStageTimer();
+        const langSlot =
+          requestLang === 'hi'
+            ? { translationHi: data.reply }
+            : requestLang === 'mr'
+            ? { translationMr: data.reply }
+            : { translationEn: data.reply };
+        const resolvedId = data.messageId ? String(data.messageId) : assistantMsgId;
+        finalReplyForSpeech = data.reply;
+        finalMsgIdForSpeech = resolvedId;
         setMessages((prev) =>
           prev.map((m) =>
             m.id === assistantMsgId
               ? {
                   ...m,
-                  id: data.messageId ? String(data.messageId) : assistantMsgId,
+                  id: resolvedId,
                   dbId: data.messageId ?? undefined,
                   agentId: data.agentId || 'client_support',
                   coordinatedAgents: data.coordinatedAgents,
                   text: data.reply!,
+                  originalLang: requestLang,
+                  activeViewLang: requestLang,
+                  ...langSlot,
                   requiresHumanVerification: data.requiresHumanVerification,
                   routingReason: data.routingReason,
                   latencyMs: data.latencyMs,
@@ -492,6 +632,9 @@ export const SurveyGptPage: React.FC = () => {
           ]);
         }
         setAttachment(null);
+        if (prefs.autoSpeakAi && finalReplyForSpeech) {
+          speakMessage(finalMsgIdForSpeech, finalReplyForSpeech, requestLang);
+        }
         return;
       }
 
@@ -513,7 +656,6 @@ export const SurveyGptPage: React.FC = () => {
         }
 
         if (evtName === 'meta') {
-          setStreamStage('streaming');
           if (typeof payload.kbCount === 'number') setKbCount(Math.max(4, payload.kbCount));
           setMessages((prev) =>
             prev.map((m) =>
@@ -534,6 +676,10 @@ export const SurveyGptPage: React.FC = () => {
         } else if (evtName === 'delta') {
           const delta = typeof payload.text === 'string' ? payload.text : '';
           if (delta) {
+            if (!receivedAnyDelta) {
+              clearStageTimer();
+              setStreamStage('streaming');
+            }
             receivedAnyDelta = true;
             accumulatedText += delta;
             const snapshot = accumulatedText;
@@ -542,18 +688,32 @@ export const SurveyGptPage: React.FC = () => {
             );
           }
         } else if (evtName === 'done') {
+          clearStageTimer();
           const finalText = typeof payload.reply === 'string' ? payload.reply : accumulatedText;
           const convId = typeof payload.conversationId === 'number' ? payload.conversationId : null;
           const msgId = typeof payload.messageId === 'number' ? payload.messageId : null;
+          const resolvedId = msgId ? String(msgId) : assistantMsgId;
+          finalReplyForSpeech = finalText;
+          finalMsgIdForSpeech = resolvedId;
+
+          const langSlot =
+            requestLang === 'hi'
+              ? { translationHi: finalText }
+              : requestLang === 'mr'
+              ? { translationMr: finalText }
+              : { translationEn: finalText };
 
           setMessages((prev) =>
             prev.map((m) =>
               m.id === assistantMsgId
                 ? {
                     ...m,
-                    id: msgId ? String(msgId) : assistantMsgId,
+                    id: resolvedId,
                     dbId: msgId ?? undefined,
                     text: finalText,
+                    originalLang: requestLang,
+                    activeViewLang: requestLang,
+                    ...langSlot,
                     latencyMs: typeof payload.totalMs === 'number' ? payload.totalMs : undefined,
                     firstTokenMs: typeof payload.firstTokenMs === 'number' ? payload.firstTokenMs : undefined,
                     cached: Boolean(payload.cached),
@@ -606,6 +766,9 @@ export const SurveyGptPage: React.FC = () => {
         prev.map((m) => (m.id === assistantMsgId ? { ...m, streaming: false } : m))
       );
       setAttachment(null);
+      if (prefs.autoSpeakAi && finalReplyForSpeech) {
+        speakMessage(finalMsgIdForSpeech, finalReplyForSpeech, requestLang);
+      }
     } catch (err) {
       const isAbort = err instanceof Error && err.name === 'AbortError';
       if (isAbort && receivedAnyDelta) {
@@ -634,6 +797,7 @@ export const SurveyGptPage: React.FC = () => {
         if (!isAbort) pushToast(msg, 'error');
       }
     } finally {
+      clearStageTimer();
       inFlightLockRef.current = false;
       abortRef.current = null;
       setSending(false);
@@ -646,6 +810,22 @@ export const SurveyGptPage: React.FC = () => {
     const target = messages[msgIndex];
     if (!target || target.role !== 'assistant' || target.streaming) return;
 
+    // Stop active speech if switching language mid-playback
+    if (speech.activeId === target.id) {
+      speech.stop();
+    }
+
+    if (target.originalLang === targetLang) {
+      setMessages((prev) =>
+        prev.map((m, i) =>
+          i === msgIndex
+            ? { ...m, activeViewLang: targetLang, translationError: undefined }
+            : m
+        )
+      );
+      return;
+    }
+
     const existingField =
       targetLang === 'hi'
         ? target.translationHi
@@ -655,17 +835,26 @@ export const SurveyGptPage: React.FC = () => {
 
     if (existingField) {
       setMessages((prev) =>
-        prev.map((m, i) => (i === msgIndex ? { ...m, activeViewLang: targetLang } : m))
+        prev.map((m, i) =>
+          i === msgIndex
+            ? { ...m, activeViewLang: targetLang, translationError: undefined }
+            : m
+        )
       );
       return;
     }
 
     setMessages((prev) =>
-      prev.map((m, i) => (i === msgIndex ? { ...m, translating: true } : m))
+      prev.map((m, i) =>
+        i === msgIndex ? { ...m, translating: true, translationError: undefined } : m
+      )
     );
 
     try {
       const { translatedText, cached } = await translateContentCached(target.text, targetLang);
+      if (!translatedText || !translatedText.trim()) {
+        throw new Error(`Could not translate to ${targetLang.toUpperCase()}. Please try again.`);
+      }
       const fieldKey =
         targetLang === 'hi'
           ? 'translationHi'
@@ -676,7 +865,13 @@ export const SurveyGptPage: React.FC = () => {
       setMessages((prev) =>
         prev.map((m, i) =>
           i === msgIndex
-            ? { ...m, [fieldKey]: translatedText, activeViewLang: targetLang, translating: false }
+            ? {
+                ...m,
+                [fieldKey]: translatedText,
+                activeViewLang: targetLang,
+                translating: false,
+                translationError: undefined,
+              }
             : m
         )
       );
@@ -692,15 +887,21 @@ export const SurveyGptPage: React.FC = () => {
 
       pushToast(
         cached
-          ? `Loaded instant cached ${targetLang.toUpperCase()} translation.`
+          ? `Loaded cached ${targetLang.toUpperCase()} translation.`
           : `Translated reply to ${targetLang.toUpperCase()}.`,
         'success'
       );
     } catch (err) {
+      const errMsg =
+        err instanceof Error
+          ? err.message
+          : `Translation to ${targetLang.toUpperCase()} failed. Please try again.`;
       setMessages((prev) =>
-        prev.map((m, i) => (i === msgIndex ? { ...m, translating: false } : m))
+        prev.map((m, i) =>
+          i === msgIndex ? { ...m, translating: false, translationError: errMsg } : m
+        )
       );
-      pushToast(err instanceof Error ? err.message : 'Translation failed.', 'error');
+      pushToast(errMsg, 'error');
     }
   };
 
@@ -804,14 +1005,19 @@ export const SurveyGptPage: React.FC = () => {
                       <button
                         key={s.id}
                         type="button"
-                        onClick={() => setActiveConversationId(s.id)}
+                        onClick={() => {
+                          speech.stop();
+                          setActiveConversationId(s.id);
+                          setShowScrollLatest(false);
+                          isNearBottomRef.current = true;
+                        }}
                         className={`w-full flex items-center gap-2 rounded-md px-2.5 py-2 text-left text-xs truncate transition-colors ${
                           activeConversationId === s.id
                             ? 'bg-navy text-paper font-semibold'
                             : 'text-ink-muted hover:bg-paper-warm hover:text-navy'
                         }`}
                       >
-                        <MessageSquare className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                        <MessageSquare className="w-3.5 h-3.5 shrink-0 opacity-85" />
                         <span className="truncate">{s.title}</span>
                       </button>
                     ))}
@@ -822,31 +1028,65 @@ export const SurveyGptPage: React.FC = () => {
           </aside>
 
           {/* Main Chat Workspace */}
-          <div className="lg:col-span-9 rounded-2xl border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] shadow-sm dark:shadow-sheet flex flex-col h-[70vh] min-h-[520px] overflow-hidden">
-            {/* Active Agent Banner */}
-            <div className="px-4 py-3 border-b border-[#DCCCB4] dark:border-[#242424] bg-[#EDE3D0] dark:bg-[#050505] text-[#241A12] dark:text-white flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="h-8 w-8 rounded-lg bg-[#8C5828] dark:bg-gradient-to-br dark:from-[#168BFF] dark:to-[#00C8FF] flex items-center justify-center">
+          <div className="lg:col-span-9 rounded-2xl border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] shadow-sm dark:shadow-sheet flex flex-col h-[calc(100dvh-11rem)] sm:h-[72vh] min-h-[500px] max-h-[820px] overflow-hidden">
+            {/* Active Agent Banner + Direct Language Selector */}
+            <div className="px-3.5 sm:px-4 py-3 border-b border-[#DCCCB4] dark:border-[#242424] bg-[#EDE3D0] dark:bg-[#050505] text-[#241A12] dark:text-white flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="h-8 w-8 rounded-lg bg-[#8C5828] dark:bg-gradient-to-br dark:from-[#168BFF] dark:to-[#00C8FF] flex items-center justify-center shrink-0">
                   <Bot className="w-4 h-4 text-white" />
                 </div>
-                <div>
-                  <p className="font-display text-sm font-bold leading-tight">
+                <div className="min-w-0">
+                  <p className="font-display text-sm font-bold leading-tight truncate">
                     {AGENT_METADATA[requestedAgent].label}
                   </p>
-                  <p className="text-[11px] text-[#614F3D] dark:text-[#A1A1AA]">
-                    KB ({kbCount}+ docs) · Streaming enabled ·{' '}
+                  <p className="text-[11px] text-[#614F3D] dark:text-[#A1A1AA] truncate">
+                    KB ({kbCount}+ docs) ·{' '}
                     {projectContext ? 'Verified project context active' : 'Public knowledge mode'}
                   </p>
                 </div>
               </div>
-              <span className="hidden sm:inline-flex items-center gap-1 rounded-md border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#111111] px-2.5 py-1 text-[10px] font-semibold text-[#614F3D] dark:text-[#A1A1AA]">
-                <CheckCircle2 className="w-3 h-3 text-[#8C5828] dark:text-[#00C8FF]" />
-                Human verification enforced
-              </span>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Clean EN / HI / MR pill switcher inside SurveyX AI */}
+                <div
+                  role="group"
+                  aria-label="SurveyX AI response language"
+                  className="inline-flex items-center gap-1 rounded-full border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#0A0A0A] px-2 py-1 shadow-sm"
+                >
+                  <Languages className="w-3.5 h-3.5 text-[#8C5828] dark:text-[#00C8FF] ml-0.5 mr-0.5 shrink-0" />
+                  {AI_LANG_OPTIONS.map((opt) => {
+                    const active = aiLang === opt.code;
+                    return (
+                      <button
+                        key={opt.code}
+                        type="button"
+                        onClick={() => handleSelectAiLanguage(opt.code)}
+                        className={`rounded-full px-2.5 py-1 text-[11px] font-bold transition-colors ${
+                          active
+                            ? 'bg-[#181411] dark:bg-[#168BFF] text-white'
+                            : 'text-[#5A4839] dark:text-[#A1A1AA] hover:text-[#181411] dark:hover:text-white'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <span className="hidden xl:inline-flex items-center gap-1 rounded-md border border-[#DCCCB4] dark:border-[#242424] bg-[#FCF8F0] dark:bg-[#111111] px-2.5 py-1 text-[10px] font-semibold text-[#614F3D] dark:text-[#A1A1AA]">
+                  <CheckCircle2 className="w-3 h-3 text-[#8C5828] dark:text-[#00C8FF]" />
+                  Human verification enforced
+                </span>
+              </div>
             </div>
 
-            {/* Messages */}
-            <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 bg-[#F6EFE2]/80 dark:bg-[#000000] bg-coord-grid">
+            {/* Messages Container (scroll strictly isolated inside this element) */}
+            <div className="relative flex-1 min-h-0 flex flex-col">
+              <div
+                ref={chatScrollRef}
+                onScroll={handleChatScroll}
+                className="flex-1 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4 bg-[#F6EFE2]/80 dark:bg-[#000000] bg-coord-grid"
+              >
               {messages.length === 0 ? (
                 <div className="max-w-xl mx-auto text-center py-8 space-y-5">
                   <div className="inline-flex h-12 w-12 items-center justify-center rounded-xl border border-[#8C5828]/40 dark:border-[#168BFF]/40 bg-[#FCF8F0] dark:bg-[#0A0A0A] text-[#8C5828] dark:text-[#00C8FF] shadow-sm">
@@ -919,77 +1159,152 @@ export const SurveyGptPage: React.FC = () => {
                                 </span>
                               ) : null}
                             </span>
-                            {m.requiresHumanVerification && (
-                              <span className="inline-flex items-center gap-1 rounded bg-[#8C5828]/15 dark:bg-[#168BFF]/15 px-1.5 py-0.5 text-[10px] font-bold text-[#8C5828] dark:text-[#00C8FF]">
-                                <ShieldAlert className="w-3 h-3" /> Pending human verification
-                              </span>
-                            )}
                           </div>
                         )}
 
                         {!isUser && m.streaming && !m.text ? (
-                          <div className="flex items-center gap-2 py-1 text-xs text-[#614F3D] dark:text-[#A1A1AA]">
-                            <span className="inline-flex gap-1 items-center">
+                          <div className="flex items-center gap-2.5 py-1 text-xs font-medium text-[#5A4839] dark:text-[#D4D4D8]">
+                            <span className="inline-flex gap-1 items-center shrink-0">
                               <span className="w-1.5 h-1.5 rounded-full bg-[#8C5828] dark:bg-[#168BFF] animate-bounce" />
                               <span className="w-1.5 h-1.5 rounded-full bg-[#8C5828] dark:bg-[#168BFF] animate-bounce [animation-delay:120ms]" />
                               <span className="w-1.5 h-1.5 rounded-full bg-[#8C5828] dark:bg-[#168BFF] animate-bounce [animation-delay:240ms]" />
                             </span>
                             <span>
-                              {streamStage === 'routing'
-                                ? 'Selecting best specialist agent…'
-                                : 'Drafting surveying response…'}
+                              {streamStage === 'preparing'
+                                ? 'Preparing your surveying recommendation...'
+                                : 'SurveyX AI is thinking...'}
                             </span>
                           </div>
                         ) : isUser ? (
-                          <div lang={m.activeViewLang || locale} className="whitespace-pre-wrap break-words text-[13px] leading-relaxed">
+                          <div lang={m.activeViewLang || m.originalLang || aiLang} className="whitespace-pre-wrap break-words text-[13px] leading-relaxed">
                             {m.text}
                           </div>
                         ) : (
                           <div>
-                            <CleanAiMessage text={getDisplayedText(m)} lang={m.activeViewLang || locale} />
+                            <CleanAiMessage text={getDisplayedText(m)} lang={m.activeViewLang || m.originalLang || aiLang} />
                             {m.streaming && (
-                              <span className="inline-block w-1.5 h-3.5 ml-1 align-middle bg-[#8C5828] dark:bg-[#00C8FF] animate-pulse" />
+                              <span className="inline-flex items-center gap-1.5 mt-1.5 text-[10px] font-semibold text-[#8C5828] dark:text-[#00C8FF]">
+                                <span className="inline-block w-1.5 h-3.5 bg-[#8C5828] dark:bg-[#00C8FF] animate-pulse" />
+                                Generating response...
+                              </span>
                             )}
                           </div>
                         )}
 
-                        {!isUser && !m.streaming && m.text && (
-                          <div className="mt-3 pt-2 border-t border-gridline flex flex-wrap items-center justify-between gap-2 text-[11px]">
-                            <div className="inline-flex items-center gap-1">
-                              <Languages className="w-3.5 h-3.5 text-ink-subtle mr-1" />
-                              {([
-                                { code: 'en', label: 'EN' },
-                                { code: 'hi', label: 'हिन्दी' },
-                                { code: 'mr', label: 'मराठी' },
-                              ] as Array<{ code: LocaleCode; label: string }>).map((lang) => (
-                                <button
-                                  key={lang.code}
-                                  type="button"
-                                  disabled={m.translating}
-                                  onClick={() => void handleTranslateMessage(idx, lang.code)}
-                                  className={`px-2 py-0.5 rounded font-semibold transition-colors ${
-                                    m.activeViewLang === lang.code
-                                      ? 'bg-navy text-paper'
-                                      : 'bg-paper text-ink-muted hover:text-navy'
-                                  }`}
-                                >
-                                  {lang.label}
-                                </button>
-                              ))}
-                              {m.translating && <Loader2 className="w-3 h-3 animate-spin text-peg ml-1" />}
+                        {!isUser && !m.streaming && m.text && (() => {
+                          const msgLang: LocaleCode = m.activeViewLang || m.originalLang || aiLang;
+                          const isSpeakingThis = speech.activeId === m.id && speech.status === 'speaking';
+                          const isPausedThis = speech.activeId === m.id && speech.status === 'paused';
+                          const isActiveThis = isSpeakingThis || isPausedThis;
+
+                          return (
+                            <div className="mt-3 pt-2.5 border-t border-[#DCCCB4] dark:border-[#242424] space-y-2 text-[11px]">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div className="inline-flex flex-wrap items-center gap-1">
+                                  <Languages className="w-3.5 h-3.5 text-[#8C5828] dark:text-[#00C8FF] mr-0.5 shrink-0" />
+                                  {AI_LANG_OPTIONS.map((lang) => {
+                                    const activeLang = (m.activeViewLang || m.originalLang || aiLang) === lang.code;
+                                    return (
+                                      <button
+                                        key={lang.code}
+                                        type="button"
+                                        disabled={m.translating}
+                                        onClick={() => void handleTranslateMessage(idx, lang.code)}
+                                        className={`px-2 py-0.5 rounded-md font-semibold transition-colors ${
+                                          activeLang
+                                            ? 'bg-[#181411] dark:bg-[#168BFF] text-white'
+                                            : 'bg-[#EDE3D0] dark:bg-[#18181B] text-[#4A3B2D] dark:text-[#D4D4D8] hover:text-[#181411] dark:hover:text-white'
+                                        }`}
+                                      >
+                                        {lang.shortLabel}
+                                      </button>
+                                    );
+                                  })}
+                                  {m.translating && (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#8C5828] dark:text-[#00C8FF] ml-1" />
+                                  )}
+                                </div>
+
+                                {!isActiveThis ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => speakMessage(m.id, getDisplayedText(m), msgLang)}
+                                    className="inline-flex items-center gap-1.5 rounded-md border border-[#DCCCB4] dark:border-[#242424] bg-[#EDE3D0]/80 dark:bg-[#141418] px-2.5 py-1 font-semibold text-[#241A12] dark:text-white hover:border-[#8C5828] dark:hover:border-[#168BFF] transition-colors"
+                                    title="Read aloud"
+                                  >
+                                    <Volume2 className="w-3.5 h-3.5 text-[#8C5828] dark:text-[#00C8FF]" />
+                                    <span>Speak</span>
+                                  </button>
+                                ) : (
+                                  <div className="inline-flex flex-wrap items-center gap-1.5 rounded-lg border border-[#8C5828]/45 dark:border-[#168BFF]/45 bg-[#EDE3D0] dark:bg-[#141418] px-2 py-1">
+                                    <span
+                                      className="inline-flex items-center gap-1 font-bold text-[#8C5828] dark:text-[#00C8FF]"
+                                      title={speech.activeVoiceLabel}
+                                    >
+                                      <Volume2
+                                        className={`w-3.5 h-3.5 ${isSpeakingThis ? 'animate-pulse' : ''}`}
+                                      />
+                                      <span className="text-[10px]">
+                                        {isSpeakingThis ? 'Speaking' : 'Paused'}
+                                      </span>
+                                    </span>
+
+                                    {isSpeakingThis ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => speech.pause()}
+                                        className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-semibold text-[#181411] dark:text-white hover:bg-[#DCCCB4]/60 dark:hover:bg-white/10"
+                                        title="Pause reading"
+                                      >
+                                        <Pause className="w-3 h-3" /> Pause
+                                      </button>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        onClick={() => speech.resume()}
+                                        className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-semibold text-[#181411] dark:text-white hover:bg-[#DCCCB4]/60 dark:hover:bg-white/10"
+                                        title="Resume reading"
+                                      >
+                                        <Play className="w-3 h-3" /> Resume
+                                      </button>
+                                    )}
+
+                                    <button
+                                      type="button"
+                                      onClick={() => speech.stop()}
+                                      className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-semibold text-[#8C5828] dark:text-[#00C8FF] hover:bg-[#DCCCB4]/60 dark:hover:bg-white/10"
+                                      title="Stop reading"
+                                    >
+                                      <Square className="w-2.5 h-2.5 fill-current" /> Stop
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      onClick={() => speech.replay()}
+                                      className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 font-semibold text-[#181411] dark:text-white hover:bg-[#DCCCB4]/60 dark:hover:bg-white/10"
+                                      title="Replay from start"
+                                    >
+                                      <RotateCcw className="w-3 h-3" /> Replay
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+
+                              {isActiveThis && speech.usingFallbackVoice && (
+                                <p className="text-[10px] text-[#6E5A49] dark:text-[#A1A1AA]">
+                                  Voice note: {speech.activeVoiceLabel}
+                                </p>
+                              )}
+
+                              {m.translationError && (
+                                <p className="flex items-center gap-1.5 text-[11px] font-medium text-red-700 dark:text-red-400">
+                                  <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                                  <span>{m.translationError}</span>
+                                </p>
+                              )}
                             </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                speakText(getDisplayedText(m), m.activeViewLang || locale)
-                              }
-                              className="inline-flex items-center gap-1 text-ink-muted hover:text-navy font-medium"
-                              title="Read aloud"
-                            >
-                              <Volume2 className="w-3.5 h-3.5" /> Speak
-                            </button>
-                          </div>
-                        )}
+                          );
+                        })()}
                       </div>
                     </div>
                   );
@@ -1028,11 +1343,22 @@ export const SurveyGptPage: React.FC = () => {
                   </div>
                 </div>
               )}
-              <div ref={endRef} />
+              </div>
+
+              {showScrollLatest && (
+                <button
+                  type="button"
+                  onClick={scrollToLatestMessage}
+                  className="absolute bottom-3 right-3 sm:right-4 z-10 inline-flex items-center gap-1.5 rounded-full border border-[#DCCCB4] dark:border-[#168BFF]/50 bg-[#181411] dark:bg-[#168BFF] px-3 py-1.5 text-[11px] font-bold text-white shadow-md hover:opacity-95 transition-opacity"
+                >
+                  <ArrowDown className="w-3.5 h-3.5" />
+                  Scroll to Latest
+                </button>
+              )}
             </div>
 
             {/* Composer */}
-            <div className="p-3 sm:p-4 bg-paper border-t border-gridline space-y-2">
+            <div className="p-3 sm:p-4 bg-[#FCF8F0] dark:bg-[#0A0A0A] border-t border-[#DCCCB4] dark:border-[#242424] space-y-2 shrink-0">
               {attachment && (
                 <div className="inline-flex items-center gap-2 rounded-md border border-contour bg-contour-pale px-3 py-1.5 text-xs font-medium text-navy">
                   <Paperclip className="w-3.5 h-3.5 text-contour" />

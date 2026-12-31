@@ -8,7 +8,7 @@ export interface EquipmentPhotoSlide {
 }
 
 export interface EquipmentInstrumentConfig {
-  id: 'leica' | 'trimble';
+  id: 'sokkia' | 'leica' | 'trimble';
   name: string;
   shortName: string;
   subtitle: string;
@@ -20,11 +20,29 @@ export interface EquipmentInstrumentConfig {
 }
 
 export interface EquipmentShowcaseConfig {
+  sokkia: EquipmentInstrumentConfig;
   leica: EquipmentInstrumentConfig;
   trimble: EquipmentInstrumentConfig;
 }
 
+export const DEFAULT_SOKKIA_PHOTOS: EquipmentPhotoSlide[] = [
+  {
+    id: 'sokkia-1',
+    url: '/assets/aistudio/Meshy_AI_Sokkia_Auto_Level_Set_on_Pedestal_c75f6470.png',
+    title: 'SOKKIA Auto Level Complete Set',
+    caption: 'Studio view of SOKKIA optical Auto Level on heavy-duty aluminum/yellow tripod with graduated E-staff and orange hard carrying case.',
+    isStudio: true,
+  },
+];
+
 export const DEFAULT_LEICA_PHOTOS: EquipmentPhotoSlide[] = [
+  {
+    id: 'leica-studio-ref',
+    url: '/assets/aistudio/Meshy_AI_Leica_Station_on_Red_Leica_Base_46655451.png',
+    title: 'Leica Robotic Total Station — Studio Pedestal',
+    caption: 'High-resolution studio reference of Leica Total Station mounted on yellow & red survey tripod on branded Leica pedestal.',
+    isStudio: true,
+  },
   {
     id: 'leica-1',
     url: '/assets/aistudio/leica-ts02_0f23e624.jpg',
@@ -71,6 +89,13 @@ export const DEFAULT_LEICA_PHOTOS: EquipmentPhotoSlide[] = [
 ];
 
 export const DEFAULT_TRIMBLE_PHOTOS: EquipmentPhotoSlide[] = [
+  {
+    id: 'trimble-studio-ref',
+    url: '/assets/aistudio/Meshy_AI_Survey_Equipment_Diorama_Concept_a84ca781.png',
+    title: 'Trimble GNSS Base & Rover — Studio Diorama',
+    caption: 'Studio reference of Trimble yellow GNSS base receiver on tripod beside carbon-fiber rover pole with R12i-class head.',
+    isStudio: true,
+  },
   {
     id: 'trimble-1',
     url: '/assets/aistudio/trimble-dgps_998f78ce.png',
@@ -120,6 +145,16 @@ export const DEFAULT_TRIMBLE_PHOTOS: EquipmentPhotoSlide[] = [
 ];
 
 export const DEFAULT_EQUIPMENT_SHOWCASE: EquipmentShowcaseConfig = {
+  sokkia: {
+    id: 'sokkia',
+    name: 'SOKKIA Auto Level Set',
+    shortName: 'SOKKIA Level',
+    subtitle: 'Automatic optical levelling for road profiles, canal sections, drainage gradients & site benchmark transfer.',
+    highlightSpecs: ['Compensated optical axis', 'E-pattern graduated staff', 'Heavy-duty aluminum tripod'],
+    photos: DEFAULT_SOKKIA_PHOTOS,
+    enable3DModel: false,
+    model3DUrl: '',
+  },
   leica: {
     id: 'leica',
     name: 'Leica Total Station',
@@ -157,6 +192,14 @@ export function getEffectiveEquipmentShowcase(
   };
 
   return {
+    sokkia: {
+      ...DEFAULT_EQUIPMENT_SHOWCASE.sokkia,
+      ...(override?.sokkia || {}),
+      id: 'sokkia',
+      photos: safePhotos(override?.sokkia?.photos, DEFAULT_SOKKIA_PHOTOS),
+      enable3DModel: Boolean(override?.sokkia?.enable3DModel && override?.sokkia?.model3DUrl?.trim()),
+      model3DUrl: override?.sokkia?.model3DUrl?.trim() || '',
+    },
     leica: {
       ...DEFAULT_EQUIPMENT_SHOWCASE.leica,
       ...(override?.leica || {}),

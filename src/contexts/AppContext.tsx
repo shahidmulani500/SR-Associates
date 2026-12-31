@@ -65,14 +65,14 @@ const DEFAULT_USER_SETTINGS = (uid: string): UserSettings => ({
 });
 
 const DEFAULT_CMS_CONFIG: CmsSiteConfig = {
-  heroEyebrow: 'DAUND · PUNE DISTRICT · PRIVATE LAND SURVEYORS',
+  heroEyebrow: 'GANESH PETH, PUNE · MAHARASHTRA · PRIVATE LAND SURVEYORS',
   heroHeadline: 'Precision Land Surveying. From Field to Verified Drawing.',
   heroSubheadline:
     'Boundary demarcation, contour mapping, layout marking, road & canal levelling, and GIS deliverables executed with Trimble GPS R12i GNSS/RTK and Leica Total Station 16.',
   heroPrimaryCta: 'Get a Free Quote',
   heroSecondaryCta: 'Explore Our Work',
   heroMetaNote:
-    'Amir Mulani & Team · Roshan Manzil, Patil Chowk, Lingali, Daund · Mon–Sun 9 AM – 6 PM',
+    'Amir Mulani & Team · Ganesh Peth, Pune, Maharashtra, 411002 · Mon–Sun 9 AM – 6 PM',
   heroImage: '/assets/aistudio/ts10_1f19a925.jpg',
   heroSecondaryImage: '/assets/aistudio/rover_0f531264.jpg',
   galleryTitle: 'Explore Our Surveying Work',

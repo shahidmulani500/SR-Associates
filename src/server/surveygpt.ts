@@ -170,8 +170,8 @@ async function buildKnowledgeSnapshot(): Promise<CachedKnowledgeSnapshot> {
   const companySummary = [
     `Company: ${co?.companyName || 'S.R. Associates'} — ${co?.tagline || 'From Field to Drawing'}`,
     `Owner & Contact: ${co?.ownerName || 'Amir Mulani'} | Phone: ${co?.phone || '+91 99757 65600'} | Email: ${co?.email || 'srassociatesdaund@gmail.com'}`,
-    `Office: ${co?.address || 'Roshan Manzil, Patil Chowk, Lingali, Daund, Pune 413801, Maharashtra'}`,
-    `Service Area: ${co?.serviceArea || 'Daund, Baramati, Indapur, Shirur, Pune District & Maharashtra'}`,
+    `Office: ${co?.address || 'Ganesh Peth, Pune, Maharashtra, 411002'}`,
+    `Service Area: ${co?.serviceArea || 'Pune, Daund, Baramati, Indapur, Shirur & Maharashtra'}`,
     `Working Hours: ${openHoursStr}`,
     `Team: ${teamStr}`,
     `Notice: ${co?.disclaimer || 'Private surveys provide technical mapping/measurement and do not replace official TILR / Bhumi Abhilekh surveys.'}`,
@@ -557,10 +557,18 @@ function buildAgentSystemPrompt(params: {
 
   const langDirective =
     params.language === 'mr'
-      ? 'LANGUAGE REQUIREMENT: Write your entire response in natural Marathi (मराठी), keeping technical terms (Total Station, GNSS/RTK, Trimble GPS R12i, Leica TS16, GeoJSON, KML, 7/12, TILR, CAD/DXF), phone numbers, project IDs, and coordinates in English/digits.'
+      ? [
+          'LANGUAGE REQUIREMENT (CRITICAL): Generate your ENTIRE response directly in natural, everyday Marathi (मराठी) suitable for clients in Maharashtra — do NOT write in English first and do NOT do literal word-for-word translation.',
+          'Use short, clear sentences, plain Marathi headings ending with a colon (e.g. "सारांश:", "पुढील पायऱ्या:", "आवश्यक कागदपत्रे:"), numbered steps (1. 2. 3.), and practical land-surveying examples (like a 20 guntha farm plot or boundary demarcation in Daund/Pune).',
+          'Keep standard technical terms, equipment names, codes, numbers, phone numbers, and coordinates in English/digits: Leica, Trimble, GNSS, GPS, RTK, Total Station, GIS, Auto Level, GeoJSON, KML, 7/12, TILR, CAD/DXF, TS16, R12i, +91 99757 65600.',
+        ].join(' ')
       : params.language === 'hi'
-      ? 'LANGUAGE REQUIREMENT: Write your entire response in natural Hindi (हिन्दी), keeping technical terms (Total Station, GNSS/RTK, Trimble GPS R12i, Leica TS16, GeoJSON, KML, 7/12, TILR, CAD/DXF), phone numbers, project IDs, and coordinates in English/digits.'
-      : 'LANGUAGE REQUIREMENT: Respond in clear, concise, professional English.';
+      ? [
+          'LANGUAGE REQUIREMENT (CRITICAL): Generate your ENTIRE response directly in natural, easy-to-understand Hindi (हिन्दी) suitable for clients in India — do NOT write in English first and do NOT do literal word-for-word translation.',
+          'Use short, clear sentences, plain Hindi headings ending with a colon (e.g. "सारांश:", "अगले कदम:", "आवश्यक दस्तावेज़:"), numbered steps (1. 2. 3.), and practical land-surveying examples (like a 20 guntha plot boundary survey or layout marking).',
+          'Keep standard technical terms, equipment names, codes, numbers, phone numbers, and coordinates in English/digits: Leica, Trimble, GNSS, GPS, RTK, Total Station, GIS, Auto Level, GeoJSON, KML, 7/12, TILR, CAD/DXF, TS16, R12i, +91 99757 65600.',
+        ].join(' ')
+      : 'LANGUAGE REQUIREMENT: Generate your response in clear, simple, concise English (friendly for Indian clients). Use short sentences, plain section headings ending with a colon, numbered steps, and practical land-surveying examples where helpful.';
 
   return [
     roleGuides[params.primary],

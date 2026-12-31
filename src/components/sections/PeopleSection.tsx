@@ -31,6 +31,13 @@ import { BUSINESS_CONFIG, buildWhatsAppLink } from '../../config/business';
 import { trackEvent } from '../../lib/analytics';
 import { apiFetch } from '../../lib/api';
 import { useApp } from '../../contexts/AppContext';
+import {
+  DEFAULT_HERO_INTRO_CMS,
+  fetchControlModule,
+  getModuleSync,
+  subscribeControlUpdates,
+} from '../../lib/websiteControlCentre';
+import type { HeroIntroCmsConfig } from '../../types/cmsControl';
 import type { LocaleBundle } from '../../content';
 import type { WebsiteSectionPlacement } from '../../types/platform';
 
@@ -63,19 +70,38 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({
   gallerySection = ['about', 'team'],
   fullPage = false,
 }) => {
-  const { businessSettings, cmsSections } = useApp();
+  const { businessSettings, cmsSections, isAdmin, cmsPreviewMode } = useApp();
+  const mode = isAdmin && cmsPreviewMode === 'draft' ? 'draft' : 'published';
   const { memberId } = useParams<{ memberId?: string }>();
   const navigate = useNavigate();
 
   const [dbTeam, setDbTeam] = useState<PublicTeamMemberProfile[]>([]);
   const [selectedMember, setSelectedMember] = useState<PublicTeamMemberProfile | null>(null);
+  const [heroIntro, setHeroIntro] = useState<HeroIntroCmsConfig>(
+    () => getModuleSync('hero_intro', mode) || DEFAULT_HERO_INTRO_CMS
+  );
+
+  useEffect(() => {
+    void fetchControlModule('hero_intro', { mode }).then((cfg) => {
+      if (cfg) setHeroIntro(cfg);
+    });
+    return subscribeControlUpdates((k) => {
+      if (k === 'hero_intro' || k === 'all') {
+        void fetchControlModule('hero_intro', { mode, force: true }).then((cfg) => {
+          if (cfg) setHeroIntro(cfg);
+        });
+      }
+    });
+  }, [mode]);
 
   useEffect(() => {
     let active = true;
     apiFetch<{ team: PublicTeamMemberProfile[] }>('/api/public/team')
       .then((res) => {
         if (active && Array.isArray(res.team)) {
-          setDbTeam(res.team);
+          setDbTeam(
+            [...res.team].sort((a, b) => ((a as { sortOrder?: number }).sortOrder ?? 999) - ((b as { sortOrder?: number }).sortOrder ?? 999))
+          );
         }
       })
       .catch(() => undefined);
@@ -83,7 +109,11 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({
     const onRealtime = () => {
       apiFetch<{ team: PublicTeamMemberProfile[] }>('/api/public/team')
         .then((res) => {
-          if (active && Array.isArray(res.team)) setDbTeam(res.team);
+          if (active && Array.isArray(res.team)) {
+            setDbTeam(
+              [...res.team].sort((a, b) => ((a as { sortOrder?: number }).sortOrder ?? 999) - ((b as { sortOrder?: number }).sortOrder ?? 999))
+            );
+          }
         })
         .catch(() => undefined);
     };
@@ -146,6 +176,7 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({
   const teamOverride = findCms(['team', 'meet-our-team']);
   const approachOverride = findCms(['professional-approach', 'approach', 'our-professional-approach']);
 
+  const companyIntro = heroIntro.companyIntro || DEFAULT_HERO_INTRO_CMS.companyIntro;
   const companyName = businessSettings.companyName || BUSINESS_CONFIG.brandName;
   const companyTagline = businessSettings.tagline || BUSINESS_CONFIG.tagline;
   const companyAddress = businessSettings.address || BUSINESS_CONFIG.officeAddress;
@@ -217,81 +248,117 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({
           </div>
 
           {/* 1. About SR ASSOCIATES */}
-          <section id="about-sr" className="scroll-mt-32 py-14 lg:py-20 border-b border-[#EAD8C5] dark:border-[#242424]">
-            <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-              <SectionHeader
-                eyebrow={aboutOverride?.eyebrow || 'TEAM & COMPANY PROFILE'}
-                title={aboutOverride?.title || 'About SR ASSOCIATES'}
-                subtitle={
-                  aboutOverride?.subtitle ||
-                  'Trusted private land surveying specialists delivering precise field measurements, boundary clarity, and engineering-ready drawings across Daund and Pune district.'
-                }
-              />
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-                <div className="lg:col-span-7 rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-6 sm:p-8 space-y-4 shadow-sm">
-                  <p className="text-sm sm:text-base text-[#1C1612] dark:text-white/90 leading-relaxed whitespace-pre-line">
-                    {aboutOverride?.body ||
-                      `${companyName} is a dedicated land surveying practice headquartered in Daund, Pune. Led by ${BUSINESS_CONFIG.owner.name} and an experienced field crew, we support farmers, landowners, architects, builders, and civil contractors with dependable technical survey data.`}
-                  </p>
-                  <p className="text-sm text-[#6E5A49] dark:text-[#A1A1AA] leading-relaxed">
-                    From residential plot demarcation to multi-acre contour mapping and road alignment levelling, we combine modern GNSS/RTK and robotic Total Station technology with transparent communication in English, Marathi, and Hindi.
-                  </p>
-                  <div className="flex flex-wrap gap-3 pt-2">
-                    <Link
-                      to="/contact"
-                      className="inline-flex items-center gap-2 rounded-xl bg-[#181411] hover:bg-[#2C241E] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-5 py-2.5 text-xs sm:text-sm font-semibold text-white transition-colors"
-                    >
-                      Request a Survey <ArrowRight className="w-4 h-4 text-[#D49B2A] dark:text-white" />
-                    </Link>
-                    <Link
-                      to="/projects"
-                      className="inline-flex items-center gap-2 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6] dark:bg-[#111111] px-5 py-2.5 text-xs sm:text-sm font-semibold text-[#181411] dark:text-white hover:border-[#D49B2A] transition-colors"
-                    >
-                      View Projects
-                    </Link>
-                  </div>
-                </div>
-
-                <div className="lg:col-span-5 rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6]/75 dark:bg-[#050505] p-6 sm:p-8 flex flex-col justify-between gap-4">
-                  <div className="space-y-3">
-                    <p className="font-display text-xs font-bold uppercase tracking-[0.18em] text-[#B47B1B] dark:text-[#00C8FF]">
-                      At a Glance
+          {companyIntro.visible !== false && (
+            <section id="about-sr" className="scroll-mt-32 py-14 lg:py-20 border-b border-[#EAD8C5] dark:border-[#242424]">
+              <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+                <SectionHeader
+                  eyebrow={aboutOverride?.eyebrow || companyIntro.eyebrow || 'TEAM & COMPANY PROFILE'}
+                  title={aboutOverride?.title || companyIntro.heading || 'About SR ASSOCIATES'}
+                  subtitle={
+                    aboutOverride?.subtitle ||
+                    'Trusted private land surveying specialists delivering precise field measurements, boundary clarity, and engineering-ready drawings across Pune and Maharashtra.'
+                  }
+                />
+                <div
+                  className={
+                    companyIntro.layout === 'centered'
+                      ? 'space-y-6 max-w-4xl mx-auto'
+                      : 'grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch'
+                  }
+                >
+                  <div className="lg:col-span-7 rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-6 sm:p-8 space-y-5 shadow-sm">
+                    <p className="text-sm sm:text-base text-[#1C1612] dark:text-white/90 leading-relaxed whitespace-pre-line">
+                      {aboutOverride?.body ||
+                        companyIntro.description ||
+                        `${companyName} is a dedicated land surveying practice headquartered in Ganesh Peth, Pune, Maharashtra, 411002. Led by ${BUSINESS_CONFIG.owner.name} and an experienced field crew, we support farmers, landowners, architects, builders, and civil contractors with dependable technical survey data.`}
                     </p>
-                    <dl className="space-y-3 text-sm">
-                      <div className="flex items-start gap-2.5">
-                        <Building2 className="w-4 h-4 text-[#B47B1B] dark:text-[#168BFF] shrink-0 mt-0.5" />
-                        <div>
-                          <dt className="text-[11px] font-semibold uppercase tracking-wider text-[#8E7763]">Organization</dt>
-                          <dd className="font-semibold text-[#181411] dark:text-white">{companyName}</dd>
-                        </div>
+                    {Array.isArray(companyIntro.highlights) && companyIntro.highlights.length > 0 && (
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
+                        {companyIntro.highlights.map((h) => (
+                          <div
+                            key={h.id}
+                            className="rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3.5 py-2.5"
+                          >
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-[#8E7763] dark:text-[#A1A1AA]">
+                              {h.label}
+                            </p>
+                            <p className="text-xs font-bold text-[#181411] dark:text-white mt-0.5">
+                              {h.value}
+                            </p>
+                          </div>
+                        ))}
                       </div>
-                      <div className="flex items-start gap-2.5">
-                        <MapPin className="w-4 h-4 text-[#B47B1B] dark:text-[#168BFF] shrink-0 mt-0.5" />
-                        <div>
-                          <dt className="text-[11px] font-semibold uppercase tracking-wider text-[#8E7763]">Head Office</dt>
-                          <dd className="text-[#1C1612] dark:text-white/90">{companyAddress}</dd>
-                        </div>
+                    )}
+                    <div className="flex flex-wrap gap-3 pt-2">
+                      <Link
+                        to="/contact"
+                        className="inline-flex items-center gap-2 rounded-xl bg-[#181411] hover:bg-[#2C241E] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-5 py-2.5 text-xs sm:text-sm font-semibold text-white transition-colors"
+                      >
+                        Request a Survey <ArrowRight className="w-4 h-4 text-[#D49B2A] dark:text-white" />
+                      </Link>
+                      {companyIntro.ctaLabel && (
+                        <Link
+                          to={companyIntro.ctaLink || '/projects'}
+                          className="inline-flex items-center gap-2 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6] dark:bg-[#111111] px-5 py-2.5 text-xs sm:text-sm font-semibold text-[#181411] dark:text-white hover:border-[#D49B2A] transition-colors"
+                        >
+                          {companyIntro.ctaLabel}
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="lg:col-span-5 rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6]/75 dark:bg-[#050505] overflow-hidden flex flex-col justify-between">
+                    {companyIntro.imageUrl && (
+                      <div className="aspect-[16/10] w-full overflow-hidden border-b border-[#EAD8C5] dark:border-[#242424]">
+                        <img
+                          src={companyIntro.imageUrl}
+                          alt={companyIntro.imageAlt || companyName}
+                          loading="lazy"
+                          decoding="async"
+                          className="h-full w-full object-cover"
+                        />
                       </div>
-                      <div className="flex items-start gap-2.5">
-                        <Clock className="w-4 h-4 text-[#B47B1B] dark:text-[#168BFF] shrink-0 mt-0.5" />
-                        <div>
-                          <dt className="text-[11px] font-semibold uppercase tracking-wider text-[#8E7763]">Working Hours</dt>
-                          <dd className="text-[#1C1612] dark:text-white/90">{companyHours}</dd>
+                    )}
+                    <div className="p-6 sm:p-7 space-y-3">
+                      <p className="font-display text-xs font-bold uppercase tracking-[0.18em] text-[#B47B1B] dark:text-[#00C8FF]">
+                        At a Glance
+                      </p>
+                      <dl className="space-y-3 text-sm">
+                        <div className="flex items-start gap-2.5">
+                          <Building2 className="w-4 h-4 text-[#B47B1B] dark:text-[#168BFF] shrink-0 mt-0.5" />
+                          <div>
+                            <dt className="text-[11px] font-semibold uppercase tracking-wider text-[#8E7763]">Organization</dt>
+                            <dd className="font-semibold text-[#181411] dark:text-white">{companyName}</dd>
+                          </div>
                         </div>
-                      </div>
-                      <div className="flex items-start gap-2.5">
-                        <Phone className="w-4 h-4 text-[#B47B1B] dark:text-[#168BFF] shrink-0 mt-0.5" />
-                        <div>
-                          <dt className="text-[11px] font-semibold uppercase tracking-wider text-[#8E7763]">Direct Phone</dt>
-                          <dd className="font-semibold text-[#181411] dark:text-white tabular-nums">{companyPhone}</dd>
+                        <div className="flex items-start gap-2.5">
+                          <MapPin className="w-4 h-4 text-[#B47B1B] dark:text-[#168BFF] shrink-0 mt-0.5" />
+                          <div>
+                            <dt className="text-[11px] font-semibold uppercase tracking-wider text-[#8E7763]">Head Office</dt>
+                            <dd className="text-[#1C1612] dark:text-white/90">{companyAddress}</dd>
+                          </div>
                         </div>
-                      </div>
-                    </dl>
+                        <div className="flex items-start gap-2.5">
+                          <Clock className="w-4 h-4 text-[#B47B1B] dark:text-[#168BFF] shrink-0 mt-0.5" />
+                          <div>
+                            <dt className="text-[11px] font-semibold uppercase tracking-wider text-[#8E7763]">Working Hours</dt>
+                            <dd className="text-[#1C1612] dark:text-white/90">{companyHours}</dd>
+                          </div>
+                        </div>
+                        <div className="flex items-start gap-2.5">
+                          <Phone className="w-4 h-4 text-[#B47B1B] dark:text-[#168BFF] shrink-0 mt-0.5" />
+                          <div>
+                            <dt className="text-[11px] font-semibold uppercase tracking-wider text-[#8E7763]">Direct Phone</dt>
+                            <dd className="font-semibold text-[#181411] dark:text-white tabular-nums">{companyPhone}</dd>
+                          </div>
+                        </div>
+                      </dl>
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
-          </section>
+            </section>
+          )}
 
           {/* 2. Our Company */}
           <section id="our-company" className="scroll-mt-32 py-14 lg:py-16 bg-white dark:bg-[#050505] border-b border-[#EAD8C5] dark:border-[#242424]">
@@ -343,9 +410,12 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({
                   <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#FDF1E6] dark:bg-[#111111] border border-[#EAD8C5] dark:border-[#242424] text-[#B47B1B] dark:text-[#168BFF]">
                     <Target className="w-5 h-5" />
                   </div>
-                  <h3 className="font-display text-xl font-bold text-[#181411] dark:text-white">Our Mission</h3>
+                  <h3 className="font-display text-xl font-bold text-[#181411] dark:text-white">
+                    {companyIntro.missionHeading || 'Our Mission'}
+                  </h3>
                   <p className="text-sm text-[#6E5A49] dark:text-[#A1A1AA] leading-relaxed">
                     {missionOverride?.subtitle ||
+                      companyIntro.missionText ||
                       'To deliver accurate, transparent, and timely land surveying solutions using modern GNSS, Total Station, and digital GIS workflows — explained clearly so every landowner and engineer can build with confidence.'}
                   </p>
                 </div>
@@ -353,9 +423,12 @@ export const PeopleSection: React.FC<PeopleSectionProps> = ({
                   <div className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[#FDF1E6] dark:bg-[#111111] border border-[#EAD8C5] dark:border-[#242424] text-[#181411] dark:text-[#00C8FF]">
                     <Eye className="w-5 h-5" />
                   </div>
-                  <h3 className="font-display text-xl font-bold text-[#181411] dark:text-white">Our Vision</h3>
+                  <h3 className="font-display text-xl font-bold text-[#181411] dark:text-white">
+                    {companyIntro.visionHeading || 'Our Vision'}
+                  </h3>
                   <p className="text-sm text-[#6E5A49] dark:text-[#A1A1AA] leading-relaxed">
                     {missionOverride?.body ||
+                      companyIntro.visionText ||
                       'To set the regional standard for dependable private land surveying in Maharashtra by combining field precision, digital client transparency, and disciplined engineering integrity on every parcel we measure.'}
                   </p>
                 </div>

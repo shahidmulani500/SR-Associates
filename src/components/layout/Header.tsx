@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
-import { Menu, Phone, X, Sparkles, UserCheck, Shield, LogOut, Sun, Moon, Images, Smartphone, Settings } from 'lucide-react';
+import { Menu, Phone, X, Sparkles, UserCheck, Shield, LogOut, Sun, Moon, Images, Smartphone, Settings, Eye } from 'lucide-react';
 import { Logo } from '../ui/Logo';
 import { PWAInstallButton } from '../ui/PWAInstallButton';
 import { NotificationBell } from '../ui/NotificationBell';
@@ -8,6 +8,13 @@ import { LanguagePanel } from '../ui/LanguagePanel';
 import { BUSINESS_CONFIG } from '../../config/business';
 import { trackEvent } from '../../lib/analytics';
 import { useApp } from '../../contexts/AppContext';
+import {
+  DEFAULT_HEADER_FOOTER_CMS,
+  fetchControlModule,
+  getModuleSync,
+  subscribeControlUpdates,
+} from '../../lib/websiteControlCentre';
+import type { HeaderCmsConfig } from '../../types/cmsControl';
 import type { LocaleBundle, LocaleCode } from '../../content';
 
 interface HeaderProps {
@@ -16,18 +23,52 @@ interface HeaderProps {
   onChangeLocale: (loc: LocaleCode) => void;
 }
 
-export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
-  const { user, profile, isAdmin, openAuthModal, signOutUser, cmsConfig, theme, toggleTheme } = useApp();
+export const Header: React.FC<HeaderProps> = React.memo(({ locale, onChangeLocale }) => {
+  const {
+    user,
+    profile,
+    isAdmin,
+    openAuthModal,
+    signOutUser,
+    cmsConfig,
+    cmsPreviewMode,
+    setCmsPreviewMode,
+    theme,
+    toggleTheme,
+  } = useApp();
+  const mode = isAdmin && cmsPreviewMode === 'draft' ? 'draft' : 'published';
+  const [headerCfg, setHeaderCfg] = useState<HeaderCmsConfig>(
+    () => getModuleSync('header_footer', mode).header || DEFAULT_HEADER_FOOTER_CMS.header
+  );
   const [menuOpen, setMenuOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const location = useLocation();
+
+  const loadHeader = useCallback(async () => {
+    const cfg = await fetchControlModule('header_footer', { mode });
+    if (cfg?.header) setHeaderCfg(cfg.header);
+  }, [mode]);
+
+  useEffect(() => {
+    void loadHeader();
+    return subscribeControlUpdates((k) => {
+      if (k === 'header_footer' || k === 'all') {
+        void fetchControlModule('header_footer', { mode, force: true }).then((cfg) => {
+          if (cfg?.header) setHeaderCfg(cfg.header);
+        });
+      }
+    });
+  }, [loadHeader, mode]);
 
   useEffect(() => {
     setMenuOpen(false);
   }, [location.pathname]);
 
   useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 18);
+    const onScroll = () => {
+      const next = window.scrollY > 18;
+      setScrolled((prev) => (prev === next ? prev : next));
+    };
     window.addEventListener('scroll', onScroll, { passive: true });
     onScroll();
     return () => window.removeEventListener('scroll', onScroll);
@@ -40,27 +81,50 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
     };
   }, [menuOpen]);
 
-  const primaryNavLinks = [
-    { to: '/', label: 'Home', end: true },
-    { to: '/projects', label: 'Projects' },
-    { to: '/how-we-survey', label: 'Working' },
-    { to: '/team', label: 'Team', matchPaths: ['/team', '/about'] },
-    { to: '/contact', label: 'Contact' },
-    { to: '/gallery', label: 'Gallery', highlight: true },
-  ];
+  if (headerCfg.visible === false) {
+    return null;
+  }
+
+  const primaryNavLinks = [...(headerCfg.navLinks || DEFAULT_HEADER_FOOTER_CMS.header.navLinks)]
+    .filter((l) => l.visible !== false)
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+
+  const isDarkTheme =
+    theme === 'dark' ||
+    (theme === 'system' &&
+      typeof window !== 'undefined' &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches);
+
+  const activePalette = isDarkTheme ? headerCfg.darkColors : headerCfg.lightColors;
 
   return (
     <>
       <header
-        className={`sticky top-0 z-40 w-full transition-colors duration-200 ${
-          scrolled
-            ? 'bg-white/95 dark:bg-[#000000]/95 backdrop-blur-md border-b border-[#EAD8C5] dark:border-[#242424] shadow-sm'
-            : 'bg-white/90 dark:bg-[#000000]/90 backdrop-blur-sm border-b border-[#EAD8C5]/90 dark:border-[#242424]/70'
+        className={`${headerCfg.sticky !== false ? 'sticky top-0' : 'relative'} z-40 w-full transition-colors duration-200 backdrop-blur-md border-b ${
+          scrolled ? 'shadow-sm' : ''
         }`}
+        style={{
+          backgroundColor: activePalette?.background
+            ? isDarkTheme
+              ? `${activePalette.background}E6`
+              : `${activePalette.background}EB`
+            : undefined,
+          borderColor: activePalette?.borderColor,
+          color: activePalette?.text,
+        }}
       >
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8 h-16 sm:h-[72px]">
-          <Link to="/" className="shrink-0" aria-label="S.R. Associates home">
-            <Logo />
+        <div
+          className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8"
+          style={{ minHeight: `${Math.max(56, Math.min(92, headerCfg.heightPx || 72))}px` }}
+        >
+          <Link to="/" className="shrink-0" aria-label={`${headerCfg.siteName || 'S.R. Associates'} home`}>
+            <Logo
+              logoUrl={headerCfg.logoUrl}
+              widthPx={headerCfg.logoWidthPx}
+              heightPx={headerCfg.logoHeightPx}
+              siteName={headerCfg.siteName}
+              tagline={headerCfg.tagline}
+            />
           </Link>
 
           <nav aria-label="Primary site navigation" className="hidden min-[960px]:flex items-center gap-1 lg:gap-1.5">
@@ -73,22 +137,39 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
 
               return (
                 <NavLink
-                  key={item.to}
+                  key={item.id}
                   to={item.to}
                   end={item.end}
                   data-active={isMatched ? 'true' : 'false'}
                   className={() =>
                     `sr-nav-link px-3.5 py-2 text-xs lg:text-sm font-semibold rounded-xl whitespace-nowrap border ${
                       isMatched
-                        ? 'bg-[#181411] dark:bg-[#168BFF] border-[#181411] dark:border-[#38A0FF] text-white'
+                        ? 'text-white'
                         : item.highlight
                         ? 'border-[#EAD8C5] dark:border-[#168BFF]/40 bg-[#FDF1E6] dark:bg-[#168BFF]/10 text-[#181411] dark:text-[#00C8FF] hover:border-[#D49B2A] dark:hover:border-[#00C8FF] hover:bg-white dark:hover:bg-[#168BFF]/18'
-                        : 'border-transparent text-[#6E5A49] dark:text-[#A1A1AA] hover:text-[#181411] dark:hover:text-white hover:bg-[#FFF9F2] dark:hover:bg-white/[0.06] hover:border-[#EAD8C5] dark:hover:border-[#168BFF]/35'
+                        : 'border-transparent hover:bg-[#FFF9F2] dark:hover:bg-white/[0.06] hover:border-[#EAD8C5] dark:hover:border-[#168BFF]/35'
                     }`
+                  }
+                  style={
+                    isMatched
+                      ? {
+                          backgroundColor: activePalette?.activeBg || (isDarkTheme ? '#168BFF' : '#181411'),
+                          borderColor: activePalette?.activeBg || (isDarkTheme ? '#38A0FF' : '#181411'),
+                          color: activePalette?.activeText || '#FFFFFF',
+                        }
+                      : !item.highlight
+                      ? { color: activePalette?.mutedText }
+                      : undefined
                   }
                 >
                   <span className="relative z-10 flex items-center gap-1.5">
-                    {item.highlight && <Images className={`w-3.5 h-3.5 ${isMatched ? 'text-[#D49B2A] dark:text-white' : 'text-[#B47B1B] dark:text-[#00C8FF]'}`} />}
+                    {item.highlight && (
+                      <Images
+                        className={`w-3.5 h-3.5 ${
+                          isMatched ? 'text-[#D49B2A] dark:text-white' : 'text-[#B47B1B] dark:text-[#00C8FF]'
+                        }`}
+                      />
+                    )}
                     {item.label}
                   </span>
                 </NavLink>
@@ -97,6 +178,18 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
           </nav>
 
           <div className="hidden min-[840px]:flex items-center gap-2 shrink-0">
+            {isAdmin && cmsPreviewMode === 'draft' && (
+              <button
+                type="button"
+                onClick={() => setCmsPreviewMode('published')}
+                title="Currently previewing saved CMS drafts — click to switch back to Live Published site"
+                className="inline-flex items-center gap-1 rounded-xl border border-amber-500/60 bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-bold text-amber-700 dark:text-amber-300 whitespace-nowrap"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                <span>Draft Preview</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={toggleTheme}
@@ -105,7 +198,7 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
               className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] text-[#6E5A49] dark:text-[#A1A1AA] hover:text-[#181411] dark:hover:text-white hover:border-[#D49B2A] dark:hover:border-[#168BFF] transition-all"
             >
               {theme === 'dark' ? (
-                <Sun className="w-4 h-4 text-amber-400" />
+                <Sun className="w-4 h-4 text-amber-700 dark:text-amber-400" />
               ) : (
                 <Moon className="w-4 h-4 text-[#181411]" />
               )}
@@ -136,7 +229,7 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
                   type="button"
                   onClick={() => void signOutUser()}
                   title={`Signed in as ${profile?.displayName || user.email} — Click to sign out`}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] px-2.5 py-1.5 text-xs font-semibold text-[#181411] dark:text-white hover:border-[#D49B2A] dark:hover:border-[#168BFF] transition-colors"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] px-2.5 py-1.5 text-xs font-semibold text-[#181411] dark:text-white hover:border-[#D49B2A] dark:hover:border-[#168BFF] transition-colors whitespace-nowrap"
                 >
                   <LogOut className="w-3.5 h-3.5 text-[#6E5A49] dark:text-[#A1A1AA]" />
                   <span>Sign Out</span>
@@ -162,7 +255,7 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
               className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] text-[#181411] dark:text-[#A1A1AA]"
             >
               {theme === 'dark' ? (
-                <Sun className="w-4 h-4 text-amber-400" />
+                <Sun className="w-4 h-4 text-amber-700 dark:text-amber-400" />
               ) : (
                 <Moon className="w-4 h-4 text-[#181411]" />
               )}
@@ -198,6 +291,16 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
           aria-label="Navigation menu"
         >
           <div className="mx-auto max-w-md space-y-5">
+            {isAdmin && cmsPreviewMode === 'draft' && (
+              <button
+                type="button"
+                onClick={() => setCmsPreviewMode('published')}
+                className="w-full flex items-center justify-center gap-1.5 rounded-xl border border-amber-500/60 bg-amber-500/15 px-3 py-2 text-xs font-bold text-amber-700 dark:text-amber-300"
+              >
+                <Eye className="w-3.5 h-3.5" /> Draft Preview Active (Tap to Return Live)
+              </button>
+            )}
+
             <div className="grid grid-cols-2 gap-2.5">
               {cmsConfig.surveyGptEnabled !== false && (
                 <Link
@@ -250,24 +353,19 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
 
             <nav aria-label="Mobile navigation" className="flex flex-col divide-y divide-[#EAD8C5] dark:divide-[#242424]">
               {[
-                { to: '/', label: 'Home', end: true },
-                { to: '/projects', label: 'Projects' },
-                { to: '/how-we-survey', label: 'Working' },
-                { to: '/team', label: 'Team', matchAbout: true },
-                { to: '/contact', label: 'Contact' },
-                { to: '/gallery', label: 'Gallery' },
-                { to: '/services', label: 'Survey Services' },
-                { to: '/instrument-lab', label: 'Hardware Lab' },
-                { to: '/tools', label: 'Area Calculator' },
+                ...primaryNavLinks,
+                { id: 'svc', to: '/services', label: 'Survey Services', end: false, matchPaths: undefined as string[] | undefined },
+                { id: 'lab', to: '/instrument-lab', label: 'Hardware Lab', end: false, matchPaths: undefined as string[] | undefined },
+                { id: 'tools', to: '/tools', label: 'Area Calculator', end: false, matchPaths: undefined as string[] | undefined },
               ].map((item, idx) => {
                 const isActive = item.end
                   ? location.pathname === item.to
-                  : item.matchAbout
-                  ? location.pathname.startsWith('/team') || location.pathname === '/about'
+                  : item.matchPaths
+                  ? item.matchPaths.some((p: string) => location.pathname.startsWith(p))
                   : location.pathname.startsWith(item.to);
                 return (
                   <NavLink
-                    key={item.to}
+                    key={`${item.id}-${item.to}`}
                     to={item.to}
                     end={item.end}
                     onClick={() => setMenuOpen(false)}
@@ -281,7 +379,7 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
                   >
                     <span>{item.label}</span>
                     <span className="text-xs font-medium text-[#8E7763] dark:text-zinc-500 tabular-nums">
-                      0{idx + 1}
+                      {idx < 9 ? `0${idx + 1}` : idx + 1}
                     </span>
                   </NavLink>
                 );
@@ -318,4 +416,4 @@ export const Header: React.FC<HeaderProps> = ({ locale, onChangeLocale }) => {
       )}
     </>
   );
-};
+});

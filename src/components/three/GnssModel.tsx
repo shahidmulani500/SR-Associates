@@ -1,5 +1,7 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
+import { TripodModel } from './TripodModel';
+import { StudioPedestal } from './StudioPedestal';
 
 function createControllerTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -35,6 +37,7 @@ interface GnssModelProps {
   position?: [number, number, number];
   scale?: number;
   withController?: boolean;
+  withDiorama?: boolean;
   statusColor?: string;
 }
 
@@ -46,12 +49,48 @@ export const GnssModel: React.FC<GnssModelProps> = ({
   position = [0, 0, 0],
   scale = 1,
   withController = true,
+  withDiorama = false,
   statusColor = '#3AD97E',
 }) => {
   const screenTex = useMemo(() => createControllerTexture(), []);
 
+  useEffect(() => {
+    return () => {
+      screenTex.dispose();
+    };
+  }, [screenTex]);
+
   return (
     <group position={position} scale={scale} name="gnss-rover-assembly">
+      {withDiorama && (
+        <group position={[-0.38, 0, 0.04]} name="trimble-base-station">
+          <TripodModel headY={0.18} footY={-0.84} legSpread={0.44} legColor="#F2C200" />
+          {/* Black tribrach & extension pole */}
+          <mesh position={[0, 0.24, 0]} castShadow>
+            <cylinderGeometry args={[0.14, 0.16, 0.08, 20]} />
+            <meshStandardMaterial color="#181C21" roughness={0.45} metalness={0.35} />
+          </mesh>
+          <mesh position={[0, 0.56, 0]} castShadow>
+            <cylinderGeometry args={[0.036, 0.036, 0.58, 16]} />
+            <meshStandardMaterial color="#1E2329" roughness={0.42} metalness={0.45} />
+          </mesh>
+          {/* Yellow Trimble Base GNSS Receiver */}
+          <mesh position={[0, 0.9, 0]} castShadow>
+            <cylinderGeometry args={[0.19, 0.14, 0.18, 28]} />
+            <meshStandardMaterial color="#F5C400" roughness={0.32} metalness={0.1} />
+          </mesh>
+          <mesh position={[0, 0.99, 0]} scale={[1, 0.38, 1]} castShadow>
+            <sphereGeometry args={[0.195, 28, 18, 0, Math.PI * 2, 0, Math.PI * 0.5]} />
+            <meshStandardMaterial color="#E5E9ED" roughness={0.28} metalness={0.12} />
+          </mesh>
+          {/* LED front panel */}
+          <mesh position={[0, 0.9, 0.17]}>
+            <boxGeometry args={[0.1, 0.06, 0.02]} />
+            <meshStandardMaterial color="#15191E" roughness={0.45} />
+          </mesh>
+        </group>
+      )}
+      <group position={withDiorama ? [0.42, 0, -0.02] : [0, 0, 0]}>
       {/* Ground steel tip */}
       <mesh position={[0, -0.82, 0]}>
         <coneGeometry args={[0.025, 0.08, 12]} />
@@ -142,6 +181,9 @@ export const GnssModel: React.FC<GnssModelProps> = ({
           </mesh>
         </group>
       )}
+      </group>
+
+      {withDiorama && <StudioPedestal brand="trimble" y={-0.84} radius={1.06} height={0.22} />}
     </group>
   );
 };

@@ -82,6 +82,43 @@ service cloud.firestore {
         && d.updatedAt is timestamp;
     }
 
+    function isValidQuotationRequest(d) {
+      return d.keys().hasAll(['referenceId', 'ownerUid', 'fullName', 'mobile', 'siteLocation', 'surveyService', 'status', 'archived', 'submittedAtIso', 'receiptVersion', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['referenceId', 'ownerUid', 'fullName', 'mobile', 'email', 'siteLocation', 'cityDistrict', 'preferredContact', 'surveyService', 'propertyType', 'plotOrSurveyNumber', 'landArea', 'areaUnit', 'projectDescription', 'additionalRequirements', 'preferredDate', 'attachmentsSummary', 'status', 'archived', 'submittedAtIso', 'receiptVersion', 'createdAt', 'updatedAt'])
+        && d.referenceId is string && d.referenceId.size() >= 4 && d.referenceId.size() <= 64
+        && d.ownerUid is string && isValidId(d.ownerUid)
+        && d.fullName is string && d.fullName.size() >= 2 && d.fullName.size() <= 120
+        && d.mobile is string && d.mobile.size() >= 7 && d.mobile.size() <= 30
+        && isOptStr(d, 'email', 160)
+        && d.siteLocation is string && d.siteLocation.size() >= 2 && d.siteLocation.size() <= 240
+        && isOptStr(d, 'cityDistrict', 120)
+        && isOptStr(d, 'preferredContact', 60)
+        && d.surveyService is string && d.surveyService.size() >= 2 && d.surveyService.size() <= 140
+        && isOptStr(d, 'propertyType', 100)
+        && isOptStr(d, 'plotOrSurveyNumber', 120)
+        && isOptStr(d, 'landArea', 40)
+        && isOptStr(d, 'areaUnit', 40)
+        && isOptStr(d, 'projectDescription', 2000)
+        && isOptStr(d, 'additionalRequirements', 1500)
+        && isOptStr(d, 'preferredDate', 40)
+        && isOptStr(d, 'attachmentsSummary', 1000)
+        && d.status in ['new_request', 'under_review', 'contacted', 'quotation_prepared', 'quotation_sent', 'approved', 'rejected', 'completed']
+        && d.archived is bool
+        && d.submittedAtIso is string && d.submittedAtIso.size() >= 10 && d.submittedAtIso.size() <= 64
+        && d.receiptVersion is number && d.receiptVersion >= 1 && d.receiptVersion <= 100
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidQuotationRequestAdminNote(d) {
+      return d.keys().hasAll(['requestId', 'internalNotes', 'updatedByUid', 'updatedAt'])
+        && d.keys().hasOnly(['requestId', 'internalNotes', 'updatedByUid', 'updatedAt'])
+        && d.requestId is string && isValidId(d.requestId)
+        && d.internalNotes is string && d.internalNotes.size() <= 4000
+        && d.updatedByUid is string && isValidId(d.updatedByUid)
+        && d.updatedAt is timestamp;
+    }
+
     function isValidUserSettings(d) {
       return d.keys().hasAll(['uid', 'language', 'defaultAreaUnit', 'notificationsEnabled', 'pushEnabled', 'soundEnabled', 'swipeEnabled', 'compactDashboard', 'updatedAt'])
         && d.keys().hasOnly(['uid', 'language', 'defaultAreaUnit', 'notificationsEnabled', 'pushEnabled', 'soundEnabled', 'swipeEnabled', 'compactDashboard', 'updatedAt'])
@@ -349,6 +386,104 @@ service cloud.firestore {
         && isOptStr(d, 'targetId', 128)
         && isOptStr(d, 'details', 1500)
         && d.createdAt is timestamp;
+    }
+
+    function isValidGalleryMedia(d) {
+      return d.keys().hasAll(['title', 'category', 'section', 'downloadUrl', 'contentType', 'sizeBytes', 'sortOrder', 'published', 'uploadedByUid', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['title', 'caption', 'altText', 'focalPosition', 'category', 'section', 'location', 'dateOfWork', 'downloadUrl', 'storagePath', 'contentType', 'sizeBytes', 'sortOrder', 'published', 'featured', 'archived', 'uploadedByUid', 'uploadedByEmail', 'createdAt', 'updatedAt'])
+        && d.title is string && d.title.size() >= 1 && d.title.size() <= 160
+        && isOptStr(d, 'caption', 1200)
+        && isOptStr(d, 'altText', 240)
+        && isOptStr(d, 'focalPosition', 40)
+        && d.category in ['Total Station Survey', 'DGPS/GNSS Survey', 'Land Survey', 'Topographical Survey', 'Equipment', 'Field Operations', 'Brand & UI']
+        && d.section in ['gallery', 'field_operations', 'homepage', 'both', 'services', 'equipment', 'brand', 'media_library']
+        && isOptStr(d, 'location', 200)
+        && isOptStr(d, 'dateOfWork', 40)
+        && d.downloadUrl is string && d.downloadUrl.size() >= 1 && d.downloadUrl.size() <= 1200
+        && isOptStr(d, 'storagePath', 400)
+        && d.contentType is string && d.contentType.size() >= 3 && d.contentType.size() <= 80
+        && d.sizeBytes is number && d.sizeBytes >= 0 && d.sizeBytes <= 130000000
+        && d.sortOrder is number && d.sortOrder >= 0 && d.sortOrder <= 100000
+        && d.published is bool
+        && isOptBool(d, 'featured')
+        && isOptBool(d, 'archived')
+        && d.uploadedByUid is string && isValidId(d.uploadedByUid)
+        && isOptStr(d, 'uploadedByEmail', 200)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
+    }
+
+    function isPublicSiteSettingId(settingId) {
+      return settingId in [
+        'gallery_config',
+        'fieldwork_config',
+        'homepage_motion',
+        'header_footer_published',
+        'hero_intro_published',
+        'services_cms_published',
+        'contact_cms_published',
+        'design_system_published',
+        'animation_system_published',
+        'equipment_cms_published',
+        'land_resources_cms_published',
+        'gallery_items_published'
+      ];
+    }
+
+    function isDraftSiteSettingId(settingId) {
+      return settingId in [
+        'gallery_config_draft',
+        'fieldwork_config_draft',
+        'homepage_motion_draft',
+        'header_footer_draft',
+        'hero_intro_draft',
+        'services_cms_draft',
+        'contact_cms_draft',
+        'design_system_draft',
+        'animation_system_draft',
+        'equipment_cms_draft',
+        'land_resources_cms_draft',
+        'gallery_items_draft'
+      ];
+    }
+
+    function isValidSiteSetting(d) {
+      return d.keys().hasAll(['settingId', 'configJson', 'version', 'updatedByUid', 'updatedAt'])
+        && d.keys().hasOnly(['settingId', 'configJson', 'version', 'updatedByUid', 'updatedAt'])
+        && (isPublicSiteSettingId(d.settingId) || isDraftSiteSettingId(d.settingId))
+        && d.configJson is string && d.configJson.size() >= 2 && d.configJson.size() <= 250000
+        && d.version is number && d.version >= 1 && d.version <= 1000000
+        && d.updatedByUid is string && isValidId(d.updatedByUid)
+        && d.updatedAt is timestamp;
+    }
+
+    function isValidCmsRevision(d) {
+      return d.keys().hasAll(['moduleKey', 'action', 'configJson', 'version', 'actorUid', 'createdAt'])
+        && d.keys().hasOnly(['moduleKey', 'action', 'configJson', 'version', 'note', 'actorUid', 'actorEmail', 'createdAt'])
+        && d.moduleKey is string && d.moduleKey.size() >= 2 && d.moduleKey.size() <= 80
+        && d.action in ['save_draft', 'publish', 'restore', 'reset_default']
+        && d.configJson is string && d.configJson.size() >= 2 && d.configJson.size() <= 250000
+        && d.version is number && d.version >= 1 && d.version <= 1000000
+        && isOptStr(d, 'note', 240)
+        && d.actorUid is string && isValidId(d.actorUid)
+        && isOptStr(d, 'actorEmail', 200)
+        && d.createdAt is timestamp;
+    }
+
+    function isValidLandResource(d) {
+      return d.keys().hasAll(['name', 'url', 'type', 'description', 'iconKey', 'sortOrder', 'published', 'updatedByUid', 'createdAt', 'updatedAt'])
+        && d.keys().hasOnly(['name', 'url', 'type', 'description', 'availabilityNote', 'iconKey', 'sortOrder', 'published', 'updatedByUid', 'createdAt', 'updatedAt'])
+        && d.name is string && d.name.size() >= 1 && d.name.size() <= 160
+        && d.url is string && d.url.size() >= 8 && d.url.size() <= 1000
+        && d.type in ['Government Portal', 'Private Service']
+        && d.description is string && d.description.size() >= 1 && d.description.size() <= 600
+        && isOptStr(d, 'availabilityNote', 400)
+        && d.iconKey in ['landmark', 'map', 'building', 'scale', 'compass', 'satellite', 'globe']
+        && d.sortOrder is number && d.sortOrder >= 0 && d.sortOrder <= 100000
+        && d.published is bool
+        && d.updatedByUid is string && isValidId(d.updatedByUid)
+        && d.createdAt is timestamp
+        && d.updatedAt is timestamp;
     }
 
     // ------------------------------------------------------------------
@@ -677,6 +812,102 @@ service cloud.firestore {
         && incoming().createdAt == request.time;
       allow update: if false;
       allow delete: if false;
+    }
+
+    // Published Gallery & Real Fieldwork Media Metadata
+    match /gallery_media/{mediaId} {
+      allow get: if isValidId(mediaId) && (existing().published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create: if isValidId(mediaId) && isAdmin() && isValidGalleryMedia(incoming())
+        && incoming().uploadedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(mediaId) && isAdmin() && isValidGalleryMedia(incoming())
+        && incoming().uploadedByUid == existing().uploadedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'caption', 'altText', 'focalPosition', 'category', 'section', 'location', 'dateOfWork', 'downloadUrl', 'storagePath', 'contentType', 'sizeBytes', 'sortOrder', 'published', 'featured', 'archived', 'updatedAt']);
+      allow delete: if isValidId(mediaId) && isAdmin();
+    }
+
+    // Site Customization Settings (Public Published + Admin-only Drafts)
+    match /siteSettings/{settingId} {
+      allow get: if isValidId(settingId) && (isPublicSiteSettingId(settingId) || (isDraftSiteSettingId(settingId) && isAdmin()));
+      allow list: if false;
+      allow create: if isValidId(settingId) && (isPublicSiteSettingId(settingId) || isDraftSiteSettingId(settingId))
+        && isAdmin() && isValidSiteSetting(incoming())
+        && incoming().settingId == settingId
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId) && (isPublicSiteSettingId(settingId) || isDraftSiteSettingId(settingId))
+        && isAdmin() && isValidSiteSetting(incoming())
+        && incoming().settingId == existing().settingId
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['configJson', 'version', 'updatedByUid', 'updatedAt']);
+      allow delete: if isValidId(settingId) && isSuperAdmin();
+    }
+
+    // Immutable CMS Revision Snapshots (Admin Only)
+    match /cms_revisions/{revisionId} {
+      allow get: if isValidId(revisionId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(revisionId) && isAdmin() && isValidCmsRevision(incoming())
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // External GIS & Land Survey Resources Hub Cards
+    match /land_resources/{resourceId} {
+      allow get: if isValidId(resourceId) && (existing().published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+      allow create: if isValidId(resourceId) && isAdmin() && isValidLandResource(incoming())
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(resourceId) && isAdmin() && isValidLandResource(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'url', 'type', 'description', 'availabilityNote', 'iconKey', 'sortOrder', 'published', 'updatedByUid', 'updatedAt']);
+      allow delete: if isValidId(resourceId) && isAdmin();
+    }
+
+    // Quotation Requests & Receipts (Strictly Owner or Admin — never public)
+    match /quotation_requests/{requestId} {
+      allow get: if isValidId(requestId) && isVerified() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isVerified() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(requestId) && isVerified() && isValidQuotationRequest(incoming())
+        && incoming().ownerUid == request.auth.uid
+        && incoming().status == 'new_request'
+        && incoming().archived == false
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(requestId) && isAdmin() && isValidQuotationRequest(incoming())
+        && incoming().referenceId == existing().referenceId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'archived', 'receiptVersion', 'updatedAt']);
+      allow delete: if isValidId(requestId) && isSuperAdmin();
+    }
+
+    // Admin-only Internal Notes for Quotation Requests (Zero customer read)
+    match /quotation_request_notes/{requestId} {
+      allow get: if isValidId(requestId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(requestId) && isAdmin() && isValidQuotationRequestAdminNote(incoming())
+        && incoming().requestId == requestId
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(requestId) && isAdmin() && isValidQuotationRequestAdminNote(incoming())
+        && incoming().requestId == existing().requestId
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['internalNotes', 'updatedByUid', 'updatedAt']);
+      allow delete: if isValidId(requestId) && isSuperAdmin();
     }
 
     // Startup connection check document

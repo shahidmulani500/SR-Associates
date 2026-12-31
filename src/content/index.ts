@@ -93,7 +93,7 @@ export const mrBundle: LocaleBundle = {
     ],
     hero: {
       ...enBundle.site.hero,
-      eyebrow: 'एस. आर. असोसिएट्स · दौंड, पुणे',
+      eyebrow: 'एस. आर. असोसिएट्स · गणेश पेठ, पुणे',
       headline: 'जमिनीची मोजणी मैदानापासून नकाशापर्यंत कशी होते ते पहा.',
       subheadline:
         'टोटल स्टेशन, GNSS/RTK आणि ऑटो लेव्हलद्वारे अचूक हद्द, कंटूर, लेआउट आणि लेव्हलिंग मोजणी — सोप्या भाषेत समजून घ्या.',
@@ -155,7 +155,7 @@ export const mrBundle: LocaleBundle = {
   people: {
     ...enBundle.people,
     eyebrow: 'आमच्याबद्दल आणि टीम',
-    title: 'दौंड, पुणे येथील अनुभवी फील्ड टीम.',
+    title: 'गणेश पेठ, पुणे येथील अनुभवी फील्ड टीम.',
     subtitle: 'अचूक मोजणी, स्पष्ट संवाद आणि वापरण्यास सोपे CAD नकाशे.',
     teamHeading: 'मोजणी टीम',
     projectsHeading: 'मुख्य मोजणी कामे',
@@ -210,7 +210,7 @@ export const hiBundle: LocaleBundle = {
     ],
     hero: {
       ...enBundle.site.hero,
-      eyebrow: 'एस. आर. एसोसिएट्स · दौंड, पुणे',
+      eyebrow: 'एस. आर. एसोसिएट्स · गणेश पेठ, पुणे',
       headline: 'देखें कि आपकी ज़मीन मैदान से नक्शे में कैसे बदलती है।',
       subheadline:
         'टोटल स्टेशन, GNSS/RTK और ऑटो लेवल द्वारा सटीक सीमा, कंटूर, लेआउट और लेवलिंग सर्वे — आसान भाषा में समझें।',
@@ -272,7 +272,7 @@ export const hiBundle: LocaleBundle = {
   people: {
     ...enBundle.people,
     eyebrow: 'हमारे बारे में और टीम',
-    title: 'दौंड, पुणे की समर्पित फील्ड सर्वे टीम।',
+    title: 'गणेश पेठ, पुणे की समर्पित फील्ड सर्वे टीम।',
     subtitle: 'सटीक फील्डवर्क, स्पष्ट संवाद और उपयोग के लिए तैयार CAD ड्राइंग।',
     teamHeading: 'सर्वे टीम',
     projectsHeading: 'प्रमुख सर्वे कार्य',

@@ -3,8 +3,11 @@ import {
   ArrowDown,
   ArrowUp,
   Box,
+  Check,
   CheckCircle2,
   Eye,
+  EyeOff,
+  FolderOpen,
   Loader2,
   Plus,
   RotateCcw,
@@ -17,12 +20,20 @@ import { apiFetch } from '../../lib/api';
 import { useApp } from '../../contexts/AppContext';
 import {
   DEFAULT_EQUIPMENT_SHOWCASE,
+  DEFAULT_SOKKIA_PHOTOS,
   DEFAULT_LEICA_PHOTOS,
   DEFAULT_TRIMBLE_PHOTOS,
   getEffectiveEquipmentShowcase,
   type EquipmentPhotoSlide,
   type EquipmentShowcaseConfig,
 } from '../../config/equipmentShowcase';
+import {
+  DEFAULT_EQUIPMENT_CMS,
+  fetchControlModule,
+  publishControlModule,
+} from '../../lib/websiteControlCentre';
+import type { EquipmentCmsConfig } from '../../types/cmsControl';
+import { MediaPickerModal } from './MediaPickerModal';
 
 const LazyGlbEquipmentViewer = lazy(() =>
   import('../three/LazyGlbEquipmentViewer').then((m) => ({
@@ -36,7 +47,7 @@ const LazyProceduralEquipmentViewer = lazy(() =>
 );
 
 interface PersistedModelMeta {
-  instrument: 'leica' | 'trimble';
+  instrument: 'sokkia' | 'leica' | 'trimble';
   filename: string;
   format: 'glb' | 'gltf';
   mimeType: string;
@@ -76,17 +87,20 @@ async function fileToCompressedDataUrl(file: File): Promise<string> {
 
 export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }) => {
   const { cmsConfig, refreshCms, pushToast } = useApp();
-  const [activeKey, setActiveKey] = useState<'leica' | 'trimble'>('leica');
+  const [activeKey, setActiveKey] = useState<'sokkia' | 'leica' | 'trimble'>('sokkia');
   const [draft, setDraft] = useState<EquipmentShowcaseConfig>(() =>
     getEffectiveEquipmentShowcase(cmsConfig.equipmentShowcase)
   );
   const [saving, setSaving] = useState(false);
-  const [uploadingModelFor, setUploadingModelFor] = useState<'leica' | 'trimble' | null>(null);
-  const [modelMeta, setModelMeta] = useState<Partial<Record<'leica' | 'trimble', PersistedModelMeta>>>({});
+  const [uploadingModelFor, setUploadingModelFor] = useState<'sokkia' | 'leica' | 'trimble' | null>(null);
+  const [modelMeta, setModelMeta] = useState<Partial<Record<'sokkia' | 'leica' | 'trimble', PersistedModelMeta>>>({});
   const [loadingModels, setLoadingModels] = useState(true);
-  const [previewTarget, setPreviewTarget] = useState<'leica' | 'trimble' | null>(null);
-  const [confirmDeleteModel, setConfirmDeleteModel] = useState<'leica' | 'trimble' | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<'sokkia' | 'leica' | 'trimble' | null>(null);
+  const [confirmDeleteModel, setConfirmDeleteModel] = useState<'sokkia' | 'leica' | 'trimble' | null>(null);
   const [replaceIdx, setReplaceIdx] = useState<number | null>(null);
+  const [equipCms, setEquipCms] = useState<EquipmentCmsConfig>(DEFAULT_EQUIPMENT_CMS);
+  const [savingLayout, setSavingLayout] = useState(false);
+  const [pickerTarget, setPickerTarget] = useState<null | { kind: 'sliderReplace'; idx: number } | { kind: 'sliderAdd' } | { kind: 'stripImage'; id: 'leica' | 'trimble' | 'sokkia' }>(null);
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
   const addInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -94,13 +108,17 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
     setDraft(getEffectiveEquipmentShowcase(cmsConfig.equipmentShowcase));
   }, [cmsConfig.equipmentShowcase]);
 
+  useEffect(() => {
+    void fetchControlModule('equipment_cms', { mode: 'published', force: true }).then(setEquipCms);
+  }, []);
+
   const loadPersistedModels = useCallback(async () => {
     setLoadingModels(true);
     try {
       const data = await apiFetch<{ models?: PersistedModelMeta[] }>('/api/equipment/models');
-      const map: Partial<Record<'leica' | 'trimble', PersistedModelMeta>> = {};
+      const map: Partial<Record<'sokkia' | 'leica' | 'trimble', PersistedModelMeta>> = {};
       for (const m of data.models || []) {
-        if (m.instrument === 'leica' || m.instrument === 'trimble') {
+        if (m.instrument === 'sokkia' || m.instrument === 'leica' || m.instrument === 'trimble') {
           map[m.instrument] = m;
         }
       }
@@ -119,7 +137,7 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
   const active = draft[activeKey];
 
   const updateInstrumentFor = (
-    key: 'leica' | 'trimble',
+    key: 'sokkia' | 'leica' | 'trimble',
     patch: Partial<EquipmentShowcaseConfig['leica']>
   ) => {
     setDraft((prev) => ({
@@ -206,14 +224,18 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
 
   const handleResetDefaults = () => {
     const defaultPhotos =
-      activeKey === 'leica' ? DEFAULT_LEICA_PHOTOS : DEFAULT_TRIMBLE_PHOTOS;
+      activeKey === 'sokkia'
+        ? DEFAULT_SOKKIA_PHOTOS
+        : activeKey === 'leica'
+        ? DEFAULT_LEICA_PHOTOS
+        : DEFAULT_TRIMBLE_PHOTOS;
     const defaultInst = DEFAULT_EQUIPMENT_SHOWCASE[activeKey];
     updateInstrument({
       name: defaultInst.name,
       subtitle: defaultInst.subtitle,
       photos: defaultPhotos,
     });
-    pushToast('Restored default 7 photos — click Save & Publish to apply.', 'info');
+    pushToast(`Restored default ${defaultPhotos.length} photo(s) — click Save & Publish to apply.`, 'info');
   };
 
   const handleSavePublish = async () => {
@@ -227,7 +249,7 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
     }
   };
 
-  const handleUpload3DModel = async (key: 'leica' | 'trimble', file: File) => {
+  const handleUpload3DModel = async (key: 'sokkia' | 'leica' | 'trimble', file: File) => {
     const lower = file.name.toLowerCase();
     if (!lower.endsWith('.glb') && !lower.endsWith('.gltf')) {
       pushToast('Please choose a valid .glb or .gltf 3D model file.', 'error');
@@ -252,7 +274,7 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
         format: 'glb' | 'gltf';
         mimeType: string;
         updatedAt: string;
-        instrument: 'leica' | 'trimble';
+        instrument: 'sokkia' | 'leica' | 'trimble';
       }>(`/api/admin/equipment/model/${key}`, {
         method: 'POST',
         headers: {
@@ -284,7 +306,13 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
       setDraft(updatedDraft);
       await persistShowcaseConfig(
         updatedDraft,
-        `${key === 'leica' ? 'Leica Total Station' : 'Trimble GPS'} 3D model uploaded & enabled`
+        `${
+          key === 'sokkia'
+            ? 'SOKKIA Auto Level'
+            : key === 'leica'
+            ? 'Leica Total Station'
+            : 'Trimble GPS'
+        } 3D model uploaded & enabled`
       );
     } catch (err) {
       pushToast((err as Error).message || 'Could not upload 3D model.', 'error');
@@ -293,7 +321,7 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
     }
   };
 
-  const handleToggleModelEnabled = async (key: 'leica' | 'trimble', enabled: boolean) => {
+  const handleToggleModelEnabled = async (key: 'sokkia' | 'leica' | 'trimble', enabled: boolean) => {
     const targetUrl = draft[key].model3DUrl?.trim() || modelMeta[key]?.url || '';
     if (enabled && !targetUrl) {
       pushToast('Upload a valid .glb / .gltf file or enter a model URL first.', 'warning');
@@ -321,7 +349,7 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
     }
   };
 
-  const handleDeleteModel = async (key: 'leica' | 'trimble') => {
+  const handleDeleteModel = async (key: 'sokkia' | 'leica' | 'trimble') => {
     setSaving(true);
     try {
       await apiFetch(`/api/admin/equipment/model/${key}`, { method: 'DELETE' });
@@ -370,6 +398,159 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
         className="hidden"
       />
 
+      {/* Section Visibility & Instrument Order (Hero + Calibrated Strip) */}
+      <div className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-5 space-y-4 shadow-sm text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAD8C5] dark:border-[#242424] pb-3">
+          <div>
+            <h2 className="font-display text-base font-bold text-[#181411] dark:text-white">
+              Equipment Section Visibility &amp; Display Order
+            </h2>
+            <p className="text-[#6E5A49] dark:text-[#A1A1AA]">
+              Control which instruments appear in the Hero vertical sliders and the Calibrated Equipment Strip, and reorder them.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <label className="inline-flex items-center gap-1.5 font-semibold">
+              <input
+                type="checkbox"
+                checked={equipCms.heroSectionVisible}
+                onChange={(e) => setEquipCms({ ...equipCms, heroSectionVisible: e.target.checked })}
+              />
+              Hero Equipment Visible
+            </label>
+            <label className="inline-flex items-center gap-1.5 font-semibold">
+              <input
+                type="checkbox"
+                checked={equipCms.stripVisible}
+                onChange={(e) => setEquipCms({ ...equipCms, stripVisible: e.target.checked })}
+              />
+              Strip Visible
+            </label>
+            <button
+              type="button"
+              disabled={savingLayout}
+              onClick={async () => {
+                setSavingLayout(true);
+                try {
+                  await publishControlModule('equipment_cms', equipCms, 'Updated Equipment visibility & order');
+                  pushToast('Equipment layout & order published live!', 'success');
+                } finally {
+                  setSavingLayout(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#181411] dark:bg-[#168BFF] px-3.5 py-2 font-bold text-white"
+            >
+              {savingLayout ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+              Publish Layout
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
+          {[...equipCms.instruments]
+            .sort((a, b) => a.sortOrder - b.sortOrder)
+            .map((inst, idx, arr) => (
+              <div
+                key={inst.id}
+                className="rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFDF9] dark:bg-[#0F0F0F] p-3 space-y-2.5"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-display text-sm font-bold text-[#181411] dark:text-white uppercase">
+                    #{idx + 1} · {inst.id}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => {
+                        const copy = [...arr];
+                        const [m] = copy.splice(idx, 1);
+                        copy.splice(idx - 1, 0, m);
+                        setEquipCms({
+                          ...equipCms,
+                          instruments: copy.map((x, i) => ({ ...x, sortOrder: i + 1 })),
+                        });
+                      }}
+                      className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-[#EAD8C5] dark:border-[#242424] disabled:opacity-35"
+                    >
+                      <ArrowUp className="w-3 h-3" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === arr.length - 1}
+                      onClick={() => {
+                        const copy = [...arr];
+                        const [m] = copy.splice(idx, 1);
+                        copy.splice(idx + 1, 0, m);
+                        setEquipCms({
+                          ...equipCms,
+                          instruments: copy.map((x, i) => ({ ...x, sortOrder: i + 1 })),
+                        });
+                      }}
+                      className="h-7 w-7 inline-flex items-center justify-center rounded-lg border border-[#EAD8C5] dark:border-[#242424] disabled:opacity-35"
+                    >
+                      <ArrowDown className="w-3 h-3" />
+                    </button>
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEquipCms({
+                        ...equipCms,
+                        instruments: equipCms.instruments.map((x) =>
+                          x.id === inst.id ? { ...x, visibleOnHero: !x.visibleOnHero } : x
+                        ),
+                      })
+                    }
+                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold ${
+                      inst.visibleOnHero ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-zinc-200 dark:bg-zinc-800'
+                    }`}
+                  >
+                    {inst.visibleOnHero ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />} Hero
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEquipCms({
+                        ...equipCms,
+                        instruments: equipCms.instruments.map((x) =>
+                          x.id === inst.id ? { ...x, visibleOnStrip: !x.visibleOnStrip } : x
+                        ),
+                      })
+                    }
+                    className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold ${
+                      inst.visibleOnStrip ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-zinc-200 dark:bg-zinc-800'
+                    }`}
+                  >
+                    {inst.visibleOnStrip ? <Eye className="w-3 h-3" /> : <EyeOff className="w-3 h-3" />} Strip
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPickerTarget({ kind: 'stripImage', id: inst.id })}
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#EAD8C5] dark:border-[#242424] px-2 py-1 font-semibold"
+                  >
+                    <FolderOpen className="w-3 h-3" /> Strip Photo
+                  </button>
+                </div>
+                <input
+                  value={inst.stripTitle}
+                  onChange={(e) =>
+                    setEquipCms({
+                      ...equipCms,
+                      instruments: equipCms.instruments.map((x) =>
+                        x.id === inst.id ? { ...x, stripTitle: e.target.value } : x
+                      ),
+                    })
+                  }
+                  className="w-full rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#050505] px-2.5 py-1.5 font-semibold"
+                />
+              </div>
+            ))}
+        </div>
+      </div>
+
       {/* Dedicated Separate 3D Model Management Panel for Leica & Trimble */}
       <div className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-5 space-y-4 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -393,8 +574,8 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
           )}
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {(['leica', 'trimble'] as const).map((key) => {
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          {(['sokkia', 'leica', 'trimble'] as const).map((key) => {
             const inst = draft[key];
             const meta = modelMeta[key];
             const resolvedUrl = inst.model3DUrl?.trim() || meta?.url || '';
@@ -402,7 +583,11 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
             const isUploading = uploadingModelFor === key;
             const isEnabled = Boolean(inst.enable3DModel && hasModel);
             const label =
-              key === 'leica' ? 'Leica Total Station 3D Model' : 'Trimble GPS 3D Model';
+              key === 'sokkia'
+                ? 'SOKKIA Auto Level 3D Model'
+                : key === 'leica'
+                ? 'Leica Total Station 3D Model'
+                : 'Trimble GPS 3D Model';
 
             return (
               <article
@@ -456,7 +641,13 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
                     </div>
                   ) : (
                     <div className="rounded-xl border border-dashed border-[#EAD8C5] dark:border-[#242424] bg-white/60 dark:bg-[#0A0A0A] px-3 py-3 text-[11px] text-[#6E5A49] dark:text-[#A1A1AA]">
-                      Using the built-in interactive 3D {key === 'leica' ? 'Total Station' : 'GNSS/RTK'} preview. Upload your own .glb / .gltf file anytime to replace it.
+                      Using the built-in interactive 3D{' '}
+                      {key === 'sokkia'
+                        ? 'SOKKIA Auto Level'
+                        : key === 'leica'
+                        ? 'Leica Total Station'
+                        : 'Trimble GNSS/RTK'}{' '}
+                      preview. Upload your own .glb / .gltf file anytime to replace it.
                     </div>
                   )}
                 </div>
@@ -566,7 +757,7 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
             Homepage Equipment Photos ({active.photos.length})
           </h2>
           <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA]">
-            Organize, replace, add, or reorder the real Leica Total Station and Trimble GPS photographs shown on the website and mobile app.
+            Organize, replace, add, or reorder the real SOKKIA Auto Level, Leica Total Station, and Trimble GPS photographs shown on the website and mobile app.
           </p>
         </div>
 
@@ -599,9 +790,9 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
         </div>
       </div>
 
-      {/* Instrument Selector (Only Leica & Trimble) */}
-      <div className="inline-flex rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-1 gap-1">
-        {(['leica', 'trimble'] as const).map((key) => {
+      {/* Instrument Selector (SOKKIA, Leica & Trimble) */}
+      <div className="inline-flex flex-wrap rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-1 gap-1">
+        {(['sokkia', 'leica', 'trimble'] as const).map((key) => {
           const item = draft[key];
           const isSelected = activeKey === key;
           return (
@@ -688,6 +879,14 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
                 <Upload className="w-3 h-3" />
                 Replace
               </button>
+              <button
+                type="button"
+                onClick={() => setPickerTarget({ kind: 'sliderReplace', idx })}
+                title="Pick from Media Library"
+                className="h-8 w-8 rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] flex items-center justify-center"
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+              </button>
 
               <button
                 type="button"
@@ -764,6 +963,27 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
           </div>
         </div>
       )}
+      <MediaPickerModal
+        open={Boolean(pickerTarget)}
+        title="Choose Equipment Image"
+        defaultCategory="Equipment"
+        defaultSection="equipment"
+        onClose={() => setPickerTarget(null)}
+        onSelect={(asset) => {
+          if (pickerTarget?.kind === 'sliderReplace') {
+            updatePhoto(pickerTarget.idx, { url: asset.url });
+            pushToast('Slider photo replaced — click Save & Publish to apply.', 'info');
+          } else if (pickerTarget?.kind === 'stripImage') {
+            setEquipCms((p) => ({
+              ...p,
+              instruments: p.instruments.map((x) =>
+                x.id === pickerTarget.id ? { ...x, stripImage: asset.url } : x
+              ),
+            }));
+          }
+          setPickerTarget(null);
+        }}
+      />
     </div>
   );
 };

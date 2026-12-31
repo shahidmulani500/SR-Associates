@@ -1,8 +1,9 @@
 import React, { memo, useCallback, useEffect, useMemo, useState } from 'react';
-import { Expand, MapPin } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { fetchPublicGalleryCached, subscribeGalleryCache } from '../../lib/galleryCache';
-import { PhotoDetailsModal } from './PhotoDetailsModal';
+import { useUserDisplayPreferences } from '../../hooks/useUserPreferences';
+import { FieldworkImageCard, type FieldworkCardItem } from './FieldworkImageCard';
+import { FullscreenImageViewer } from './FullscreenImageViewer';
 import type {
   GalleryCategoryItem,
   GalleryImageItem,
@@ -20,7 +21,8 @@ interface AssignedSectionGalleryProps {
 
 export const AssignedSectionGallery: React.FC<AssignedSectionGalleryProps> = memo(
   ({ section, eyebrow, heading, subtitle, maxItems, className = '' }) => {
-    const { cmsPreviewMode, isAdmin } = useApp();
+    const { cmsPreviewMode, isAdmin, user } = useApp();
+    const { prefs } = useUserDisplayPreferences(user?.uid);
     const previewDraft = cmsPreviewMode === 'draft' && isAdmin;
 
     const [categories, setCategories] = useState<GalleryCategoryItem[]>([]);
@@ -57,25 +59,40 @@ export const AssignedSectionGallery: React.FC<AssignedSectionGalleryProps> = mem
       [section]
     );
 
-    const sectionImages = useMemo(() => {
+    const sectionItems = useMemo<FieldworkCardItem[]>(() => {
       const matched = images.filter((img) => {
-        const placements = img.assignedSections && img.assignedSections.length > 0 ? img.assignedSections : ['gallery'];
+        const placements =
+          img.assignedSections && img.assignedSections.length > 0 ? img.assignedSections : ['gallery'];
         return targetSections.some((target) => placements.includes(target));
       });
-      return typeof maxItems === 'number' ? matched.slice(0, maxItems) : matched;
-    }, [images, targetSections, maxItems]);
+      const sliced = typeof maxItems === 'number' ? matched.slice(0, maxItems) : matched;
+      return sliced.map((img) => ({
+        id: String(img.id),
+        url: img.imageUrl,
+        title: img.projectTitle,
+        category: catMap.get(img.categoryId)?.title || img.surveyType || 'Survey Work',
+        location: img.location || undefined,
+        caption: img.caption || img.projectName || undefined,
+        date: img.dateOfWork || undefined,
+        focalPosition: img.focalPosition || 'center',
+      }));
+    }, [images, targetSections, maxItems, catMap]);
 
-    if (sectionImages.length === 0) {
+    if (sectionItems.length === 0) {
       return null;
     }
 
+    const fitMode = prefs.imageFit === 'contain' ? 'contain' : 'cover';
+
     return (
-      <section className={`py-10 lg:py-12 border-t border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#000000] ${className}`}>
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-5">
+      <section
+        className={`py-12 lg:py-14 border-t border-[#EAD8C5] dark:border-[#1E2532] bg-[#FAF6F0] dark:bg-[#000000] ${className}`}
+      >
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-6">
           {(eyebrow || heading || subtitle) && (
             <div className="space-y-1">
               {eyebrow && (
-                <p className="font-display text-[11px] font-bold uppercase tracking-[0.18em] text-[#B47B1B] dark:text-[#00C8FF]">
+                <p className="font-display text-xs font-semibold uppercase tracking-[0.14em] text-[#8C6521] dark:text-[#38BDF8]">
                   {eyebrow}
                 </p>
               )}
@@ -85,57 +102,30 @@ export const AssignedSectionGallery: React.FC<AssignedSectionGalleryProps> = mem
                 </h3>
               )}
               {subtitle && (
-                <p className="text-xs sm:text-sm text-[#6E5A49] dark:text-[#A1A1AA] max-w-2xl">
+                <p className="text-xs sm:text-sm text-[#5B4B3D] dark:text-[#94A3B8] max-w-2xl">
                   {subtitle}
                 </p>
               )}
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {sectionImages.map((img, idx) => {
-              const cat = catMap.get(img.categoryId);
-              return (
-                <article
-                  key={img.id}
-                  onClick={() => setModalIdx(idx)}
-                  className="group sr-img-card-hover cursor-pointer overflow-hidden rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#0A0A0A] hover:border-[#B47B1B] dark:hover:border-[#168BFF] shadow-sm dark:shadow-none"
-                >
-                  <div className="sr-img-frame relative aspect-[4/3] w-full bg-[#EDE3D0] dark:bg-[#050505]">
-                    <img
-                      src={img.imageUrl}
-                      alt={img.projectTitle}
-                      loading="lazy"
-                      decoding="async"
-                      style={{ objectPosition: img.focalPosition || 'center' }}
-                      className="sr-img-zoom h-full w-full object-cover"
-                    />
-                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-transparent" />
-                    <span className="absolute top-3 left-3 rounded bg-black/75 border border-white/10 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-white">
-                      {cat?.title || img.surveyType || 'Survey Work'}
-                    </span>
-                    <span className="absolute top-3 right-3 inline-flex h-8 w-8 items-center justify-center rounded-lg bg-black/70 text-white border border-white/15">
-                      <Expand className="w-3.5 h-3.5" />
-                    </span>
-                    <div className="absolute inset-x-0 bottom-0 p-3.5 text-white">
-                      <p className="font-display text-sm font-bold truncate">{img.projectTitle}</p>
-                      {img.location && (
-                        <p className="inline-flex items-center gap-1 text-[11px] text-white/80 mt-0.5 truncate">
-                          <MapPin className="w-3 h-3 shrink-0" /> {img.location}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
+            {sectionItems.map((item, idx) => (
+              <FieldworkImageCard
+                key={item.id}
+                item={item}
+                fitMode={fitMode}
+                aspectClass="aspect-[4/3]"
+                enable3DTilt={false}
+                onOpen={() => setModalIdx(idx)}
+              />
+            ))}
           </div>
         </div>
 
-        <PhotoDetailsModal
-          items={sectionImages}
+        <FullscreenImageViewer
+          items={sectionItems}
           activeIndex={modalIdx}
-          categoriesMap={catMap}
           onClose={() => setModalIdx(null)}
           onChangeIndex={setModalIdx}
         />

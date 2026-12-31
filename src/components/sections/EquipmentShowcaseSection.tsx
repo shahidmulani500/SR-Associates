@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Box,
   ChevronDown,
@@ -17,6 +18,13 @@ import {
   getEffectiveEquipmentShowcase,
   type EquipmentInstrumentConfig,
 } from '../../config/equipmentShowcase';
+import {
+  DEFAULT_EQUIPMENT_CMS,
+  fetchControlModule,
+  getModuleSync,
+  subscribeControlUpdates,
+} from '../../lib/websiteControlCentre';
+import type { EquipmentCmsConfig } from '../../types/cmsControl';
 
 // Code-split Three.js viewers so ZERO WebGL/3D bytes download in default Photo View
 const LazyGlbEquipmentViewer = lazy(() =>
@@ -469,15 +477,28 @@ export const EquipmentShowcaseSection: React.FC<EquipmentShowcaseSectionProps> =
   compact = false,
   mobileLayout = false,
 }) => {
-  const { cmsConfig, user } = useApp();
+  const { cmsConfig, user, isAdmin, cmsPreviewMode } = useApp();
+  const mode = isAdmin && cmsPreviewMode === 'draft' ? 'draft' : 'published';
+  const [eqCms, setEqCms] = useState<EquipmentCmsConfig>(
+    () => getModuleSync('equipment_cms', mode) || DEFAULT_EQUIPMENT_CMS
+  );
   const { prefs } = useUserDisplayPreferences(user?.uid);
   const showcase = useMemo(
     () => getEffectiveEquipmentShowcase(cmsConfig.equipmentShowcase),
     [cmsConfig.equipmentShowcase]
   );
 
+  useEffect(() => {
+    void fetchControlModule('equipment_cms', { mode }).then(setEqCms);
+    return subscribeControlUpdates((k) => {
+      if (k === 'equipment_cms' || k === 'all') {
+        void fetchControlModule('equipment_cms', { mode, force: true }).then(setEqCms);
+      }
+    });
+  }, [mode]);
+
   // Enforce a single active 3D WebGL context at a time across the entire showcase
-  const [active3DId, setActive3DId] = useState<'leica' | 'trimble' | null>(null);
+  const [active3DId, setActive3DId] = useState<'sokkia' | 'leica' | 'trimble' | null>(null);
   const [lightbox, setLightbox] = useState<{
     instrument: EquipmentInstrumentConfig;
     index: number;
@@ -510,13 +531,33 @@ export const EquipmentShowcaseSection: React.FC<EquipmentShowcaseSectionProps> =
     return () => window.removeEventListener('keydown', onKey);
   }, [lightbox]);
 
-  const instruments = [showcase.leica, showcase.trimble];
+  const instruments = useMemo(() => {
+    const map: Record<'leica' | 'trimble' | 'sokkia', EquipmentInstrumentConfig> = {
+      leica: showcase.leica,
+      trimble: showcase.trimble,
+      sokkia: showcase.sokkia,
+    };
+    const configured = [...(eqCms.instruments || DEFAULT_EQUIPMENT_CMS.instruments)]
+      .filter((it) => it.visibleOnHero !== false)
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map((it) => map[it.id])
+      .filter(Boolean);
+    return configured;
+  }, [eqCms.instruments, showcase.leica, showcase.sokkia, showcase.trimble]);
+
+  if (eqCms.heroSectionVisible === false || instruments.length === 0) {
+    return null;
+  }
 
   return (
     <>
       <div
         className={`grid gap-5 lg:gap-6 ${
-          mobileLayout ? 'grid-cols-1' : 'grid-cols-1 xl:grid-cols-2'
+          mobileLayout || instruments.length === 1
+            ? 'grid-cols-1'
+            : instruments.length >= 3
+            ? 'grid-cols-1 xl:grid-cols-3'
+            : 'grid-cols-1 xl:grid-cols-2'
         }`}
       >
         {instruments.map((inst) => (
@@ -535,14 +576,16 @@ export const EquipmentShowcaseSection: React.FC<EquipmentShowcaseSectionProps> =
       </div>
 
       {/* Fullscreen Equipment Photo Lightbox */}
-      {lightbox && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label={`${lightbox.instrument.name} fullscreen photograph`}
-          className="fixed inset-0 z-50 flex flex-col bg-black/92 backdrop-blur-md p-4 sm:p-6"
-          onClick={() => setLightbox(null)}
-        >
+      {lightbox &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${lightbox.instrument.name} fullscreen photograph`}
+            className="fixed inset-0 z-[120] flex flex-col bg-black/92 backdrop-blur-md p-4 sm:p-6"
+            onClick={() => setLightbox(null)}
+          >
           <div
             className="flex items-center justify-between gap-4 pb-3 text-white"
             onClick={(e) => e.stopPropagation()}
@@ -631,8 +674,9 @@ export const EquipmentShowcaseSection: React.FC<EquipmentShowcaseSectionProps> =
               </button>
             ))}
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </>
   );
 };

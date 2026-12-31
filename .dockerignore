@@ -1,0 +1,22 @@
+.git
+.gitignore
+.aistudio
+.env
+.env.*
+node_modules
+android
+ios
+native-android
+dev-dist
+*.tsbuildinfo
+*.log
+User Data.xlsx
+security_spec.md
+DEPLOY.md
+MOBILE_APP_SETUP.md
+FIREBASE_STORAGE_SETUP.md
+README.md
+public/assets/aistudio/Screenshot_*.png
+public/assets/aistudio/screen*.png
+public/assets/aistudio/*.pdf
+public/assets/aistudio/*.md

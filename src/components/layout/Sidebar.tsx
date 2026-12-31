@@ -17,7 +17,7 @@ interface SidebarProps {
   content: LocaleBundle;
 }
 
-export const Sidebar: React.FC<SidebarProps> = () => {
+export const Sidebar: React.FC<SidebarProps> = React.memo(() => {
   const { user, profile, isAdmin, realtimeConnected, businessSettings } = useApp();
   const { prefs, updatePrefs } = useUserDisplayPreferences(user?.uid);
   const collapsed = prefs.sidebarStyle === 'compact';
@@ -104,11 +104,13 @@ export const Sidebar: React.FC<SidebarProps> = () => {
         <div
           ref={navRef}
           onScroll={updateScrollIndicator}
-          className="h-full overflow-y-auto overscroll-contain pr-1 sidebar-scroll"
+          className={`h-full overflow-y-auto overscroll-contain sidebar-scroll ${
+            collapsed ? 'px-0' : 'pr-1'
+          }`}
         >
-          <nav className="space-y-4 w-full py-1">
+          <nav className={`w-full py-1 ${collapsed ? 'space-y-2' : 'space-y-4'}`}>
             {SIDEBAR_NAV_GROUPS.map((sec, secIdx) => (
-              <div key={secIdx} className="space-y-1">
+              <div key={secIdx} className={collapsed ? 'space-y-1.5 flex flex-col items-center' : 'space-y-1'}>
                 {!collapsed && (
                   <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-[#8E7763] dark:text-zinc-500 mb-1">
                     {sec.group}
@@ -121,50 +123,73 @@ export const Sidebar: React.FC<SidebarProps> = () => {
                       key={item.key}
                       to={item.to}
                       end={item.end}
-                      title={collapsed ? item.label : undefined}
+                      title={item.label}
+                      aria-label={item.label}
                       className={({ isActive }) =>
-                        `sr-sidebar-link group flex items-center rounded-xl px-2 py-2 text-xs font-semibold border ${
-                          collapsed ? 'justify-center' : 'justify-between gap-2'
-                        } ${
-                          isActive
-                            ? 'bg-[#181411] dark:bg-[#168BFF]/18 text-white border-[#181411] dark:border-[#168BFF]/50 font-bold shadow-sm'
-                            : 'text-[#5A4839] dark:text-[#C4C4CC] hover:bg-[#FDF1E6]/90 dark:hover:bg-[#111111] hover:text-[#181411] dark:hover:text-white border-transparent hover:border-[#EAD8C5] dark:hover:border-[#168BFF]/35'
-                        }`
+                        collapsed
+                          ? `group relative flex h-10 w-10 mx-auto items-center justify-center rounded-xl border transition-colors duration-200 ${
+                              isActive
+                                ? 'bg-[#181411] dark:bg-[#168BFF]/25 text-[#F5C55C] dark:text-[#38D6FF] border-[#181411] dark:border-[#168BFF]/60 shadow-sm'
+                                : 'border-transparent text-[#5A4839] dark:text-[#C4C4CC] hover:bg-[#FDF1E6] dark:hover:bg-[#141418] hover:border-[#EAD8C5] dark:hover:border-[#168BFF]/35'
+                            }`
+                          : `sr-sidebar-link group flex items-center justify-between gap-2 rounded-xl px-2 py-2 text-xs font-semibold border ${
+                              isActive
+                                ? 'bg-[#181411] dark:bg-[#168BFF]/18 text-white border-[#181411] dark:border-[#168BFF]/50 font-bold shadow-sm'
+                                : 'text-[#5A4839] dark:text-[#C4C4CC] hover:bg-[#FDF1E6]/90 dark:hover:bg-[#111111] hover:text-[#181411] dark:hover:text-white border-transparent hover:border-[#EAD8C5] dark:hover:border-[#168BFF]/35'
+                            }`
                       }
                     >
-                      {({ isActive }) => (
-                        <>
-                          <div className="relative z-10 flex items-center gap-2.5 min-w-0">
-                            <span
-                              className={`h-7 w-7 shrink-0 rounded-lg flex items-center justify-center transition-all duration-200 group-hover:scale-110 group-hover:shadow-sm ${
+                      {({ isActive }) =>
+                        collapsed ? (
+                          <span
+                            className={`flex h-7 w-7 items-center justify-center rounded-lg transition-transform duration-200 group-hover:scale-105 ${
+                              isActive
+                                ? 'bg-[#D49B2A]/20 dark:bg-[#168BFF]/30 ring-1 ring-[#D49B2A]/50 dark:ring-[#00C8FF]/45'
+                                : item.iconBgClass
+                            }`}
+                          >
+                            <Icon
+                              className={`w-4 h-4 shrink-0 ${
                                 isActive
-                                  ? 'bg-[#D49B2A]/20 dark:bg-[#168BFF]/30 ring-1 ring-[#D49B2A]/50 dark:ring-[#00C8FF]/45'
-                                  : item.iconBgClass
+                                  ? 'text-[#F5C55C] dark:text-[#38D6FF]'
+                                  : item.iconColorClass
                               }`}
-                            >
-                              <Icon
-                                className={`w-4 h-4 ${
+                            />
+                          </span>
+                        ) : (
+                          <>
+                            <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+                              <span
+                                className={`h-7 w-7 shrink-0 rounded-lg flex items-center justify-center transition-transform duration-200 group-hover:scale-105 ${
                                   isActive
-                                    ? 'text-[#F5C55C] dark:text-[#38D6FF]'
-                                    : item.iconColorClass
+                                    ? 'bg-[#D49B2A]/20 dark:bg-[#168BFF]/30 ring-1 ring-[#D49B2A]/50 dark:ring-[#00C8FF]/45'
+                                    : item.iconBgClass
                                 }`}
-                              />
-                            </span>
-                            {!collapsed && <span className="truncate">{item.label}</span>}
-                          </div>
-                          {!collapsed && item.badge && (
-                            <span
-                              className={`relative z-10 rounded-md px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider shrink-0 ${
-                                isActive
-                                  ? 'bg-[#D49B2A] text-[#181411]'
-                                  : 'bg-violet-100 dark:bg-violet-500/25 text-violet-700 dark:text-violet-300'
-                              }`}
-                            >
-                              {item.badge}
-                            </span>
-                          )}
-                        </>
-                      )}
+                              >
+                                <Icon
+                                  className={`w-4 h-4 shrink-0 ${
+                                    isActive
+                                      ? 'text-[#F5C55C] dark:text-[#38D6FF]'
+                                      : item.iconColorClass
+                                  }`}
+                                />
+                              </span>
+                              <span className="truncate">{item.label}</span>
+                            </div>
+                            {item.badge && (
+                              <span
+                                className={`relative z-10 rounded-md px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider shrink-0 ${
+                                  isActive
+                                    ? 'bg-[#D49B2A] text-[#181411]'
+                                    : 'bg-violet-100 dark:bg-violet-500/25 text-violet-700 dark:text-violet-300'
+                                }`}
+                              >
+                                {item.badge}
+                              </span>
+                            )}
+                          </>
+                        )
+                      }
                     </NavLink>
                   );
                 })}
@@ -175,18 +200,23 @@ export const Sidebar: React.FC<SidebarProps> = () => {
             {isAdmin && (() => {
               const AdminIcon = ADMIN_NAV_ITEM.icon;
               return (
-                <div className="pt-2 border-t border-[#EAD8C5] dark:border-[#242424]">
+                <div className="pt-2 border-t border-[#EAD8C5] dark:border-[#242424] flex justify-center">
                   <NavLink
                     to={ADMIN_NAV_ITEM.to}
-                    title={collapsed ? ADMIN_NAV_ITEM.label : undefined}
+                    title={ADMIN_NAV_ITEM.label}
+                    aria-label={ADMIN_NAV_ITEM.label}
                     className={({ isActive }) =>
-                      `group flex items-center rounded-xl px-2 py-2 text-xs font-bold transition-all ${
-                        collapsed ? 'justify-center' : 'gap-2.5'
-                      } ${
-                        isActive
-                          ? 'bg-[#181411] dark:bg-[#168BFF] text-white shadow-sm'
-                          : 'border border-[#EAD8C5] dark:border-[#168BFF]/40 bg-[#FDF1E6] dark:bg-[#168BFF]/10 text-[#181411] dark:text-[#00C8FF] hover:border-[#D49B2A] dark:hover:border-[#168BFF]'
-                      }`
+                      collapsed
+                        ? `group flex h-10 w-10 items-center justify-center rounded-xl transition-colors ${
+                            isActive
+                              ? 'bg-[#181411] dark:bg-[#168BFF] text-white shadow-sm'
+                              : 'border border-[#EAD8C5] dark:border-[#168BFF]/40 bg-[#FDF1E6] dark:bg-[#168BFF]/10 text-[#181411] dark:text-[#00C8FF] hover:border-[#D49B2A] dark:hover:border-[#168BFF]'
+                          }`
+                        : `group flex w-full items-center gap-2.5 rounded-xl px-2 py-2 text-xs font-bold transition-colors ${
+                            isActive
+                              ? 'bg-[#181411] dark:bg-[#168BFF] text-white shadow-sm'
+                              : 'border border-[#EAD8C5] dark:border-[#168BFF]/40 bg-[#FDF1E6] dark:bg-[#168BFF]/10 text-[#181411] dark:text-[#00C8FF] hover:border-[#D49B2A] dark:hover:border-[#168BFF]'
+                          }`
                     }
                   >
                     {({ isActive }) => (
@@ -199,7 +229,7 @@ export const Sidebar: React.FC<SidebarProps> = () => {
                           }`}
                         >
                           <AdminIcon
-                            className={`w-4 h-4 ${
+                            className={`w-4 h-4 shrink-0 ${
                               isActive
                                 ? 'text-[#F5C55C] dark:text-white'
                                 : ADMIN_NAV_ITEM.iconColorClass
@@ -230,35 +260,41 @@ export const Sidebar: React.FC<SidebarProps> = () => {
         )}
       </div>
 
-      {/* Install App / Open App Card + Dark Espresso Footer Contact Card */}
+      {/* Compact Install App + Amir Mulani Call Bar */}
       {collapsed ? (
-        <div className="shrink-0 mt-3 w-full flex justify-center">
-          <PWAInstallButton variant="icon" />
-        </div>
-      ) : (
-        <div className="shrink-0 mt-3 space-y-2 w-full">
-          <PWAInstallButton variant="card" />
+        <div className="shrink-0 mt-2 w-full flex flex-col items-center gap-1.5">
+          <PWAInstallButton variant="icon" className="h-9 w-9 rounded-lg" />
           <a
             href={`tel:${(businessSettings.phone || BUSINESS_CONFIG.owner.phoneDisplay).replace(/\s+/g, '')}`}
-            className="flex items-center justify-between gap-2 rounded-2xl bg-[#181411] dark:bg-[#0A0A0A] dark:border dark:border-[#242424] p-3 text-white hover:bg-[#2C241E] dark:hover:border-[#168BFF] transition-colors shadow-sm"
+            title={`Call ${BUSINESS_CONFIG.owner.name}: ${businessSettings.phone || BUSINESS_CONFIG.owner.phoneDisplay}`}
+            aria-label={`Call ${BUSINESS_CONFIG.owner.name}`}
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#181411] dark:bg-[#0A0A0A] border border-[#181411] dark:border-[#2A2A2A] text-[#D49B2A] hover:bg-[#2C241E] dark:hover:border-[#168BFF] transition-colors"
           >
-            <div className="min-w-0">
-              <p className="font-display font-bold text-xs truncate">
-                {BUSINESS_CONFIG.owner.name}
-              </p>
-              <p className="text-[10px] text-white/70 tabular-nums truncate">
-                {businessSettings.phone || BUSINESS_CONFIG.owner.phoneDisplay}
-              </p>
-            </div>
-            <span className="h-9 w-9 shrink-0 rounded-full bg-[#D49B2A] text-[#181411] flex items-center justify-center">
-              <Phone className="w-4 h-4" />
-            </span>
+            <Phone className="w-3.5 h-3.5" />
           </a>
-          <p className="text-[10px] text-[#8E7763] dark:text-[#A1A1AA] px-1 leading-snug">
+        </div>
+      ) : (
+        <div className="shrink-0 mt-2 pt-2 border-t border-[#EAD8C5] dark:border-[#242424] w-full space-y-1.5">
+          <div className="flex items-center gap-1.5 w-full">
+            <PWAInstallButton variant="mini" />
+            <a
+              href={`tel:${(businessSettings.phone || BUSINESS_CONFIG.owner.phoneDisplay).replace(/\s+/g, '')}`}
+              title={`Call ${BUSINESS_CONFIG.owner.name} · ${businessSettings.phone || BUSINESS_CONFIG.owner.phoneDisplay}`}
+              aria-label={`Call ${BUSINESS_CONFIG.owner.name}`}
+              className="flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#181411] dark:bg-[#111111] border border-[#181411] dark:border-[#2A2A2A] px-2.5 py-2 text-[11px] font-bold text-white hover:bg-[#2C241E] dark:hover:border-[#168BFF] transition-colors whitespace-nowrap"
+            >
+              <Phone className="w-3.5 h-3.5 text-[#D49B2A] shrink-0" />
+              <span className="truncate">Call Amir</span>
+            </a>
+          </div>
+          <p
+            title={businessSettings.address || BUSINESS_CONFIG.officeAddress}
+            className="text-[10px] text-[#6E5A49] dark:text-[#A1A1AA] px-0.5 truncate"
+          >
             {businessSettings.address || BUSINESS_CONFIG.officeAddress}
           </p>
         </div>
       )}
     </aside>
   );
-};
+});

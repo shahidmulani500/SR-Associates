@@ -341,6 +341,181 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["actorUid", "actorEmail", "action", "targetType", "createdAt"]
+    },
+    "GalleryMedia": {
+      "title": "GalleryMedia",
+      "description": "Published gallery and real fieldwork image metadata linked to Firebase Cloud Storage or persistent URLs.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "maxLength": 160 },
+        "caption": { "type": "string", "maxLength": 1200 },
+        "altText": { "type": "string", "maxLength": 240 },
+        "focalPosition": { "type": "string", "maxLength": 40 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "Total Station Survey",
+            "DGPS/GNSS Survey",
+            "Land Survey",
+            "Topographical Survey",
+            "Equipment",
+            "Field Operations",
+            "Brand & UI"
+          ]
+        },
+        "section": { "type": "string", "enum": ["gallery", "field_operations", "homepage", "both", "services", "equipment", "brand", "media_library"] },
+        "location": { "type": "string", "maxLength": 200 },
+        "dateOfWork": { "type": "string", "maxLength": 40 },
+        "downloadUrl": { "type": "string", "maxLength": 1200 },
+        "storagePath": { "type": "string", "maxLength": 400 },
+        "contentType": { "type": "string", "maxLength": 80 },
+        "sizeBytes": { "type": "number" },
+        "sortOrder": { "type": "number" },
+        "published": { "type": "boolean" },
+        "featured": { "type": "boolean" },
+        "archived": { "type": "boolean" },
+        "uploadedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uploadedByEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "category", "section", "downloadUrl", "contentType", "sizeBytes", "sortOrder", "published", "uploadedByUid", "createdAt", "updatedAt"]
+    },
+    "SiteCustomizationSetting": {
+      "title": "SiteCustomizationSetting",
+      "description": "Modular Website Control Centre settings (draft and published states) for layout, theme, animation, fieldwork, header/footer, hero, services, equipment, contact, and design system.",
+      "type": "object",
+      "properties": {
+        "settingId": {
+          "type": "string",
+          "enum": [
+            "gallery_config",
+            "gallery_config_draft",
+            "fieldwork_config",
+            "fieldwork_config_draft",
+            "homepage_motion",
+            "homepage_motion_draft",
+            "header_footer_published",
+            "header_footer_draft",
+            "hero_intro_published",
+            "hero_intro_draft",
+            "services_cms_published",
+            "services_cms_draft",
+            "contact_cms_published",
+            "contact_cms_draft",
+            "design_system_published",
+            "design_system_draft",
+            "animation_system_published",
+            "animation_system_draft",
+            "equipment_cms_published",
+            "equipment_cms_draft",
+            "land_resources_cms_published",
+            "land_resources_cms_draft",
+            "gallery_items_published",
+            "gallery_items_draft"
+          ]
+        },
+        "configJson": { "type": "string", "maxLength": 250000 },
+        "version": { "type": "number" },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["settingId", "configJson", "version", "updatedByUid", "updatedAt"]
+    },
+    "CmsRevision": {
+      "title": "CmsRevision",
+      "description": "Immutable version snapshot for Website Control Centre modules supporting rollback and restore.",
+      "type": "object",
+      "properties": {
+        "moduleKey": { "type": "string", "maxLength": 80 },
+        "action": { "type": "string", "enum": ["save_draft", "publish", "restore", "reset_default"] },
+        "configJson": { "type": "string", "maxLength": 250000 },
+        "version": { "type": "number" },
+        "note": { "type": "string", "maxLength": 240 },
+        "actorUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["moduleKey", "action", "configJson", "version", "actorUid", "createdAt"]
+    },
+    "LandResource": {
+      "title": "LandResource",
+      "description": "External government or private land-survey resource card displayed in the GIS & Land Resources Hub.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 160 },
+        "url": { "type": "string", "maxLength": 1000 },
+        "type": { "type": "string", "enum": ["Government Portal", "Private Service"] },
+        "description": { "type": "string", "maxLength": 600 },
+        "availabilityNote": { "type": "string", "maxLength": 400 },
+        "iconKey": { "type": "string", "enum": ["landmark", "map", "building", "scale", "compass", "satellite", "globe"] },
+        "sortOrder": { "type": "number" },
+        "published": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "url", "type", "description", "iconKey", "sortOrder", "published", "updatedByUid", "createdAt", "updatedAt"]
+    },
+    "QuotationRequest": {
+      "title": "QuotationRequest",
+      "description": "Submitted quotation request acknowledgement record with owner/admin access isolation (no internal notes stored here).",
+      "type": "object",
+      "properties": {
+        "referenceId": { "type": "string", "maxLength": 64 },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "mobile": { "type": "string", "maxLength": 30 },
+        "email": { "type": "string", "maxLength": 160 },
+        "siteLocation": { "type": "string", "maxLength": 240 },
+        "cityDistrict": { "type": "string", "maxLength": 120 },
+        "preferredContact": { "type": "string", "maxLength": 60 },
+        "surveyService": { "type": "string", "maxLength": 140 },
+        "propertyType": { "type": "string", "maxLength": 100 },
+        "plotOrSurveyNumber": { "type": "string", "maxLength": 120 },
+        "landArea": { "type": "string", "maxLength": 40 },
+        "areaUnit": { "type": "string", "maxLength": 40 },
+        "projectDescription": { "type": "string", "maxLength": 2000 },
+        "additionalRequirements": { "type": "string", "maxLength": 1500 },
+        "preferredDate": { "type": "string", "maxLength": 40 },
+        "attachmentsSummary": { "type": "string", "maxLength": 1000 },
+        "status": {
+          "type": "string",
+          "enum": ["new_request", "under_review", "contacted", "quotation_prepared", "quotation_sent", "approved", "rejected", "completed"]
+        },
+        "decisionStatus": {
+          "type": "string",
+          "enum": ["pending", "accepted", "rejected"]
+        },
+        "decisionReason": { "type": "string", "maxLength": 600 },
+        "decisionAtIso": { "type": "string", "maxLength": 64 },
+        "decisionByName": { "type": "string", "maxLength": 120 },
+        "whatsappStatus": {
+          "type": "string",
+          "enum": ["pending", "not_configured", "sent", "failed", "skipped"]
+        },
+        "whatsappError": { "type": "string", "maxLength": 500 },
+        "whatsappSentAtIso": { "type": "string", "maxLength": 64 },
+        "receiptJpgUrl": { "type": "string", "maxLength": 1000 },
+        "archived": { "type": "boolean" },
+        "submittedAtIso": { "type": "string", "maxLength": 64 },
+        "receiptVersion": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["referenceId", "ownerUid", "fullName", "mobile", "siteLocation", "surveyService", "status", "archived", "submittedAtIso", "receiptVersion", "createdAt", "updatedAt"]
+    },
+    "QuotationRequestAdminNote": {
+      "title": "QuotationRequestAdminNote",
+      "description": "Strictly admin-only internal review notes for a quotation request.",
+      "type": "object",
+      "properties": {
+        "requestId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "internalNotes": { "type": "string", "maxLength": 4000 },
+        "updatedByUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["requestId", "internalNotes", "updatedByUid", "updatedAt"]
     }
   },
   "firestore": {
@@ -419,6 +594,30 @@
     "/auditLogs/{logId}": {
       "schema": { "$ref": "#/entities/AuditLog" },
       "description": "Immutable security and administrative audit logs."
+    },
+    "/gallery_media/{mediaId}": {
+      "schema": { "$ref": "#/entities/GalleryMedia" },
+      "description": "Dynamic gallery and real fieldwork media metadata backed by Firebase Cloud Storage."
+    },
+    "/siteSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/SiteCustomizationSetting" },
+      "description": "Public read, admin write customization configs for gallery, animation, theme, fieldwork, and homepage motion."
+    },
+    "/land_resources/{resourceId}": {
+      "schema": { "$ref": "#/entities/LandResource" },
+      "description": "External land-survey resources and government portals displayed in the GIS & Land Resources Hub."
+    },
+    "/quotation_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/QuotationRequest" },
+      "description": "Customer quotation request acknowledgements strictly isolated to owner and admin."
+    },
+    "/quotation_request_notes/{requestId}": {
+      "schema": { "$ref": "#/entities/QuotationRequestAdminNote" },
+      "description": "Admin-only internal review notes linked to quotation requests."
+    },
+    "/cms_revisions/{revisionId}": {
+      "schema": { "$ref": "#/entities/CmsRevision" },
+      "description": "Immutable CMS revision snapshots for Website Control Centre rollback."
     }
   }
 }

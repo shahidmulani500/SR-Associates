@@ -13,7 +13,7 @@ export default defineConfig({
         name: 'S.R. Associates — Land Surveying',
         short_name: 'SR Survey',
         description:
-          'Land surveying platform, client portal, GIS map viewer, and SurveyX AI assistant by S.R. Associates, Daund, Pune.',
+          'Land surveying platform, client portal, GIS map viewer, and SurveyX AI assistant by S.R. Associates, Ganesh Peth, Pune.',
         theme_color: '#181411',
         background_color: '#FFF9F2',
         display: 'standalone',
@@ -49,7 +49,7 @@ export default defineConfig({
         skipWaiting: true,
         navigateFallbackDenylist: [/^\/api\//],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+        globPatterns: ['**/*.{js,css,html,ico,svg,woff,woff2}', 'pwa-*.png', 'apple-touch-icon.png'],
         runtimeCaching: [
           {
             urlPattern: /^\/api\/.*/i,
@@ -97,12 +97,16 @@ export default defineConfig({
     ws: false,
   },
   build: {
+    reportCompressedSize: false,
     chunkSizeWarningLimit: 1200,
     rollupOptions: {
       output: {
         manualChunks(id) {
           if (id.includes('node_modules/three') || id.includes('node_modules/@react-three')) {
             return 'three';
+          }
+          if (id.includes('node_modules/firebase')) {
+            return 'firebase';
           }
           if (id.includes('node_modules/gsap')) {
             return 'gsap';

@@ -1,11 +1,13 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { TripodModel } from './TripodModel';
+import { StudioPedestal } from './StudioPedestal';
 
 interface TotalStationModelProps {
   position?: [number, number, number];
   rotationY?: number;
   withTripod?: boolean;
+  withDiorama?: boolean;
   scale?: number;
   telescopePitch?: number;
   headY?: number;
@@ -55,15 +57,28 @@ export const TotalStationModel: React.FC<TotalStationModelProps> = ({
   position = [0, 0, 0],
   rotationY = 0,
   withTripod = true,
+  withDiorama = false,
   scale = 1,
   telescopePitch = 0.04,
   headY = 0.42,
 }) => {
   const keypadTex = useMemo(() => createKeypadTexture(), []);
 
+  useEffect(() => {
+    return () => {
+      keypadTex.dispose();
+    };
+  }, [keypadTex]);
+
   return (
     <group position={position} scale={scale} name="total-station-assembly">
-      {withTripod && <TripodModel headY={headY} />}
+      {withTripod && <TripodModel headY={headY} footY={-0.84} legColor="#F0C219" />}
+      {withTripod && withDiorama && (
+        <mesh position={[0, headY - 0.01, 0]}>
+          <cylinderGeometry args={[0.195, 0.205, 0.055, 24]} />
+          <meshStandardMaterial color="#D61A21" roughness={0.34} metalness={0.18} />
+        </mesh>
+      )}
 
       {/* Rotating upper instrument assembly (Leica green & silver palette) */}
       <group position={[0, headY + 0.03, 0]} rotation={[0, rotationY, 0]} name="total-station-head">
@@ -197,10 +212,17 @@ export const TotalStationModel: React.FC<TotalStationModelProps> = ({
           {/* Quick sight notch */}
           <mesh position={[0, 0.068, 0]}>
             <boxGeometry args={[0.03, 0.018, 0.03]} />
-            <meshStandardMaterial color="#E85D04" roughness={0.4} />
+            <meshStandardMaterial color="#E3121E" roughness={0.4} />
+          </mesh>
+          {/* Side black radio antenna matching robotic Leica TS */}
+          <mesh position={[0.165, 0.05, -0.02]}>
+            <cylinderGeometry args={[0.011, 0.014, 0.24, 12]} />
+            <meshStandardMaterial color="#181C21" roughness={0.45} metalness={0.25} />
           </mesh>
         </group>
       </group>
+
+      {withDiorama && <StudioPedestal brand="leica" y={-0.84} radius={1.04} height={0.22} />}
     </group>
   );
 };

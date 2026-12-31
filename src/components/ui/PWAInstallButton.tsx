@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import {
   Download,
@@ -16,7 +17,7 @@ import { useApp } from '../../contexts/AppContext';
 
 interface PWAInstallButtonProps {
   compact?: boolean;
-  variant?: 'button' | 'card' | 'icon';
+  variant?: 'button' | 'card' | 'icon' | 'mini';
   className?: string;
 }
 
@@ -170,25 +171,37 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         </Link>
       );
     }
+    if (variant === 'mini') {
+      return (
+        <Link
+          to="/app"
+          title="Open Installed SR Survey App"
+          className={`flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#181411] dark:bg-[#168BFF] px-2.5 py-2 text-[11px] font-bold text-white hover:opacity-90 transition-opacity whitespace-nowrap ${className}`}
+        >
+          <ExternalLink className="w-3.5 h-3.5 text-[#D49B2A] dark:text-white shrink-0" />
+          <span className="truncate">Open App</span>
+        </Link>
+      );
+    }
     if (variant === 'card') {
       return (
         <Link
           to="/app"
-          className={`flex items-center justify-between gap-2.5 rounded-2xl bg-[#181411] dark:bg-[#0A0A0A] border border-[#181411] dark:border-[#168BFF]/50 p-3 text-white hover:bg-[#2C241E] dark:hover:border-[#168BFF] transition-colors shadow-sm ${className}`}
+          className={`flex items-center justify-between gap-2 rounded-xl bg-[#181411] dark:bg-[#0A0A0A] border border-[#181411] dark:border-[#168BFF]/50 px-2.5 py-2 text-white hover:bg-[#2C241E] dark:hover:border-[#168BFF] transition-colors shadow-sm ${className}`}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <img
               src="/pwa-192x192.png"
               alt="SR Survey"
-              className="h-9 w-9 rounded-xl border border-white/15 object-cover shrink-0"
+              className="h-7 w-7 rounded-lg border border-white/15 object-cover shrink-0"
             />
             <div className="min-w-0">
-              <p className="font-display font-bold text-xs truncate">Open App</p>
-              <p className="text-[10px] text-white/70 truncate">Installed · SR Survey</p>
+              <p className="font-display font-bold text-[11px] truncate">Open App</p>
+              <p className="text-[9px] text-white/70 truncate">Installed</p>
             </div>
           </div>
-          <span className="h-8 w-8 shrink-0 rounded-full bg-[#D49B2A] dark:bg-[#168BFF] text-[#181411] dark:text-white flex items-center justify-center">
-            <ExternalLink className="w-3.5 h-3.5" />
+          <span className="h-6 w-6 shrink-0 rounded-full bg-[#D49B2A] dark:bg-[#168BFF] text-[#181411] dark:text-white flex items-center justify-center">
+            <ExternalLink className="w-3 h-3" />
           </span>
         </Link>
       );
@@ -220,34 +233,45 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         >
           <Download className="w-4 h-4" />
         </button>
+      ) : variant === 'mini' ? (
+        <button
+          type="button"
+          onClick={handlePrimaryClick}
+          disabled={installing}
+          title={isInstallable ? 'Install SR Survey App' : 'How to install SR Survey App'}
+          className={`flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] bg-[#FDF1E6] dark:bg-[#111111] px-2.5 py-2 text-[11px] font-bold text-[#181411] dark:text-white hover:border-[#D49B2A] dark:hover:border-[#168BFF] transition-colors whitespace-nowrap disabled:opacity-60 ${className}`}
+        >
+          <Download className="w-3.5 h-3.5 text-[#B47B1B] dark:text-[#168BFF] shrink-0" />
+          <span className="truncate">{installing ? 'Wait…' : 'Install'}</span>
+        </button>
       ) : variant === 'card' ? (
         <button
           type="button"
           onClick={handlePrimaryClick}
           disabled={installing}
-          className={`w-full text-left flex items-center justify-between gap-2.5 rounded-2xl bg-[#181411] dark:bg-[#0A0A0A] border border-[#181411] dark:border-[#242424] p-3 text-white hover:bg-[#2C241E] dark:hover:border-[#168BFF] transition-colors shadow-sm disabled:opacity-60 ${className}`}
+          className={`w-full text-left flex items-center justify-between gap-2 rounded-xl bg-[#181411] dark:bg-[#0A0A0A] border border-[#181411] dark:border-[#242424] px-2.5 py-2 text-white hover:bg-[#2C241E] dark:hover:border-[#168BFF] transition-colors shadow-sm disabled:opacity-60 ${className}`}
         >
-          <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-2 min-w-0">
             <img
               src="/pwa-192x192.png"
               alt="SR Survey"
-              className="h-9 w-9 rounded-xl border border-white/15 object-cover shrink-0"
+              className="h-7 w-7 rounded-lg border border-white/15 object-cover shrink-0"
             />
             <div className="min-w-0">
-              <p className="font-display font-bold text-xs truncate">
-                {installing ? 'Opening Prompt…' : 'Install App'}
+              <p className="font-display font-bold text-[11px] truncate">
+                {installing ? 'Opening…' : 'Install App'}
               </p>
-              <p className="text-[10px] text-white/70 truncate">
+              <p className="text-[9px] text-white/70 truncate">
                 {isInstallable
-                  ? 'Ready · One-tap install'
+                  ? 'One-tap install'
                   : isIOS
-                  ? 'iPhone / iPad guide'
+                  ? 'iPhone / iPad'
                   : 'SR Survey'}
               </p>
             </div>
           </div>
-          <span className="h-8 w-8 shrink-0 rounded-full bg-[#D49B2A] dark:bg-[#168BFF] text-[#181411] dark:text-white flex items-center justify-center">
-            <Download className="w-4 h-4" />
+          <span className="h-6 w-6 shrink-0 rounded-full bg-[#D49B2A] dark:bg-[#168BFF] text-[#181411] dark:text-white flex items-center justify-center">
+            <Download className="w-3.5 h-3.5" />
           </span>
         </button>
       ) : (
@@ -275,25 +299,25 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
         </button>
       )}
 
-      {openModal && (
+      {openModal && typeof document !== 'undefined' && createPortal(
         <div
           data-no-swipe="true"
           onClick={() => setOpenModal(false)}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-4 sm:p-6 overflow-y-auto"
           role="dialog"
           aria-modal="true"
           aria-label="Install S.R. Associates App"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] p-6 shadow-2xl text-[#1C1612] dark:text-white space-y-4"
+            className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] p-5 sm:p-6 shadow-2xl text-[#1C1612] dark:text-white space-y-4 my-auto"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 <img
                   src="/pwa-192x192.png"
                   alt="SR Survey"
-                  className="h-12 w-12 rounded-xl border border-[#EAD8C5] dark:border-[#242424] object-cover"
+                  className="h-11 w-11 rounded-xl border border-[#EAD8C5] dark:border-[#242424] object-cover"
                 />
                 <div>
                   <span className="text-[10px] font-bold uppercase tracking-wider text-[#B47B1B] dark:text-[#00C8FF]">
@@ -310,7 +334,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               <button
                 type="button"
                 onClick={() => setOpenModal(false)}
-                className="rounded-lg p-1.5 text-[#6E5A49] dark:text-[#A1A1AA] hover:bg-[#FDF1E6] dark:hover:bg-[#111111] hover:text-[#181411] dark:hover:text-white"
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#141414] text-[#181411] dark:text-white hover:bg-[#FDF1E6] dark:hover:bg-[#1F1F1F] transition-colors"
                 aria-label="Close install dialog"
               >
                 <X className="w-4 h-4" />
@@ -446,7 +470,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({
               </Link>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   );

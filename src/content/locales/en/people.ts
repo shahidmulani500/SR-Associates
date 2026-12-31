@@ -10,7 +10,7 @@ export interface ProjectItem {
 
 export const peopleContent = {
   eyebrow: 'About & Team',
-  title: 'Built by a dedicated field team in Daund, Pune.',
+  title: 'Built by a dedicated field team in Ganesh Peth, Pune.',
   subtitle:
     'We focus on accurate fieldwork, clear communication, and clean CAD drawings you can use immediately.',
   teamHeading: 'Survey Team',

@@ -53,15 +53,15 @@ export const BUSINESS_CONFIG = {
       whatsappDigits: '919145480531',
     },
   ] as TeamContact[],
-  officeAddress: 'Roshan Manzil, Patil Chowk, Lingali, Daund, Pune 413801',
-  serviceArea: 'S.R. Associates, Vetalnagar, Daund, Pune 413801',
+  officeAddress: 'Ganesh Peth, Pune, Maharashtra, 411002',
+  serviceArea: 'Pune, Daund & Maharashtra',
   workingHours: 'Monday to Sunday, 9 am to 6 pm',
   mapQueryUrl:
-    'https://www.google.com/maps/search/?api=1&query=Patil+Chowk+Lingali+Daund+Pune+413801',
+    'https://www.google.com/maps/search/?api=1&query=Ganesh+Peth+Pune+Maharashtra+411002',
   directionsUrl:
-    'https://www.google.com/maps/dir/?api=1&destination=Patil+Chowk+Lingali+Daund+Pune+413801',
+    'https://www.google.com/maps/dir/?api=1&destination=Ganesh+Peth+Pune+Maharashtra+411002',
   mapEmbedUrl:
-    'https://www.openstreetmap.org/export/embed.html?bbox=74.565%2C18.450%2C74.595%2C18.475&layer=mapnik',
+    'https://www.openstreetmap.org/export/embed.html?bbox=73.848%2C18.504%2C73.870%2C18.524&layer=mapnik&marker=18.5142%2C73.8588',
   whatsappPrefill: 'Hello S.R. Associates, I need a land survey. My location is: ',
 };
 

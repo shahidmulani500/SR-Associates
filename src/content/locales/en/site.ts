@@ -15,7 +15,7 @@ export const siteContent = {
     { label: 'Tools', to: '/tools' },
   ],
   hero: {
-    eyebrow: 'S.R. Associates · Daund, Pune',
+    eyebrow: 'S.R. Associates · Ganesh Peth, Pune',
     headline: 'See how your land turns from ground into drawing.',
     subheadline:
       'Accurate boundary, contour, layout and levelling surveys performed with Total Station, GNSS/RTK and Auto Level — explained in plain language before you book.',

@@ -4,14 +4,17 @@ import { OrbitControls } from '@react-three/drei';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import * as THREE from 'three';
-import { Move3d, Pause, Play, RotateCcw } from 'lucide-react';
+import { Maximize2, Minimize2, Move3d, Pause, Play, RotateCcw } from 'lucide-react';
+import { AutoLevelModel } from './AutoLevelModel';
 import { TotalStationModel } from './TotalStationModel';
 import { GnssModel } from './GnssModel';
 import { WebGLErrorBoundary } from './WebGLErrorBoundary';
 import { useApp } from '../../contexts/AppContext';
 
+export type Equipment3DId = 'sokkia' | 'leica' | 'trimble';
+
 interface LazyProceduralEquipmentViewerProps {
-  instrumentId: 'leica' | 'trimble';
+  instrumentId: Equipment3DId;
   title: string;
   fallbackPhotoUrl?: string;
   onReturnToPhotos: () => void;
@@ -82,18 +85,18 @@ function ContactShadowDisc({
       const grad = ctx.createRadialGradient(
         size / 2,
         size / 2,
-        size * 0.08,
+        size * 0.1,
         size / 2,
         size / 2,
         size * 0.5
       );
       if (isLight) {
-        grad.addColorStop(0, 'rgba(24, 20, 17, 0.34)');
-        grad.addColorStop(0.55, 'rgba(24, 20, 17, 0.12)');
+        grad.addColorStop(0, 'rgba(24, 20, 17, 0.28)');
+        grad.addColorStop(0.6, 'rgba(24, 20, 17, 0.09)');
         grad.addColorStop(1, 'rgba(24, 20, 17, 0)');
       } else {
-        grad.addColorStop(0, 'rgba(0, 0, 0, 0.55)');
-        grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.22)');
+        grad.addColorStop(0, 'rgba(0, 0, 0, 0.52)');
+        grad.addColorStop(0.6, 'rgba(0, 0, 0, 0.18)');
         grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
       }
       ctx.fillStyle = grad;
@@ -123,7 +126,7 @@ function InstrumentRig({
   rotating,
   isLight,
 }: {
-  instrumentId: 'leica' | 'trimble';
+  instrumentId: Equipment3DId;
   rotating: boolean;
   isLight: boolean;
 }) {
@@ -131,34 +134,54 @@ function InstrumentRig({
 
   useFrame((_, delta) => {
     if (!rotating || !groupRef.current) return;
-    groupRef.current.rotation.y += Math.min(delta, 0.05) * 0.38;
+    groupRef.current.rotation.y += Math.min(delta, 0.05) * 0.34;
   });
+
+  if (instrumentId === 'sokkia') {
+    return (
+      <group>
+        <group ref={groupRef} position={[0, 0.02, 0]}>
+          <AutoLevelModel
+            position={[0, 0, 0]}
+            withTripod={true}
+            withDiorama={true}
+            scale={0.95}
+          />
+        </group>
+        <ContactShadowDisc y={-1.01} radius={1.45} isLight={isLight} />
+      </group>
+    );
+  }
 
   if (instrumentId === 'leica') {
     return (
       <group>
-        <group ref={groupRef} position={[0, -0.02, 0]}>
-          <TotalStationModel headY={0.34} position={[0, 0, 0]} withTripod={true} scale={1.08} />
+        <group ref={groupRef} position={[0, 0.02, 0]}>
+          <TotalStationModel
+            headY={0.34}
+            position={[0, 0, 0]}
+            withTripod={true}
+            withDiorama={true}
+            scale={0.96}
+          />
         </group>
-        <ContactShadowDisc y={-0.91} radius={1.05} isLight={isLight} />
-        <gridHelper
-          args={[7, 14, isLight ? '#C9A263' : '#168BFF', isLight ? '#E7D5BE' : '#23232A']}
-          position={[0, -0.92, 0]}
-        />
+        <ContactShadowDisc y={-1.01} radius={1.42} isLight={isLight} />
       </group>
     );
   }
 
   return (
     <group>
-      <group ref={groupRef} position={[0, -0.1, 0]}>
-        <GnssModel position={[0, 0, 0]} scale={0.98} withController={true} statusColor="#22C55E" />
+      <group ref={groupRef} position={[0, 0.02, 0]}>
+        <GnssModel
+          position={[0, 0, 0]}
+          scale={0.94}
+          withController={false}
+          withDiorama={true}
+          statusColor="#22C55E"
+        />
       </group>
-      <ContactShadowDisc y={-0.94} radius={0.85} isLight={isLight} />
-      <gridHelper
-        args={[7, 14, isLight ? '#C9A263' : '#00C8FF', isLight ? '#E7D5BE' : '#23232A']}
-        position={[0, -0.95, 0]}
-      />
+      <ContactShadowDisc y={-1.01} radius={1.45} isLight={isLight} />
     </group>
   );
 }
@@ -171,13 +194,35 @@ export const LazyProceduralEquipmentViewer: React.FC<LazyProceduralEquipmentView
 }) => {
   const { theme } = useApp();
   const isLight = theme === 'light';
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const controlsRef = useRef<OrbitControlsImpl | null>(null);
   const isSoftwareGl = useMemo(() => detectSoftwareGl(), []);
   const [autoRotate, setAutoRotate] = useState(!isSoftwareGl);
+  const [isFullscreen, setIsFullscreen] = useState(false);
 
   const cameraPos: [number, number, number] =
-    instrumentId === 'leica' ? [2.35, 1.15, 2.85] : [1.95, 0.95, 2.75];
-  const targetY = instrumentId === 'leica' ? 0.25 : 0.18;
+    instrumentId === 'leica'
+      ? [2.35, 1.05, 3.25]
+      : instrumentId === 'sokkia'
+      ? [2.2, 1.05, 3.45]
+      : [2.15, 0.98, 3.4];
+  const targetY = 0.08;
+
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  const toggleFullscreen = () => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.();
+    } else {
+      void el.requestFullscreen?.();
+    }
+  };
 
   const handleReset = () => {
     if (controlsRef.current) {
@@ -189,10 +234,11 @@ export const LazyProceduralEquipmentViewer: React.FC<LazyProceduralEquipmentView
 
   return (
     <div
+      ref={containerRef}
       className={`relative h-full w-full overflow-hidden rounded-2xl transition-colors duration-300 ${
         isLight
-          ? 'bg-[radial-gradient(circle_at_50%_38%,#FFFFFF_0%,#FDF1E6_68%,#EED8BE_100%)]'
-          : 'bg-[radial-gradient(circle_at_50%_38%,#181920_0%,#09090D_66%,#000000_100%)]'
+          ? 'bg-[radial-gradient(circle_at_50%_38%,#FFFFFF_0%,#F6EEE4_65%,#E8D8C6_100%)]'
+          : 'bg-[radial-gradient(circle_at_50%_38%,#1D2029_0%,#0B0C10_66%,#000000_100%)]'
       }`}
     >
       <WebGLErrorBoundary
@@ -206,7 +252,7 @@ export const LazyProceduralEquipmentViewer: React.FC<LazyProceduralEquipmentView
               />
             )}
             <p className="text-xs font-medium text-[#6E5A49] dark:text-[#A1A1AA]">
-              3D graphics are unavailable on this browser. Returning to real photographs.
+              Interactive 3D is unavailable on this browser. Showing studio reference view.
             </p>
             <button
               type="button"
@@ -222,7 +268,7 @@ export const LazyProceduralEquipmentViewer: React.FC<LazyProceduralEquipmentView
           dpr={isSoftwareGl ? 1 : [1, 2]}
           shadows={!isSoftwareGl}
           frameloop={autoRotate && !isSoftwareGl ? 'always' : 'demand'}
-          camera={{ position: cameraPos, fov: 38, near: 0.1, far: 40 }}
+          camera={{ position: cameraPos, fov: 36, near: 0.1, far: 40 }}
           gl={{
             antialias: !isSoftwareGl,
             alpha: true,
@@ -230,14 +276,14 @@ export const LazyProceduralEquipmentViewer: React.FC<LazyProceduralEquipmentView
           }}
           className="h-full w-full touch-none"
         >
-          <fog attach="fog" args={[isLight ? '#F4E3CE' : '#060608', 6.5, 16]} />
+          <fog attach="fog" args={[isLight ? '#EFE2D3' : '#08090C', 7.5, 18]} />
           <hemisphereLight
-            args={[isLight ? '#FFF8EE' : '#B8DCFF', isLight ? '#C9B193' : '#18181B', isLight ? 0.9 : 0.72]}
+            args={[isLight ? '#FFF8EE' : '#B8DCFF', isLight ? '#C9B193' : '#18181B', isLight ? 0.95 : 0.78]}
           />
           <directionalLight
             position={[5, 7, 5]}
-            intensity={isLight ? 1.55 : 1.45}
-            color={isLight ? '#FFF6E6' : '#FFFFFF'}
+            intensity={isLight ? 1.6 : 1.5}
+            color={isLight ? '#FFF8EC' : '#FFFFFF'}
             castShadow={!isSoftwareGl}
             shadow-mapSize={[1024, 1024]}
             shadow-bias={-0.0005}
@@ -245,10 +291,10 @@ export const LazyProceduralEquipmentViewer: React.FC<LazyProceduralEquipmentView
           />
           <directionalLight
             position={[-5, 3, -4]}
-            intensity={isLight ? 0.75 : 0.8}
+            intensity={isLight ? 0.78 : 0.85}
             color={isLight ? '#E7D5C0' : '#7BC4FF'}
           />
-          <directionalLight position={[0, -3, 3]} intensity={0.32} />
+          <directionalLight position={[0, -3, 3]} intensity={0.3} />
 
           <StudioEnvironmentAndCleanup isSoftwareGl={isSoftwareGl} />
           <InstrumentRig instrumentId={instrumentId} rotating={autoRotate} isLight={isLight} />
@@ -263,15 +309,15 @@ export const LazyProceduralEquipmentViewer: React.FC<LazyProceduralEquipmentView
             enableRotate
             rotateSpeed={0.85}
             zoomSpeed={0.9}
-            minDistance={1.55}
-            maxDistance={6.2}
+            minDistance={1.9}
+            maxDistance={6.6}
             maxPolarAngle={Math.PI * 0.56}
             target={[0, targetY, 0]}
           />
         </Canvas>
       </WebGLErrorBoundary>
 
-      {/* Top-Left Static Instrument Label (No pulsating dots, no backdrop-blur over WebGL) */}
+      {/* Static Top-Left Honest Representation Badge */}
       <div className="pointer-events-none absolute top-3 left-3">
         <span
           className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-[10px] font-bold ${
@@ -281,7 +327,7 @@ export const LazyProceduralEquipmentViewer: React.FC<LazyProceduralEquipmentView
           }`}
         >
           <Move3d className="w-3.5 h-3.5 text-[#B47B1B] dark:text-[#00C8FF]" />
-          Interactive 3D · Drag &amp; Zoom
+          Illustrative 3D Model · Drag &amp; Zoom
         </span>
       </div>
 
@@ -322,6 +368,23 @@ export const LazyProceduralEquipmentViewer: React.FC<LazyProceduralEquipmentView
         >
           <RotateCcw className="w-3.5 h-3.5 text-[#B47B1B] dark:text-[#00C8FF]" />
           <span>Reset</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          aria-label={isFullscreen ? 'Exit fullscreen 3D view' : 'Fullscreen 3D view'}
+          className={`pointer-events-auto inline-flex items-center justify-center rounded-xl border p-1.5 shadow-sm transition-colors ${
+            isLight
+              ? 'border-[#EAD8C5] bg-white/95 text-[#181411] hover:border-[#D49B2A]'
+              : 'border-white/15 bg-[#0A0A0A]/95 text-white hover:border-[#168BFF]'
+          }`}
+        >
+          {isFullscreen ? (
+            <Minimize2 className="w-3.5 h-3.5 text-[#B47B1B] dark:text-[#00C8FF]" />
+          ) : (
+            <Maximize2 className="w-3.5 h-3.5 text-[#B47B1B] dark:text-[#00C8FF]" />
+          )}
         </button>
       </div>
     </div>

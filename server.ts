@@ -36,6 +36,8 @@ import { registerAuthAndProfileRoutes } from './src/server/routes-auth.ts';
 import { registerOperationsRoutes } from './src/server/routes-operations.ts';
 import { registerCmsRoutes } from './src/server/routes-cms.ts';
 import { getSharedGeminiClient, registerSurveyGptRoutes } from './src/server/surveygpt.ts';
+import { ensureOperationalSchema } from './src/db/ensureSchema.ts';
+import { generateStatusToken, getWhatsAppRuntimeConfig } from './src/server/whatsapp.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -133,6 +135,7 @@ async function createApp() {
   // Health Check (No eager DB probe on startup)
   // -------------------------------------------------------------------------
   app.get('/api/health', (_req, res) => {
+    const waCfg = getWhatsAppRuntimeConfig();
     res.json({
       ok: true,
       service: 'sr-associates-platform',
@@ -140,6 +143,7 @@ async function createApp() {
       dbConfigured: Boolean(process.env.SQL_HOST),
       mapsConfigured: Boolean(process.env.VITE_GOOGLE_MAPS_API_KEY?.trim()),
       pushConfigured: Boolean(process.env.VAPID_PUBLIC_KEY?.trim() && process.env.VAPID_PRIVATE_KEY?.trim()),
+      whatsappConfigured: waCfg.configured,
       timestamp: new Date().toISOString(),
     });
   });
@@ -153,6 +157,7 @@ async function createApp() {
   // Public Website Quote Request Intake (stores cleanly into PostgreSQL + notifies admins)
   app.post('/api/public/enquiries', checkRateLimit, async (req: Request, res: Response) => {
     try {
+      await ensureOperationalSchema();
       const b = req.body as Record<string, unknown>;
       if (typeof b.honeypot === 'string' && b.honeypot.trim().length > 0) {
         res.status(200).json({ ok: true, referenceId: 'FILTERED' });
@@ -207,11 +212,79 @@ async function createApp() {
         return;
       }
 
-      const referenceId = `SR-${Date.now().toString(36).toUpperCase().slice(-5)}-${crypto.randomBytes(1).toString('hex').toUpperCase()}`;
+      const cityDistrict = typeof b.cityDistrict === 'string' ? b.cityDistrict.trim().slice(0, 120) : '';
+      const preferredContact = typeof b.preferredContact === 'string' ? b.preferredContact.trim().slice(0, 60) : '';
+      const propertyType = typeof b.propertyType === 'string' ? b.propertyType.trim().slice(0, 100) : '';
+      const plotOrSurveyNumber = typeof b.plotOrSurveyNumber === 'string' ? b.plotOrSurveyNumber.trim().slice(0, 120) : '';
+      const additionalRequirements = typeof b.additionalRequirements === 'string' ? b.additionalRequirements.trim().slice(0, 1500) : '';
+      const idempotencyKey = typeof b.idempotencyKey === 'string' ? b.idempotencyKey.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64) : '';
+      const attachmentsMeta = Array.isArray(b.attachments)
+        ? b.attachments
+            .slice(0, 6)
+            .map((a) => {
+              const item = a as Record<string, unknown>;
+              return {
+                name: String(item.name || 'file').slice(0, 160),
+                sizeBytes: Number(item.sizeBytes) || 0,
+                mimeType: String(item.mimeType || '').slice(0, 80),
+                ...(typeof item.storagePath === 'string' ? { storagePath: item.storagePath.slice(0, 360) } : {}),
+              };
+            })
+        : [];
+
+      // Prevent duplicate submissions when same idempotencyKey is retried
+      if (idempotencyKey && targetUserId) {
+        const recent = await db
+          .select()
+          .from(surveyRequests)
+          .where(eq(surveyRequests.userId, targetUserId))
+          .orderBy(desc(surveyRequests.createdAt))
+          .limit(10);
+        const dup = recent.find((row) => {
+          if (!row.attachmentsJson) return false;
+          try {
+            const meta = JSON.parse(row.attachmentsJson) as { idempotencyKey?: string };
+            return meta.idempotencyKey === idempotencyKey;
+          } catch {
+            return false;
+          }
+        });
+        if (dup) {
+          res.status(200).json({
+            ok: true,
+            duplicate: true,
+            id: dup.id,
+            referenceId: dup.referenceId,
+            submittedAt: dup.createdAt.toISOString(),
+            status: dup.status,
+            decisionStatus: dup.decisionStatus,
+            whatsappStatus: dup.whatsappStatus,
+          });
+          return;
+        }
+      }
+
+      const year = new Date().getFullYear();
+      const tempRef = `SR-${year}-T${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+      const { token: statusToken, hash: statusTokenHash } = generateStatusToken();
+      const waCfg = getWhatsAppRuntimeConfig();
+      const initialWhatsappStatus = waCfg.configured ? 'pending' : 'not_configured';
+
+      const structuredMeta = JSON.stringify({
+        idempotencyKey: idempotencyKey || undefined,
+        cityDistrict: cityDistrict || undefined,
+        preferredContact: preferredContact || undefined,
+        propertyType: propertyType || undefined,
+        plotOrSurveyNumber: plotOrSurveyNumber || undefined,
+        additionalRequirements: additionalRequirements || undefined,
+        attachments: attachmentsMeta.length > 0 ? attachmentsMeta : undefined,
+        archived: false,
+      });
+
       const created = await db
         .insert(surveyRequests)
         .values({
-          referenceId,
+          referenceId: tempRef,
           userId: targetUserId,
           clientName,
           phone,
@@ -224,28 +297,56 @@ async function createApp() {
           areaUnit: typeof b.areaUnit === 'string' ? b.areaUnit.slice(0, 30) : null,
           preferredDate: typeof b.preferredDate === 'string' ? b.preferredDate.slice(0, 40) : null,
           urgency: ['normal', 'priority', 'urgent'].includes(String(b.urgency)) ? String(b.urgency) : 'normal',
-          propertyDesc: typeof b.propertyDesc === 'string' ? b.propertyDesc.slice(0, 800) : null,
-          requiredWork: typeof b.requiredWork === 'string' ? b.requiredWork.slice(0, 800) : null,
+          propertyDesc: (typeof b.propertyDesc === 'string' ? b.propertyDesc.slice(0, 800) : '') || (propertyType || null),
+          requiredWork: (typeof b.requiredWork === 'string' ? b.requiredWork.slice(0, 800) : '') || (additionalRequirements || null),
+          attachmentsJson: structuredMeta,
           notes: typeof b.notes === 'string' ? b.notes.slice(0, 2000) : null,
-          status: 'pending',
+          status: 'new_request',
+          statusTokenHash,
+          decisionStatus: 'pending',
+          whatsappStatus: initialWhatsappStatus,
         })
         .returning();
 
+      const referenceId = `SR-${year}-${String(created[0].id).padStart(4, '0')}`;
+      await db
+        .update(surveyRequests)
+        .set({ referenceId })
+        .where(eq(surveyRequests.id, created[0].id));
+
       emitRealtimeEvent(
         'request:created',
-        { id: created[0].id, referenceId, surveyType, location, clientName },
+        {
+          id: created[0].id,
+          referenceId,
+          surveyType,
+          location,
+          clientName,
+          decisionStatus: 'pending',
+          whatsappStatus: initialWhatsappStatus,
+        },
         { privilegedOnly: true }
       );
       await db.insert(auditLogs).values({
         actorUid: sessionUser?.uid || `guest:${phone}`,
         actorEmail: email || null,
-        action: 'PUBLIC_SURVEY_ENQUIRY',
+        action: 'PUBLIC_QUOTATION_REQUEST',
         entityType: 'survey_requests',
         entityId: referenceId,
         details: `${surveyType} at ${location}`,
       });
 
-      res.status(201).json({ ok: true, referenceId });
+      res.status(201).json({
+        ok: true,
+        id: created[0].id,
+        referenceId,
+        statusToken,
+        submittedAt: created[0].createdAt.toISOString(),
+        status: 'new_request',
+        decisionStatus: 'pending',
+        whatsappStatus: initialWhatsappStatus,
+        whatsappConfigured: waCfg.configured,
+      });
     } catch (err) {
       console.error('Public enquiry error:', err);
       res.status(500).json({ error: 'Could not save enquiry to database.' });

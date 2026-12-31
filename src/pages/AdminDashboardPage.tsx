@@ -52,6 +52,7 @@ import { ResetManagementPanel } from '../components/admin/ResetManagementPanel';
 import { CmsManagerPanel } from '../components/admin/CmsManagerPanel';
 import { VisualAdminStudio } from '../components/admin/VisualAdminStudio';
 import { TeamProfilesManager } from '../components/admin/TeamProfilesManager';
+import { QuotationRequestsAdminPanel } from '../components/admin/QuotationRequestsAdminPanel';
 import type {
   GisLayer,
   Project,
@@ -86,7 +87,7 @@ type AdminTab =
 const ADMIN_TABS: Array<{ id: AdminTab; label: string; icon: React.ReactNode }> = [
   { id: 'overview', label: 'Analytics', icon: <BarChart3 className="w-4 h-4" /> },
   { id: 'website_cms', label: 'Advanced CMS', icon: <ImageIcon className="w-4 h-4" /> },
-  { id: 'requests', label: 'Requests', icon: <ClipboardList className="w-4 h-4" /> },
+  { id: 'requests', label: 'Upcoming Requests', icon: <ClipboardList className="w-4 h-4" /> },
   { id: 'clients', label: 'Clients', icon: <Users className="w-4 h-4" /> },
   { id: 'projects', label: 'Projects', icon: <Briefcase className="w-4 h-4" /> },
   { id: 'quotations', label: 'Quotations', icon: <Receipt className="w-4 h-4" /> },
@@ -199,6 +200,8 @@ export const AdminDashboardPage: React.FC = () => {
     isSuperAdmin,
     theme,
     businessSettings,
+    cmsPreviewMode,
+    setCmsPreviewMode,
     notifications,
     openAuthModal,
     saveBusinessSettings,
@@ -307,6 +310,18 @@ export const AdminDashboardPage: React.FC = () => {
   const [priceUnitLabel, setPriceUnitLabel] = useState('per plot');
   const [priceBaseInr, setPriceBaseInr] = useState('5000');
 
+  // Admin Notification Settings (WhatsApp Business Cloud API)
+  const [waAdminNumber, setWaAdminNumber] = useState('919975765600');
+  const [waAutoSend, setWaAutoSend] = useState(true);
+  const [waServerConfigured, setWaServerConfigured] = useState(false);
+  const [waApiVersion, setWaApiVersion] = useState('v21.0');
+  const [waPhoneIdPreview, setWaPhoneIdPreview] = useState<string | null>(null);
+  const [waLastTestAt, setWaLastTestAt] = useState<string | null>(null);
+  const [waLastTestStatus, setWaLastTestStatus] = useState<string | null>(null);
+  const [waLastError, setWaLastError] = useState<string | null>(null);
+  const [waSavingSettings, setWaSavingSettings] = useState(false);
+  const [waTestingSettings, setWaTestingSettings] = useState(false);
+
   // Log tab selector
   const [logView, setLogView] = useState<'audit' | 'admin' | 'errors' | 'events'>('audit');
 
@@ -332,6 +347,7 @@ export const AdminDashboardPage: React.FC = () => {
         aiRes,
         logRes,
         pushRes,
+        waSetRes,
       ] = await Promise.all([
         apiFetch<{ requests: Array<Record<string, unknown>> }>('/api/survey-requests').catch(() => ({ requests: [] })),
         apiFetch<{ projects: Array<Record<string, unknown>> }>('/api/projects').catch(() => ({ projects: [] })),
@@ -346,7 +362,28 @@ export const AdminDashboardPage: React.FC = () => {
         apiFetch<{ sources: typeof aiKnowledge; usage: typeof aiUsage }>('/api/admin/ai-knowledge').catch(() => ({ sources: [], usage: [] })),
         apiFetch<typeof logsBundle>('/api/admin/logs').catch(() => ({ auditLogs: [], adminActionLogs: [], errorLogs: [], systemEvents: [] })),
         fetch('/api/push/public-key').then((r) => r.json()).catch(() => ({ configured: false, publicKey: null })),
+        apiFetch<{
+          whatsappAdminNumber?: string;
+          whatsappAutoSend?: boolean;
+          whatsappLastTestAt?: string | null;
+          whatsappLastTestStatus?: string | null;
+          whatsappLastError?: string | null;
+          serverConfigured?: boolean;
+          apiVersion?: string;
+          phoneNumberIdPreview?: string | null;
+        }>('/api/admin/notification-settings').catch(() => null),
       ]);
+
+      if (waSetRes) {
+        if (waSetRes.whatsappAdminNumber) setWaAdminNumber(waSetRes.whatsappAdminNumber);
+        if (typeof waSetRes.whatsappAutoSend === 'boolean') setWaAutoSend(waSetRes.whatsappAutoSend);
+        setWaServerConfigured(Boolean(waSetRes.serverConfigured));
+        if (waSetRes.apiVersion) setWaApiVersion(waSetRes.apiVersion);
+        setWaPhoneIdPreview(waSetRes.phoneNumberIdPreview || null);
+        setWaLastTestAt(waSetRes.whatsappLastTestAt || null);
+        setWaLastTestStatus(waSetRes.whatsappLastTestStatus || null);
+        setWaLastError(waSetRes.whatsappLastError || null);
+      }
 
       setRequests(
         reqRes.requests.map((r) => ({
@@ -365,7 +402,20 @@ export const AdminDashboardPage: React.FC = () => {
           preferredDate: r.preferredDate ? String(r.preferredDate) : undefined,
           notes: r.notes ? String(r.notes) : undefined,
           status: (r.status as SurveyRequest['status']) || 'pending',
+          decisionStatus: (r.decisionStatus as SurveyRequest['decisionStatus']) || 'pending',
+          decisionReason: r.decisionReason ? String(r.decisionReason) : undefined,
+          decisionAt: r.decisionAt ? String(r.decisionAt) : undefined,
+          decisionByName: r.decisionByName ? String(r.decisionByName) : undefined,
+          whatsappStatus: (r.whatsappStatus as SurveyRequest['whatsappStatus']) || 'pending',
+          whatsappMessageId: r.whatsappMessageId ? String(r.whatsappMessageId) : undefined,
+          whatsappError: r.whatsappError ? String(r.whatsappError) : undefined,
+          whatsappSentAt: r.whatsappSentAt ? String(r.whatsappSentAt) : undefined,
+          whatsappAttempts: typeof r.whatsappAttempts === 'number' ? r.whatsappAttempts : undefined,
+          receiptJpgUrl: r.receiptJpgUrl ? String(r.receiptJpgUrl) : undefined,
+          receiptJpgPath: r.receiptJpgPath ? String(r.receiptJpgPath) : undefined,
           isDemo: Boolean(r.isDemo),
+          attachmentsJson: typeof r.attachmentsJson === 'string' ? r.attachmentsJson : undefined,
+          createdAt: r.createdAt,
         }))
       );
 
@@ -785,10 +835,10 @@ export const AdminDashboardPage: React.FC = () => {
               S.R. Associates · {isSuperAdmin ? 'Super Admin' : 'Admin'} Panel
             </p>
             <h1 className="font-display text-2xl font-bold mt-0.5 text-[#181411] dark:text-white">
-              Manage Website &amp; Operations
+              Website Control Centre &amp; Operations
             </h1>
             <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] mt-0.5">
-              Edit homepage text, projects, team photos, gallery, working steps, and contact details visually.
+              Control every section from top header to footer: Real Fieldwork, Gallery, Equipment, Team, Design System, and Animation.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -801,7 +851,28 @@ export const AdminDashboardPage: React.FC = () => {
                   : 'border border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6] dark:bg-[#111111] text-[#181411] dark:text-white'
               }`}
             >
-              <ImageIcon className="w-3.5 h-3.5 text-[#D49B2A] dark:text-white" /> Easy Visual Editor
+              <ImageIcon className="w-3.5 h-3.5 text-[#D49B2A] dark:text-white" /> Website Control Centre
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const next = cmsPreviewMode === 'draft' ? 'published' : 'draft';
+                setCmsPreviewMode(next);
+                pushToast(
+                  next === 'draft'
+                    ? 'Draft Preview Mode active — public sections now preview your saved drafts.'
+                    : 'Switched back to Live Published Website view.',
+                  'info'
+                );
+              }}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2.5 text-xs font-bold shrink-0 transition-colors ${
+                cmsPreviewMode === 'draft'
+                  ? 'border-amber-500/60 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                  : 'border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#111111] text-[#181411] dark:text-white hover:border-[#D49B2A]'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5" />
+              {cmsPreviewMode === 'draft' ? 'Previewing Drafts' : 'Live View'}
             </button>
             <button
               type="button"
@@ -836,7 +907,7 @@ export const AdminDashboardPage: React.FC = () => {
               }`}
             >
               <ImageIcon className="w-4 h-4 text-[#D49B2A] dark:text-white" />
-              <span>Visual Studio</span>
+              <span>Control Centre</span>
             </button>
             {ADMIN_TABS.map((t) => (
               <button
@@ -940,91 +1011,16 @@ export const AdminDashboardPage: React.FC = () => {
           </div>
         )}
 
-        {/* 2. REQUESTS */}
+        {/* 2. QUOTATION REQUESTS & RECEIPTS */}
         {tab === 'requests' && (
-          <div className="rounded-xl border border-gridline bg-paper-pure p-5 shadow-sheet overflow-x-auto">
-            <h2 className="font-display text-lg font-bold text-navy mb-3">Incoming Survey &amp; Website Requests</h2>
-            {requests.length === 0 ? (
-              <p className="text-xs text-ink-muted">No survey requests recorded yet.</p>
-            ) : (
-              <table className="w-full text-xs text-left">
-                <thead>
-                  <tr className="border-b border-gridline text-ink-subtle">
-                    <th className="py-2 pr-3">Reference</th>
-                    <th className="py-2 pr-3">Client</th>
-                    <th className="py-2 pr-3">Service</th>
-                    <th className="py-2 pr-3">Location / Area</th>
-                    <th className="py-2 pr-3">Status</th>
-                    <th className="py-2">Workflow Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gridline">
-                  {requests.map((r) => (
-                    <tr key={r.id}>
-                      <td className="py-2.5 pr-3 font-bold tabular-nums text-navy">{r.referenceId}</td>
-                      <td className="py-2.5 pr-3">
-                        <p className="font-semibold text-navy">{r.clientName}</p>
-                        <p className="text-[11px] text-ink-subtle">{r.phone}</p>
-                      </td>
-                      <td className="py-2.5 pr-3">{r.surveyType}</td>
-                      <td className="py-2.5 pr-3">
-                        <p>{r.location}</p>
-                        {r.areaValue && <p className="text-[11px] text-ink-subtle">{r.areaValue} {r.areaUnit}</p>}
-                      </td>
-                      <td className="py-2.5 pr-3">
-                        <span className="rounded bg-paper-warm px-2 py-0.5 text-[10px] font-bold uppercase text-navy">
-                          {r.status}
-                        </span>
-                      </td>
-                      <td className="py-2.5">
-                        <div className="flex flex-wrap gap-1.5">
-                          {r.status !== 'converted' && (
-                            <button
-                              type="button"
-                              onClick={() => void handleConvertRequest(r)}
-                              className="rounded bg-contour px-2.5 py-1 text-[11px] font-semibold text-white"
-                            >
-                              Convert to Project
-                            </button>
-                          )}
-                          {r.status === 'pending' && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  await apiFetch(`/api/survey-requests/${encodeURIComponent(r.id)}`, {
-                                    method: 'PATCH',
-                                    body: JSON.stringify({ status: 'approved' }),
-                                  });
-                                  await loadAll();
-                                }}
-                                className="rounded border border-contour px-2.5 py-1 text-[11px] font-semibold text-contour"
-                              >
-                                Approve
-                              </button>
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  await apiFetch(`/api/survey-requests/${encodeURIComponent(r.id)}`, {
-                                    method: 'PATCH',
-                                    body: JSON.stringify({ status: 'rejected' }),
-                                  });
-                                  await loadAll();
-                                }}
-                                className="rounded border border-peg px-2.5 py-1 text-[11px] font-semibold text-peg"
-                              >
-                                Reject
-                              </button>
-                            </>
-                          )}
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
+          <QuotationRequestsAdminPanel
+            requests={requests}
+            services={services}
+            businessSettings={businessSettings}
+            onReload={loadAll}
+            onConvertRequest={handleConvertRequest}
+            pushToast={pushToast}
+          />
         )}
 
         {/* 3. CLIENTS DIRECTORY */}
@@ -2010,27 +2006,172 @@ export const AdminDashboardPage: React.FC = () => {
         {/* 13. COMPANY SETTINGS, HOURS, SERVICES & PRICING */}
         {tab === 'settings' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 text-xs">
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                await saveBusinessSettings(bizDraft);
-              }}
-              className="lg:col-span-6 rounded-xl border border-gridline bg-paper-pure p-5 shadow-sheet space-y-3"
-            >
-              <h2 className="font-display text-base font-bold text-navy">Company Information</h2>
-              <input value={bizDraft.companyName} onChange={(e) => setBizDraft({ ...bizDraft, companyName: e.target.value })} placeholder="Company Name" className="w-full rounded border border-gridline bg-paper px-3 py-2" />
-              <input value={bizDraft.tagline} onChange={(e) => setBizDraft({ ...bizDraft, tagline: e.target.value })} placeholder="Tagline" className="w-full rounded border border-gridline bg-paper px-3 py-2" />
-              <div className="grid grid-cols-2 gap-2">
-                <input value={bizDraft.phone} onChange={(e) => setBizDraft({ ...bizDraft, phone: e.target.value })} placeholder="Phone" className="rounded border border-gridline bg-paper px-3 py-2" />
-                <input value={bizDraft.email} onChange={(e) => setBizDraft({ ...bizDraft, email: e.target.value })} placeholder="Email" className="rounded border border-gridline bg-paper px-3 py-2" />
+            <div className="lg:col-span-6 space-y-5">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  await saveBusinessSettings(bizDraft);
+                }}
+                className="rounded-xl border border-gridline bg-paper-pure p-5 shadow-sheet space-y-3"
+              >
+                <h2 className="font-display text-base font-bold text-navy">Company Information</h2>
+                <input value={bizDraft.companyName} onChange={(e) => setBizDraft({ ...bizDraft, companyName: e.target.value })} placeholder="Company Name" className="w-full rounded border border-gridline bg-paper px-3 py-2" />
+                <input value={bizDraft.tagline} onChange={(e) => setBizDraft({ ...bizDraft, tagline: e.target.value })} placeholder="Tagline" className="w-full rounded border border-gridline bg-paper px-3 py-2" />
+                <div className="grid grid-cols-2 gap-2">
+                  <input value={bizDraft.phone} onChange={(e) => setBizDraft({ ...bizDraft, phone: e.target.value })} placeholder="Phone" className="rounded border border-gridline bg-paper px-3 py-2" />
+                  <input value={bizDraft.email} onChange={(e) => setBizDraft({ ...bizDraft, email: e.target.value })} placeholder="Email" className="rounded border border-gridline bg-paper px-3 py-2" />
+                </div>
+                <input value={bizDraft.address} onChange={(e) => setBizDraft({ ...bizDraft, address: e.target.value })} placeholder="Office Address" className="w-full rounded border border-gridline bg-paper px-3 py-2" />
+                <input value={bizDraft.workingHours} onChange={(e) => setBizDraft({ ...bizDraft, workingHours: e.target.value })} placeholder="Working Hours" className="w-full rounded border border-gridline bg-paper px-3 py-2" />
+                <textarea rows={2} value={bizDraft.disclaimer} onChange={(e) => setBizDraft({ ...bizDraft, disclaimer: e.target.value })} placeholder="Disclaimer" className="w-full rounded border border-gridline bg-paper px-3 py-2" />
+                <button type="submit" className="inline-flex items-center gap-1.5 rounded bg-peg px-4 py-2 font-semibold text-white">
+                  <Save className="w-3.5 h-3.5" /> Save Company Profile
+                </button>
+              </form>
+
+              {/* Notification Settings — Admin WhatsApp Business Cloud API */}
+              <div className="rounded-xl border border-gridline bg-paper-pure p-5 shadow-sheet space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-display text-base font-bold text-navy">
+                    Notification Settings (Admin WhatsApp Receipt Delivery)
+                  </h3>
+                  <span
+                    className={`rounded border px-2 py-0.5 text-[11px] font-bold ${
+                      waServerConfigured
+                        ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                        : 'border-amber-300 bg-amber-50 text-amber-800'
+                    }`}
+                  >
+                    {waServerConfigured ? 'Cloud API Configured' : 'Server Secrets Pending'}
+                  </span>
+                </div>
+
+                <p className="text-ink-muted leading-relaxed">
+                  When a customer submits a quotation request, the backend dispatches the rendered A4 JPG receipt to this registered Admin WhatsApp number using Meta WhatsApp Cloud API ({waApiVersion}).
+                </p>
+
+                {!waServerConfigured && (
+                  <div className="rounded-lg border border-amber-300 bg-amber-50/70 p-3 text-[11px] text-amber-950 space-y-1">
+                    <p className="font-bold">Required Server Environment Secrets:</p>
+                    <p>
+                      Set <code className="font-mono">WHATSAPP_ACCESS_TOKEN</code> and{' '}
+                      <code className="font-mono">WHATSAPP_PHONE_NUMBER_ID</code> in your server environment variables (tokens are never entered in client UI). Requests still save cleanly in Upcoming Requests.
+                    </p>
+                  </div>
+                )}
+
+                {waServerConfigured && waPhoneIdPreview && (
+                  <p className="text-[11px] text-ink-subtle font-mono">
+                    Active Server Phone ID: {waPhoneIdPreview}
+                  </p>
+                )}
+
+                <div>
+                  <label className="block text-[11px] font-bold text-navy mb-1">
+                    Registered Admin WhatsApp Number (with country code, e.g. 919975765600)
+                  </label>
+                  <input
+                    value={waAdminNumber}
+                    onChange={(e) => setWaAdminNumber(e.target.value)}
+                    placeholder="919975765600"
+                    className="w-full rounded border border-gridline bg-paper px-3 py-2 font-mono tabular-nums text-navy"
+                  />
+                </div>
+
+                <label className="flex items-center gap-2 text-navy cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={waAutoSend}
+                    onChange={(e) => setWaAutoSend(e.target.checked)}
+                    className="h-4 w-4 accent-peg"
+                  />
+                  <span>Automatically dispatch JPG receipt on every new customer quotation submission</span>
+                </label>
+
+                {(waLastTestStatus || waLastError) && (
+                  <div className="rounded border border-gridline bg-paper p-2.5 text-[11px] space-y-0.5">
+                    <p>
+                      <strong>Last Verification:</strong> {waLastTestStatus || 'Never tested'}
+                      {waLastTestAt ? ` (${new Date(waLastTestAt).toLocaleString('en-IN')})` : ''}
+                    </p>
+                    {waLastError && <p className="text-rose-600">{waLastError}</p>}
+                  </div>
+                )}
+
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={waSavingSettings}
+                    onClick={async () => {
+                      setWaSavingSettings(true);
+                      try {
+                        const res = await apiFetch<{
+                          whatsappAdminNumber?: string;
+                          whatsappAutoSend?: boolean;
+                        }>('/api/admin/notification-settings', {
+                          method: 'PATCH',
+                          body: JSON.stringify({
+                            whatsappAdminNumber: waAdminNumber,
+                            whatsappAutoSend: waAutoSend,
+                          }),
+                        });
+                        if (res.whatsappAdminNumber) setWaAdminNumber(res.whatsappAdminNumber);
+                        if (typeof res.whatsappAutoSend === 'boolean') setWaAutoSend(res.whatsappAutoSend);
+                        pushToast('Admin WhatsApp notification settings saved.', 'success');
+                      } catch (err) {
+                        pushToast(err instanceof Error ? err.message : 'Save failed.', 'error');
+                      } finally {
+                        setWaSavingSettings(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded bg-peg px-4 py-2 font-semibold text-white disabled:opacity-60"
+                  >
+                    {waSavingSettings ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                    Save Notification Settings
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={waTestingSettings}
+                    onClick={async () => {
+                      setWaTestingSettings(true);
+                      try {
+                        const res = await apiFetch<{
+                          ok?: boolean;
+                          configured?: boolean;
+                          testedAt?: string;
+                          error?: string | null;
+                          status?: string;
+                          verifiedName?: string | null;
+                        }>('/api/admin/notification-settings/test', {
+                          method: 'POST',
+                          body: JSON.stringify({ sendTestMessage: true }),
+                        });
+                        setWaLastTestAt(res.testedAt || new Date().toISOString());
+                        setWaLastTestStatus(res.status || (res.ok ? 'verified' : 'failed'));
+                        setWaLastError(res.error || null);
+                        if (res.ok) {
+                          pushToast(
+                            `WhatsApp Cloud API verified${res.verifiedName ? ` (${res.verifiedName})` : ''} & test message delivered!`,
+                            'success'
+                          );
+                        } else {
+                          pushToast(res.error || 'WhatsApp Cloud API check failed.', 'warning');
+                        }
+                      } catch (err) {
+                        pushToast(err instanceof Error ? err.message : 'Connection test failed.', 'error');
+                      } finally {
+                        setWaTestingSettings(false);
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded border border-gridline bg-paper px-4 py-2 font-semibold text-navy hover:border-peg disabled:opacity-60"
+                  >
+                    {waTestingSettings ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />}
+                    Test WhatsApp Connection
+                  </button>
+                </div>
               </div>
-              <input value={bizDraft.address} onChange={(e) => setBizDraft({ ...bizDraft, address: e.target.value })} placeholder="Office Address" className="w-full rounded border border-gridline bg-paper px-3 py-2" />
-              <input value={bizDraft.workingHours} onChange={(e) => setBizDraft({ ...bizDraft, workingHours: e.target.value })} placeholder="Working Hours" className="w-full rounded border border-gridline bg-paper px-3 py-2" />
-              <textarea rows={2} value={bizDraft.disclaimer} onChange={(e) => setBizDraft({ ...bizDraft, disclaimer: e.target.value })} placeholder="Disclaimer" className="w-full rounded border border-gridline bg-paper px-3 py-2" />
-              <button type="submit" className="inline-flex items-center gap-1.5 rounded bg-peg px-4 py-2 font-semibold text-white">
-                <Save className="w-3.5 h-3.5" /> Save Company Profile
-              </button>
-            </form>
+            </div>
 
             <div className="lg:col-span-6 space-y-4">
               <div className="rounded-xl border border-gridline bg-paper-pure p-5 shadow-sheet space-y-2.5">

@@ -1,26 +1,64 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
+  Activity,
+  Briefcase,
   Camera,
   Crosshair,
+  FolderOpen,
   FolderKanban,
+  GripVertical,
   Home,
   Images,
   Layers,
+  LayoutTemplate,
   Loader2,
+  MapPin,
+  Palette,
   Pencil,
   Phone,
   Plus,
   Save,
+  Star,
   Trash2,
   Upload,
+  UploadCloud,
   Users,
   X,
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import { useApp } from '../../contexts/AppContext';
 import { invalidateGalleryCache } from '../../lib/galleryCache';
+import {
+  isFirebaseStorageConfigured,
+  uploadMediaToFirebaseStorage,
+  deleteMediaFromFirebaseStorage,
+} from '../../lib/firebaseStorage';
+import {
+  createGalleryMediaDoc,
+  deleteGalleryMediaDoc,
+  fetchAllFirestoreMediaForAdmin,
+  GALLERY_PORTFOLIO_CATEGORIES,
+  normalizeCategoryLabel,
+  updateGalleryMediaDoc,
+  type FirebaseGalleryMediaItem,
+  type GalleryPortfolioCategory,
+  type GallerySectionPlacement,
+} from '../../lib/galleryFirebase';
 import { TeamProfilesManager } from './TeamProfilesManager';
 import { EquipmentShowcaseManager } from './EquipmentShowcaseManager';
+import { ImageEditorModal, type EditedImageResult } from './ImageEditorModal';
+import { GalleryStudioAdmin } from './GalleryStudioAdmin';
+import { RealFieldworkManager } from './RealFieldworkManager';
+import { MediaLibraryManager } from './MediaLibraryManager';
+import { DesignAndAnimationStudio } from './DesignAndAnimationStudio';
+import {
+  ContactQuotationEditor,
+  GalleryItemsCuratedEditor,
+  HeaderFooterEditor,
+  HeroIntroEditor,
+  ServicesSectionEditor,
+} from './WebsiteSectionEditors';
 import type {
   CmsSiteConfig,
   GalleryCategoryItem,
@@ -29,43 +67,26 @@ import type {
   Project,
 } from '../../types/platform';
 
-export type StudioSection = 'homepage' | 'equipment' | 'projects' | 'team' | 'gallery' | 'process' | 'contact';
+export type StudioSection =
+  | 'header_footer'
+  | 'hero_intro'
+  | 'fieldwork'
+  | 'gallery'
+  | 'services'
+  | 'equipment'
+  | 'team'
+  | 'process'
+  | 'gis_resources'
+  | 'contact'
+  | 'media_library'
+  | 'design'
+  | 'animation'
+  | 'projects';
 
 interface VisualAdminStudioProps {
   projects?: Project[];
   onOpenFullProjects?: () => void;
   onRefreshAll?: () => void;
-}
-
-async function optimizeUpload(file: File): Promise<{ base64: string; mimeType: string; preview: string }> {
-  const valid = new Set(['image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
-  if (!valid.has(file.type)) {
-    throw new Error('Please choose a JPG, PNG, or WebP photograph.');
-  }
-  const bitmap = await createImageBitmap(file);
-  const maxWidth = 1600;
-  const scale = bitmap.width > maxWidth ? maxWidth / bitmap.width : 1;
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-  canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    bitmap.close();
-    throw new Error('Browser canvas unavailable.');
-  }
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  const mime = 'image/jpeg';
-  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mime, 0.88));
-  if (!blob) throw new Error('Image processing failed.');
-  const dataUrl = await new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Failed to read image.'));
-    reader.readAsDataURL(blob);
-  });
-  const comma = dataUrl.indexOf(',');
-  return { base64: comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl, mimeType: mime, preview: dataUrl };
 }
 
 export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
@@ -74,11 +95,10 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
   onRefreshAll,
 }) => {
   const { pushToast, businessSettings, saveBusinessSettings, refreshCms } = useApp();
-  const [section, setSection] = useState<StudioSection>('homepage');
+  const [section, setSection] = useState<StudioSection>('fieldwork');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  const [siteConfig, setSiteConfig] = useState<Partial<CmsSiteConfig>>({});
   const [categories, setCategories] = useState<GalleryCategoryItem[]>([]);
   const [images, setImages] = useState<GalleryImageItem[]>([]);
   const [steps, setSteps] = useState<ProcessStepItem[]>([]);
@@ -94,17 +114,31 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
     disclaimer: businessSettings.disclaimer || '',
   });
 
-  // Gallery Add/Edit Modal
+  // Gallery Add/Edit Modal (supports Cloud SQL + Firebase Storage/Firestore)
+  const [fbMedia, setFbMedia] = useState<FirebaseGalleryMediaItem[]>([]);
   const [galleryModal, setGalleryModal] = useState<'new' | GalleryImageItem | null>(null);
+  const [editingFbId, setEditingFbId] = useState<string | null>(null);
   const [galTitle, setGalTitle] = useState('');
   const [galProjectName, setGalProjectName] = useState('');
-  const [galLocation, setGalLocation] = useState('Daund, Pune');
+  const [galLocation, setGalLocation] = useState('Ganesh Peth, Pune');
   const [galCaption, setGalCaption] = useState('');
   const [galCategoryId, setGalCategoryId] = useState<number>(0);
+  const [galPortfolioCat, setGalPortfolioCat] = useState<GalleryPortfolioCategory>('Total Station Survey');
+  const [galSection, setGalSection] = useState<GallerySectionPlacement>('gallery');
+  const [galSortOrder, setGalSortOrder] = useState<number>(10);
+  const [galPublished, setGalPublished] = useState<boolean>(true);
+  const [galFeatured, setGalFeatured] = useState<boolean>(false);
   const [galPreview, setGalPreview] = useState<string>('');
+  const [galRawFile, setGalRawFile] = useState<File | null>(null);
+  const [galUploadProgress, setGalUploadProgress] = useState<number | null>(null);
   const [galUploadPayload, setGalUploadPayload] = useState<{ base64: string; mimeType: string } | null>(null);
   const [confirmDeleteGalId, setConfirmDeleteGalId] = useState<number | null>(null);
+  const [confirmDeleteFbId, setConfirmDeleteFbId] = useState<string | null>(null);
+  const [dragFbId, setDragFbId] = useState<string | null>(null);
+  const [multiUploading, setMultiUploading] = useState<boolean>(false);
+  const [multiSectionTarget, setMultiSectionTarget] = useState<GallerySectionPlacement>('gallery');
   const galFileRef = useRef<HTMLInputElement | null>(null);
+  const multiFileRef = useRef<HTMLInputElement | null>(null);
 
   // Process Step Edit Modal
   const [editingStep, setEditingStep] = useState<ProcessStepItem | null>(null);
@@ -114,6 +148,12 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
   const [stepPreview, setStepPreview] = useState('');
   const [stepUploadPayload, setStepUploadPayload] = useState<{ base64: string; mimeType: string } | null>(null);
   const stepFileRef = useRef<HTMLInputElement | null>(null);
+
+  // Shared Crop/Resize/Quality Image Editor state
+  const [editorTarget, setEditorTarget] = useState<{
+    kind: 'gallery' | 'step';
+    file: File;
+  } | null>(null);
 
   const loadStudio = useCallback(async () => {
     setLoading(true);
@@ -125,10 +165,11 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
         images: GalleryImageItem[];
         processSteps: ProcessStepItem[];
       }>('/api/admin/cms');
-      setSiteConfig(data.draftConfig || data.publishedConfig || {});
       setCategories(data.categories || []);
       setImages(data.images || []);
       setSteps(data.processSteps || []);
+      const cloudList = await fetchAllFirestoreMediaForAdmin();
+      setFbMedia(cloudList);
       if ((data.categories || []).length > 0 && galCategoryId === 0) {
         setGalCategoryId(data.categories[0].id);
       }
@@ -155,22 +196,7 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
     });
   }, [businessSettings]);
 
-  const handleSaveHomepage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSaving(true);
-    try {
-      await apiFetch('/api/admin/cms/config', {
-        method: 'PATCH',
-        body: JSON.stringify({ config: siteConfig, publishNow: true }),
-      });
-      await refreshCms();
-      pushToast('Updated Successfully', 'success');
-    } catch (err) {
-      pushToast((err as Error).message || 'Could not save homepage.', 'error');
-    } finally {
-      setSaving(false);
-    }
-  };
+  // Legacy homepage handler removed — Hero & Company Intro are managed via HeroIntroEditor
 
   const handleSaveContact = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -191,36 +217,85 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
 
   const openNewPhoto = () => {
     setGalleryModal('new');
+    setEditingFbId(null);
     setGalTitle('');
     setGalProjectName('');
-    setGalLocation('Daund, Pune');
+    setGalLocation('Ganesh Peth, Pune');
     setGalCaption('');
     setGalCategoryId(categories[0]?.id || 0);
+    setGalPortfolioCat('Total Station Survey');
+    setGalSection('gallery');
+    setGalSortOrder((images.length + fbMedia.length + 1) * 10);
+    setGalPublished(true);
+    setGalFeatured(false);
     setGalPreview('');
+    setGalRawFile(null);
     setGalUploadPayload(null);
+    setGalUploadProgress(null);
   };
 
   const openEditPhoto = (img: GalleryImageItem) => {
     setGalleryModal(img);
+    setEditingFbId(null);
     setGalTitle(img.projectTitle || '');
     setGalProjectName(img.projectName || '');
     setGalLocation(img.location || '');
     setGalCaption(img.caption || '');
     setGalCategoryId(img.categoryId || categories[0]?.id || 0);
+    setGalPortfolioCat(normalizeCategoryLabel(img.surveyType));
+    setGalSection(
+      (img.assignedSections || []).includes('field_operations') &&
+        (img.assignedSections || []).includes('gallery')
+        ? 'both'
+        : (img.assignedSections || []).includes('field_operations')
+        ? 'field_operations'
+        : 'gallery'
+    );
+    setGalSortOrder(img.sortOrder ?? 10);
+    setGalPublished(img.status !== 'draft');
     setGalPreview(img.imageUrl);
+    setGalRawFile(null);
     setGalUploadPayload(null);
+    setGalUploadProgress(null);
   };
 
-  const handleGalleryFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const openEditFbPhoto = (item: FirebaseGalleryMediaItem) => {
+    setGalleryModal('new');
+    setEditingFbId(item.id);
+    setGalTitle(item.title);
+    setGalProjectName(item.title);
+    setGalLocation(item.location || '');
+    setGalCaption(item.caption || '');
+    setGalPortfolioCat(item.category);
+    setGalSection(item.section);
+    setGalSortOrder(item.sortOrder);
+    setGalPublished(item.published);
+    setGalFeatured(Boolean(item.featured));
+    setGalPreview(item.downloadUrl);
+    setGalRawFile(null);
+    setGalUploadPayload(null);
+    setGalUploadProgress(null);
+  };
+
+  const handleGalleryFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    try {
-      const processed = await optimizeUpload(file);
-      setGalPreview(processed.preview);
-      setGalUploadPayload({ base64: processed.base64, mimeType: processed.mimeType });
-    } catch (err) {
-      pushToast((err as Error).message || 'Invalid image.', 'error');
+    setGalRawFile(file);
+    setEditorTarget({ kind: 'gallery', file });
+  };
+
+  const handleEditorConfirm = (result: EditedImageResult) => {
+    const kind = editorTarget?.kind;
+    setEditorTarget(null);
+    if (kind === 'gallery') {
+      setGalPreview(result.preview);
+      setGalUploadPayload({ base64: result.base64, mimeType: result.mimeType });
+      pushToast(`Image ready (${result.width}×${result.height}, ${Math.round(result.sizeBytes / 1024)} KB)`, 'info');
+    } else if (kind === 'step') {
+      setStepPreview(result.preview);
+      setStepUploadPayload({ base64: result.base64, mimeType: result.mimeType });
+      pushToast(`Step image ready (${result.width}×${result.height}, ${Math.round(result.sizeBytes / 1024)} KB)`, 'info');
     }
   };
 
@@ -231,27 +306,108 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
       return;
     }
     setSaving(true);
+    setGalUploadProgress(null);
     try {
+      const assignedSections =
+        galSection === 'both'
+          ? ['gallery', 'field_operations']
+          : [galSection === 'field_operations' ? 'field_operations' : 'gallery'];
+
+      // Path A: Edit existing Firestore gallery_media item
+      if (editingFbId) {
+        let newDownloadUrl: string | undefined;
+        let newStoragePath: string | undefined;
+        let newContentType: string | undefined;
+        let newSizeBytes: number | undefined;
+        if (galRawFile && isFirebaseStorageConfigured()) {
+          const uploaded = await uploadMediaToFirebaseStorage({
+            category: galSection === 'field_operations' ? 'gallery' : 'gallery',
+            file: galRawFile,
+            onProgress: (p) => setGalUploadProgress(p.percent),
+          });
+          newDownloadUrl = uploaded.downloadUrl;
+          newStoragePath = uploaded.storagePath;
+          newContentType = uploaded.contentType;
+          newSizeBytes = uploaded.sizeBytes;
+        }
+        await updateGalleryMediaDoc(editingFbId, {
+          title: galTitle.trim(),
+          caption: galCaption.trim(),
+          category: galPortfolioCat,
+          section: galSection,
+          location: galLocation.trim(),
+          sortOrder: galSortOrder,
+          published: galPublished,
+          featured: galFeatured,
+          ...(newDownloadUrl ? { downloadUrl: newDownloadUrl, storagePath: newStoragePath, contentType: newContentType, sizeBytes: newSizeBytes } : {}),
+        });
+        invalidateGalleryCache();
+        setGalleryModal(null);
+        setEditingFbId(null);
+        await loadStudio();
+        pushToast('Updated Successfully', 'success');
+        return;
+      }
+
       if (galleryModal === 'new') {
-        if (!galUploadPayload) {
+        if (!galUploadPayload && !galRawFile) {
           pushToast('Please choose a photo to upload.', 'warning');
           setSaving(false);
           return;
         }
-        await apiFetch('/api/admin/gallery/images', {
-          method: 'POST',
-          body: JSON.stringify({
-            categoryId: galCategoryId || categories[0]?.id,
-            projectTitle: galTitle.trim(),
-            projectName: galProjectName.trim() || galTitle.trim(),
-            location: galLocation.trim(),
-            caption: galCaption.trim(),
-            imageBase64: galUploadPayload.base64,
-            mimeType: galUploadPayload.mimeType,
-            status: 'published',
-            assignedSections: ['gallery', 'field_operations'],
-          }),
-        });
+
+        // Try Firebase Cloud Storage + Firestore first when configured
+        let storedInFirebase = false;
+        if (galRawFile && isFirebaseStorageConfigured()) {
+          try {
+            const uploaded = await uploadMediaToFirebaseStorage({
+              category: 'gallery',
+              file: galRawFile,
+              onProgress: (p) => setGalUploadProgress(p.percent),
+            });
+            await createGalleryMediaDoc(`media_${Date.now()}`, {
+              title: galTitle.trim(),
+              caption: galCaption.trim(),
+              category: galPortfolioCat,
+              section: galSection,
+              location: galLocation.trim(),
+              dateOfWork: new Date().toISOString().slice(0, 10),
+              downloadUrl: uploaded.downloadUrl,
+              storagePath: uploaded.storagePath,
+              contentType: uploaded.contentType,
+              sizeBytes: uploaded.sizeBytes,
+              sortOrder: galSortOrder,
+              published: galPublished,
+              featured: galFeatured,
+            });
+            storedInFirebase = true;
+          } catch (fbErr) {
+            // Fall back transparently to existing Cloud SQL backend if Storage bucket/billing isn't active yet
+            pushToast(
+              `Firebase Storage unavailable (${(fbErr as Error).message}). Saving via server database fallback…`,
+              'warning'
+            );
+          }
+        }
+
+        if (!storedInFirebase && galUploadPayload) {
+          await apiFetch('/api/admin/gallery/upload', {
+            method: 'POST',
+            body: JSON.stringify({
+              categoryId: galCategoryId || categories[0]?.id,
+              projectTitle: galTitle.trim(),
+              projectName: galProjectName.trim() || galTitle.trim(),
+              location: galLocation.trim(),
+              caption: galCaption.trim(),
+              surveyType: galPortfolioCat,
+              sortOrder: galSortOrder,
+              imageBase64: galUploadPayload.base64,
+              mimeType: galUploadPayload.mimeType,
+              status: galPublished ? 'published' : 'draft',
+              assignedSections,
+            }),
+          });
+        }
       } else if (galleryModal) {
         await apiFetch(`/api/admin/gallery/images/${galleryModal.id}`, {
           method: 'PATCH',
@@ -261,7 +417,10 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
             projectName: galProjectName.trim(),
             location: galLocation.trim(),
             caption: galCaption.trim(),
-            status: 'published',
+            surveyType: galPortfolioCat,
+            sortOrder: galSortOrder,
+            assignedSections,
+            status: galPublished ? 'published' : 'draft',
             ...(galUploadPayload
               ? { imageBase64: galUploadPayload.base64, mimeType: galUploadPayload.mimeType }
               : {}),
@@ -270,12 +429,14 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
       }
       invalidateGalleryCache();
       setGalleryModal(null);
+      setEditingFbId(null);
       await loadStudio();
       pushToast('Updated Successfully', 'success');
     } catch (err) {
       pushToast((err as Error).message || 'Could not save photo.', 'error');
     } finally {
       setSaving(false);
+      setGalUploadProgress(null);
     }
   };
 
@@ -291,6 +452,110 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
     }
   };
 
+  const handleDeleteFbItem = async (item: FirebaseGalleryMediaItem) => {
+    try {
+      if (item.storagePath) {
+        await deleteMediaFromFirebaseStorage(item.storagePath).catch(() => undefined);
+      }
+      await deleteGalleryMediaDoc(item.id);
+      invalidateGalleryCache();
+      setConfirmDeleteFbId(null);
+      await loadStudio();
+      pushToast('Updated Successfully', 'success');
+    } catch (err) {
+      pushToast((err as Error).message || 'Could not delete Firebase media.', 'error');
+    }
+  };
+
+  const handleToggleFbFeatured = async (item: FirebaseGalleryMediaItem) => {
+    try {
+      const nextFeatured = !item.featured;
+      await updateGalleryMediaDoc(item.id, { featured: nextFeatured });
+      setFbMedia((prev) => prev.map((m) => (m.id === item.id ? { ...m, featured: nextFeatured } : m)));
+      invalidateGalleryCache();
+      pushToast(nextFeatured ? 'Marked as featured.' : 'Removed from featured.', 'success');
+    } catch (err) {
+      pushToast((err as Error).message || 'Could not update featured state.', 'error');
+    }
+  };
+
+  const handleDropFbReorder = async (targetId: string) => {
+    if (!dragFbId || dragFbId === targetId) {
+      setDragFbId(null);
+      return;
+    }
+    const fromIdx = fbMedia.findIndex((m) => m.id === dragFbId);
+    const toIdx = fbMedia.findIndex((m) => m.id === targetId);
+    if (fromIdx < 0 || toIdx < 0) {
+      setDragFbId(null);
+      return;
+    }
+    const reordered = [...fbMedia];
+    const [moved] = reordered.splice(fromIdx, 1);
+    reordered.splice(toIdx, 0, moved);
+    const updated = reordered.map((m, idx) => ({ ...m, sortOrder: (idx + 1) * 10 }));
+    setFbMedia(updated);
+    setDragFbId(null);
+    try {
+      await Promise.all(updated.map((m) => updateGalleryMediaDoc(m.id, { sortOrder: m.sortOrder })));
+      invalidateGalleryCache();
+      pushToast('Gallery order saved.', 'success');
+    } catch (err) {
+      pushToast((err as Error).message || 'Could not persist new order.', 'error');
+    }
+  };
+
+  const handleMultiFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []).filter((f) =>
+      ['image/jpeg', 'image/png', 'image/webp'].includes(f.type)
+    );
+    e.target.value = '';
+    if (files.length === 0) {
+      pushToast('Select one or more JPG, PNG, or WEBP images.', 'warning');
+      return;
+    }
+    if (!isFirebaseStorageConfigured()) {
+      pushToast('Firebase Storage is not configured yet. Use "Add New Photo" for single uploads.', 'warning');
+      return;
+    }
+    setMultiUploading(true);
+    let successCount = 0;
+    try {
+      const baseOrder = (fbMedia.length + images.length + 1) * 10;
+      for (let i = 0; i < files.length; i += 1) {
+        const file = files[i];
+        const uploaded = await uploadMediaToFirebaseStorage({
+          category: 'gallery',
+          file,
+        });
+        const cleanTitle = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Survey Photograph';
+        await createGalleryMediaDoc(`media_${Date.now()}_${i}`, {
+          title: cleanTitle.slice(0, 120),
+          caption: '',
+          category: multiSectionTarget === 'field_operations' ? 'Field Operations' : 'Land Survey',
+          section: multiSectionTarget,
+          location: 'Pune, Maharashtra',
+          dateOfWork: new Date().toISOString().slice(0, 10),
+          downloadUrl: uploaded.downloadUrl,
+          storagePath: uploaded.storagePath,
+          contentType: uploaded.contentType,
+          sizeBytes: uploaded.sizeBytes,
+          sortOrder: baseOrder + i * 10,
+          published: true,
+          featured: false,
+        });
+        successCount += 1;
+      }
+      invalidateGalleryCache();
+      await loadStudio();
+      pushToast(`Uploaded ${successCount} image${successCount === 1 ? '' : 's'} to Firebase Storage.`, 'success');
+    } catch (err) {
+      pushToast((err as Error).message || `Uploaded ${successCount} images before an error occurred.`, 'error');
+    } finally {
+      setMultiUploading(false);
+    }
+  };
+
   const openEditStep = (st: ProcessStepItem) => {
     setEditingStep(st);
     setStepTitle(st.title || '');
@@ -300,17 +565,11 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
     setStepUploadPayload(null);
   };
 
-  const handleStepFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleStepFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    try {
-      const processed = await optimizeUpload(file);
-      setStepPreview(processed.preview);
-      setStepUploadPayload({ base64: processed.base64, mimeType: processed.mimeType });
-    } catch (err) {
-      pushToast((err as Error).message || 'Invalid image.', 'error');
-    }
+    setEditorTarget({ kind: 'step', file });
   };
 
   const handleSaveStep = async (e: React.FormEvent) => {
@@ -342,19 +601,29 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
   };
 
   const STUDIO_SECTIONS: Array<{ id: StudioSection; label: string; icon: React.ComponentType<{ className?: string }> }> = [
-    { id: 'homepage', label: 'Homepage', icon: Home },
-    { id: 'equipment', label: 'Equipment', icon: Crosshair },
-    { id: 'projects', label: 'Projects', icon: FolderKanban },
-    { id: 'team', label: 'Team', icon: Users },
+    { id: 'fieldwork', label: 'Real Fieldwork', icon: Camera },
+    { id: 'header_footer', label: 'Header & Footer', icon: LayoutTemplate },
+    { id: 'hero_intro', label: 'Hero & Intro', icon: Home },
     { id: 'gallery', label: 'Gallery', icon: Images },
-    { id: 'process', label: 'Working Process', icon: Layers },
-    { id: 'contact', label: 'Contact', icon: Phone },
+    { id: 'services', label: 'Services', icon: Briefcase },
+    { id: 'equipment', label: 'Equipment', icon: Crosshair },
+    { id: 'team', label: 'Team', icon: Users },
+    { id: 'process', label: 'Process', icon: Layers },
+    { id: 'gis_resources', label: 'GIS & Links', icon: MapPin },
+    { id: 'contact', label: 'Contact & Quote', icon: Phone },
+    { id: 'media_library', label: 'Media Library', icon: FolderOpen },
+    { id: 'design', label: 'Design & Colors', icon: Palette },
+    { id: 'animation', label: 'Animation', icon: Activity },
+    { id: 'projects', label: 'Projects', icon: FolderKanban },
   ];
+
+  const skipStudioSpinner =
+    section !== 'gallery' && section !== 'process' && section !== 'projects';
 
   return (
     <div className="space-y-5">
-      {/* Clean Visual Section Switcher */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5">
+      {/* Unified Website Control Centre Navigation */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-7 gap-2">
         {STUDIO_SECTIONS.map((item) => {
           const Icon = item.icon;
           const active = section === item.id;
@@ -363,82 +632,48 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
               key={item.id}
               type="button"
               onClick={() => setSection(item.id)}
-              className={`flex flex-col items-center justify-center gap-2 rounded-2xl border px-3 py-3.5 text-xs font-bold transition-all ${
+              className={`flex flex-col items-center justify-center gap-1.5 rounded-2xl border px-2.5 py-3 text-[11px] font-bold transition-all ${
                 active
                   ? 'bg-[#181411] dark:bg-[#168BFF] border-[#181411] dark:border-[#168BFF] text-white shadow-sm'
                   : 'bg-white dark:bg-[#0A0A0A] border-[#EAD8C5] dark:border-[#242424] text-[#6E5A49] dark:text-[#A1A1AA] hover:border-[#D49B2A] hover:text-[#181411] dark:hover:text-white'
               }`}
             >
-              <Icon className={`w-5 h-5 ${active ? 'text-[#D49B2A] dark:text-white' : 'text-[#B47B1B] dark:text-[#00C8FF]'}`} />
-              <span>{item.label}</span>
+              <Icon className={`w-4 h-4 ${active ? 'text-[#D49B2A] dark:text-white' : 'text-[#B47B1B] dark:text-[#00C8FF]'}`} />
+              <span className="truncate max-w-full">{item.label}</span>
             </button>
           );
         })}
       </div>
 
-      {loading && section !== 'team' && section !== 'contact' ? (
+      {loading && !skipStudioSpinner ? (
         <div className="flex items-center justify-center py-12 gap-2 text-xs text-[#6E5A49]">
-          <Loader2 className="w-4 h-4 animate-spin" /> Loading visual editor…
+          <Loader2 className="w-4 h-4 animate-spin" /> Loading Website Control Centre…
         </div>
       ) : (
         <>
-          {/* 1. HOMEPAGE */}
-          {section === 'homepage' && (
-            <form onSubmit={handleSaveHomepage} className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-6 space-y-5 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAD8C5] dark:border-[#242424] pb-4">
-                <div>
-                  <h2 className="font-display text-lg font-bold text-[#181411] dark:text-white">Homepage Heading &amp; Banner</h2>
-                  <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA]">Edit the main text visitors see first when opening SR Associates.</p>
-                </div>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#181411] hover:bg-[#2C241E] dark:bg-[#168BFF] px-5 py-2.5 text-xs font-bold text-white"
-                >
-                  {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4 text-[#D49B2A] dark:text-white" />}
-                  Save Changes
-                </button>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                <label className="space-y-1">
-                  <span className="font-bold text-[#181411] dark:text-white">Top Small Label</span>
-                  <input
-                    value={siteConfig.heroEyebrow || ''}
-                    onChange={(e) => setSiteConfig({ ...siteConfig, heroEyebrow: e.target.value })}
-                    placeholder="e.g. Precision Land Surveying"
-                    className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2.5"
-                  />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-bold text-[#181411] dark:text-white">Main Button Text</span>
-                  <input
-                    value={siteConfig.heroPrimaryCta || ''}
-                    onChange={(e) => setSiteConfig({ ...siteConfig, heroPrimaryCta: e.target.value })}
-                    placeholder="e.g. Request a Survey"
-                    className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2.5"
-                  />
-                </label>
-                <label className="space-y-1 md:col-span-2">
-                  <span className="font-bold text-[#181411] dark:text-white">Main Headline</span>
-                  <input
-                    value={siteConfig.heroHeadline || ''}
-                    onChange={(e) => setSiteConfig({ ...siteConfig, heroHeadline: e.target.value })}
-                    placeholder="Your main homepage headline"
-                    className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2.5 text-sm font-semibold"
-                  />
-                </label>
-                <label className="space-y-1 md:col-span-2">
-                  <span className="font-bold text-[#181411] dark:text-white">Short Description</span>
-                  <textarea
-                    rows={3}
-                    value={siteConfig.heroSubheadline || ''}
-                    onChange={(e) => setSiteConfig({ ...siteConfig, heroSubheadline: e.target.value })}
-                    placeholder="Describe SR Associates surveying services clearly."
-                    className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2.5"
-                  />
-                </label>
-              </div>
-            </form>
+          {/* 1. HEADER & FOOTER */}
+          {section === 'header_footer' && <HeaderFooterEditor />}
+
+          {/* 2. HERO & COMPANY INTRO */}
+          {section === 'hero_intro' && <HeroIntroEditor />}
+
+          {/* 3. REAL FIELDWORK MANAGER */}
+          {section === 'fieldwork' && <RealFieldworkManager />}
+
+          {/* 4. SERVICES SECTION MANAGER */}
+          {section === 'services' && <ServicesSectionEditor />}
+
+          {/* 5. CENTRALIZED MEDIA LIBRARY */}
+          {section === 'media_library' && <MediaLibraryManager />}
+
+          {/* 6. DESIGN & ANIMATION STUDIO */}
+          {section === 'design' && <DesignAndAnimationStudio initialTab="design" />}
+          {section === 'animation' && (
+            <div className="space-y-6">
+              <DesignAndAnimationStudio initialTab="animation" />
+              <GalleryStudioAdmin mode="animation" />
+              <GalleryStudioAdmin mode="homepage-motion" />
+            </div>
           )}
 
           {/* 2. PROJECTS */}
@@ -487,27 +722,132 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
           {/* 3. TEAM */}
           {section === 'team' && <TeamProfilesManager onUpdated={onRefreshAll} />}
 
-          {/* 4. GALLERY (EXCLUSIVE ADMIN MANAGER) */}
+          {/* 3B. GIS & LAND RESOURCES */}
+          {section === 'gis_resources' && <GalleryStudioAdmin mode="gis-resources" />}
+
+          {/* 4. GALLERY (CURATED ITEMS + VERTICAL STREAM + FIREBASE/SQL + LAYOUT) */}
           {section === 'gallery' && (
-            <div className="space-y-4">
+            <div className="space-y-6">
+              <GalleryItemsCuratedEditor />
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-5 shadow-sm">
                 <div>
-                  <h2 className="font-display text-lg font-bold text-[#181411] dark:text-white">Gallery Manager ({images.length})</h2>
+                  <h2 className="font-display text-lg font-bold text-[#181411] dark:text-white">
+                    Gallery &amp; Fieldwork Manager ({images.length + fbMedia.length})
+                  </h2>
                   <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA]">
-                    Upload, edit, replace, or delete published project photos. Visitors on the public Gallery page only see what you publish here.
+                    Upload multiple photos to Firebase Storage, drag cards to reorder, mark featured highlights, and customize the homepage layout below.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={openNewPhoto}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#181411] hover:bg-[#2C241E] dark:bg-[#168BFF] px-4 py-2.5 text-xs font-bold text-white"
-                >
-                  <Plus className="w-4 h-4 text-[#D49B2A] dark:text-white" />
-                  Add New Photo
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <select
+                    value={multiSectionTarget}
+                    onChange={(e) => setMultiSectionTarget(e.target.value as GallerySectionPlacement)}
+                    aria-label="Target section for bulk upload"
+                    className="rounded-xl border border-[#EAD8C5] dark:border-[#2A2A2A] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2 text-xs text-[#181411] dark:text-white"
+                  >
+                    <option value="gallery">Bulk → Gallery</option>
+                    <option value="field_operations">Bulk → Real Fieldwork</option>
+                    <option value="both">Bulk → Both Sections</option>
+                  </select>
+                  <input
+                    ref={multiFileRef}
+                    type="file"
+                    multiple
+                    accept="image/jpeg,image/png,image/webp"
+                    onChange={(e) => void handleMultiFileUpload(e)}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={multiUploading}
+                    onClick={() => multiFileRef.current?.click()}
+                    className="inline-flex items-center gap-2 rounded-xl border border-[#EAD8C5] dark:border-[#168BFF]/50 bg-[#FDF1E6] dark:bg-[#168BFF]/15 px-3.5 py-2.5 text-xs font-bold text-[#181411] dark:text-[#38BDF8] disabled:opacity-60"
+                  >
+                    {multiUploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <UploadCloud className="w-4 h-4" />}
+                    {multiUploading ? 'Uploading…' : 'Multi-Upload'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={openNewPhoto}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#181411] hover:bg-[#2C241E] dark:bg-[#168BFF] px-4 py-2.5 text-xs font-bold text-white"
+                  >
+                    <Plus className="w-4 h-4 text-[#D49B2A] dark:text-white" />
+                    Add New Photo
+                  </button>
+                </div>
               </div>
 
-              {images.length === 0 ? (
+              {fbMedia.length > 0 && (
+                <div className="space-y-3">
+                  <p className="text-xs font-bold uppercase tracking-wider text-[#8C6521] dark:text-[#38BDF8]">
+                    Firebase Storage &amp; Firestore Media ({fbMedia.length}) · Drag cards to reorder
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {fbMedia.map((item) => (
+                      <article
+                        key={item.id}
+                        draggable
+                        onDragStart={() => setDragFbId(item.id)}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={() => void handleDropFbReorder(item.id)}
+                        className={`rounded-2xl border bg-white dark:bg-[#0A0A0A] overflow-hidden shadow-sm flex flex-col justify-between transition-all cursor-grab active:cursor-grabbing ${
+                          dragFbId === item.id
+                            ? 'border-[#D49B2A] dark:border-[#168BFF] opacity-70 scale-[0.98]'
+                            : 'border-[#EAD8C5] dark:border-[#242424]'
+                        }`}
+                      >
+                        <div>
+                          <div className="relative aspect-[4/3] w-full bg-[#F5EFE6] dark:bg-[#050505] overflow-hidden p-2 flex items-center justify-center">
+                            <img src={item.downloadUrl} alt={item.title} className="h-full w-full object-contain rounded-lg" />
+                            <span
+                              title="Drag to reorder"
+                              className="absolute top-3 left-3 inline-flex h-7 w-7 items-center justify-center rounded-lg bg-black/55 text-white"
+                            >
+                              <GripVertical className="w-3.5 h-3.5" />
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => void handleToggleFbFeatured(item)}
+                              title={item.featured ? 'Featured photo (click to remove)' : 'Mark as featured'}
+                              aria-label={item.featured ? 'Remove featured' : 'Mark as featured'}
+                              className={`absolute top-3 right-3 inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
+                                item.featured ? 'bg-amber-500 text-white' : 'bg-black/55 text-white/80 hover:text-white'
+                              }`}
+                            >
+                              <Star className={`w-3.5 h-3.5 ${item.featured ? 'fill-white' : ''}`} />
+                            </button>
+                          </div>
+                          <div className="p-4 space-y-1">
+                            <p className="text-[11px] font-medium text-[#8C6521] dark:text-[#38BDF8]">
+                              {item.category} · {item.published ? 'Published' : 'Draft'} · #{item.sortOrder}
+                              {item.featured ? ' · Featured' : ''}
+                            </p>
+                            <h3 className="font-display text-sm font-bold text-[#181411] dark:text-white truncate">{item.title}</h3>
+                            <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] line-clamp-2">{item.caption || item.location}</p>
+                          </div>
+                        </div>
+                        <div className="border-t border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] p-3 flex flex-wrap gap-2">
+                          <button type="button" onClick={() => openEditFbPhoto(item)} className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#181411] dark:bg-[#168BFF] px-3 py-2 text-xs font-bold text-white">
+                            <Pencil className="w-3.5 h-3.5" /> Edit / Order
+                          </button>
+                          {confirmDeleteFbId === item.id ? (
+                            <div className="flex items-center gap-1.5">
+                              <button type="button" onClick={() => void handleDeleteFbItem(item)} className="rounded-lg bg-red-600 px-2.5 py-1.5 text-[11px] font-bold text-white">Delete</button>
+                              <button type="button" onClick={() => setConfirmDeleteFbId(null)} className="rounded-lg border border-[#EAD8C5] px-2.5 py-1.5 text-[11px]">Cancel</button>
+                            </div>
+                          ) : (
+                            <button type="button" onClick={() => setConfirmDeleteFbId(item.id)} aria-label="Delete photo" className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-red-600">
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {images.length === 0 && fbMedia.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-12 text-center space-y-3">
                   <div className="mx-auto h-14 w-14 rounded-2xl bg-[#FDF1E6] dark:bg-[#111111] flex items-center justify-center text-[#B47B1B] dark:text-[#00C8FF]">
                     <Images className="w-7 h-7" />
@@ -515,7 +855,7 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
                   <p className="font-display text-base font-bold text-[#181411] dark:text-white">No photos published yet</p>
                   <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA]">Click &ldquo;Add New Photo&rdquo; to publish your first genuine surveying project photograph.</p>
                 </div>
-              ) : (
+              ) : images.length > 0 ? (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
                   {images.map((img) => (
                     <article key={img.id} className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] overflow-hidden shadow-sm flex flex-col justify-between">
@@ -555,7 +895,9 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
                     </article>
                   ))}
                 </div>
-              )}
+              ) : null}
+
+              <GalleryStudioAdmin mode="gallery-layout" />
             </div>
           )}
 
@@ -600,156 +942,216 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
             </div>
           )}
 
-          {/* 6. CONTACT */}
+          {/* 6. CONTACT & QUOTATION SETTINGS */}
           {section === 'contact' && (
-            <form onSubmit={handleSaveContact} className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-6 space-y-5 shadow-sm">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAD8C5] dark:border-[#242424] pb-4">
-                <div>
-                  <h2 className="font-display text-lg font-bold text-[#181411] dark:text-white">Contact &amp; Office Details</h2>
-                  <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA]">Updates phone, email, address, and working hours across the whole website and mobile app.</p>
+            <div className="space-y-6">
+              <ContactQuotationEditor />
+              <form onSubmit={handleSaveContact} className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-6 space-y-5 shadow-sm">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAD8C5] dark:border-[#242424] pb-4">
+                  <div>
+                    <h2 className="font-display text-lg font-bold text-[#181411] dark:text-white">SQL Business Directory Fallback</h2>
+                    <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA]">Syncs company metadata used in server-generated reports and quotes.</p>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={saving}
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#181411] hover:bg-[#2C241E] dark:bg-[#168BFF] px-5 py-2.5 text-xs font-bold text-white"
+                  >
+                    {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4 text-[#D49B2A] dark:text-white" />}
+                    Sync SQL Directory
+                  </button>
                 </div>
-                <button
-                  type="submit"
-                  disabled={saving}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#181411] hover:bg-[#2C241E] dark:bg-[#168BFF] px-5 py-2.5 text-xs font-bold text-white"
-                >
-                  {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4 text-[#D49B2A] dark:text-white" />}
-                  Save Changes
-                </button>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                <label className="space-y-1">
-                  <span className="font-bold text-[#181411] dark:text-white">Company Name</span>
-                  <input value={contactForm.companyName} onChange={(e) => setContactForm({ ...contactForm, companyName: e.target.value })} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2.5" />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-bold text-[#181411] dark:text-white">Tagline</span>
-                  <input value={contactForm.tagline} onChange={(e) => setContactForm({ ...contactForm, tagline: e.target.value })} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2.5" />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-bold text-[#181411] dark:text-white">Phone Number</span>
-                  <input value={contactForm.phone} onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2.5" />
-                </label>
-                <label className="space-y-1">
-                  <span className="font-bold text-[#181411] dark:text-white">Email Address</span>
-                  <input value={contactForm.email} onChange={(e) => setContactForm({ ...contactForm, email: e.target.value })} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2.5" />
-                </label>
-                <label className="space-y-1 md:col-span-2">
-                  <span className="font-bold text-[#181411] dark:text-white">Office Address</span>
-                  <input value={contactForm.address} onChange={(e) => setContactForm({ ...contactForm, address: e.target.value })} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2.5" />
-                </label>
-                <label className="space-y-1 md:col-span-2">
-                  <span className="font-bold text-[#181411] dark:text-white">Working Hours</span>
-                  <input value={contactForm.workingHours} onChange={(e) => setContactForm({ ...contactForm, workingHours: e.target.value })} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2.5" />
-                </label>
-                <label className="space-y-1 md:col-span-2">
-                  <span className="font-bold text-[#181411] dark:text-white">Footer Legal Note</span>
-                  <textarea rows={2} value={contactForm.disclaimer} onChange={(e) => setContactForm({ ...contactForm, disclaimer: e.target.value })} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2.5" />
-                </label>
-              </div>
-            </form>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+                  <label className="space-y-1">
+                    <span className="font-bold text-[#181411] dark:text-white">Company Name</span>
+                    <input value={contactForm.companyName} onChange={(e) => setContactForm({ ...contactForm, companyName: e.target.value })} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2.5" />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-bold text-[#181411] dark:text-white">Tagline</span>
+                    <input value={contactForm.tagline} onChange={(e) => setContactForm({ ...contactForm, tagline: e.target.value })} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2.5" />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-bold text-[#181411] dark:text-white">Phone Number</span>
+                    <input value={contactForm.phone} onChange={(e) => setContactForm({ ...contactForm, phone: e.target.value })} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2.5" />
+                  </label>
+                  <label className="space-y-1">
+                    <span className="font-bold text-[#181411] dark:text-white">Email Address</span>
+                    <input value={contactForm.email} onChange={(e) => setContactForm({ ...contactForm, email: e.target.value })} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2.5" />
+                  </label>
+                  <label className="space-y-1 md:col-span-2">
+                    <span className="font-bold text-[#181411] dark:text-white">Office Address</span>
+                    <input value={contactForm.address} onChange={(e) => setContactForm({ ...contactForm, address: e.target.value })} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2.5" />
+                  </label>
+                  <label className="space-y-1 md:col-span-2">
+                    <span className="font-bold text-[#181411] dark:text-white">Working Hours</span>
+                    <input value={contactForm.workingHours} onChange={(e) => setContactForm({ ...contactForm, workingHours: e.target.value })} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2.5" />
+                  </label>
+                  <label className="space-y-1 md:col-span-2">
+                    <span className="font-bold text-[#181411] dark:text-white">Footer Legal Note</span>
+                    <textarea rows={2} value={contactForm.disclaimer} onChange={(e) => setContactForm({ ...contactForm, disclaimer: e.target.value })} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2.5" />
+                  </label>
+                </div>
+              </form>
+            </div>
           )}
         </>
       )}
 
       {/* Gallery Add/Edit Modal */}
-      {galleryModal !== null && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" role="dialog" aria-modal="true">
-          <form onSubmit={handleSaveGalleryItem} className="w-full max-w-lg rounded-3xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between border-b border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#050505] px-5 py-4">
+      {galleryModal !== null && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-4 overflow-y-auto" role="dialog" aria-modal="true">
+          <form onSubmit={handleSaveGalleryItem} className="w-full max-w-lg max-h-[92vh] flex flex-col rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] shadow-2xl overflow-hidden my-auto">
+            <div className="shrink-0 flex items-center justify-between border-b border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#050505] px-5 py-3.5">
               <h3 className="font-display text-base font-bold text-[#181411] dark:text-white">
                 {galleryModal === 'new' ? 'Add New Gallery Photo' : 'Edit Gallery Photo'}
               </h3>
-              <button type="button" onClick={() => setGalleryModal(null)} className="h-8 w-8 rounded-lg border border-[#EAD8C5] flex items-center justify-center">
+              <button
+                type="button"
+                onClick={() => setGalleryModal(null)}
+                aria-label="Close photo dialog"
+                className="h-8 w-8 rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] bg-[#FFF9F2] dark:bg-[#141414] text-[#181411] dark:text-white hover:bg-[#FDF1E6] dark:hover:bg-[#1F1F1F] flex items-center justify-center"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
-            <div className="p-5 space-y-4 text-xs max-h-[75vh] overflow-y-auto">
+            <div className="flex-1 min-h-0 p-5 space-y-4 text-xs overflow-y-auto">
               <div className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#050505] p-3 text-center space-y-2">
                 {galPreview ? (
                   <img src={galPreview} alt="Preview" className="w-full aspect-[4/3] object-cover rounded-xl" />
                 ) : (
-                  <div className="w-full aspect-[4/3] rounded-xl bg-[#FDF1E6] dark:bg-[#111111] flex flex-col items-center justify-center gap-1.5 text-[#8E7763]">
+                  <div className="w-full aspect-[4/3] rounded-xl bg-[#FDF1E6] dark:bg-[#111111] flex flex-col items-center justify-center gap-1.5 text-[#8E7763] dark:text-[#A1A1AA]">
                     <Images className="w-8 h-8" />
                     <span>No image selected</span>
                   </div>
                 )}
-                <input ref={galFileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => void handleGalleryFileChange(e)} className="hidden" />
-                <button type="button" onClick={() => galFileRef.current?.click()} className="inline-flex items-center gap-1.5 rounded-xl bg-[#181411] dark:bg-[#168BFF] px-4 py-2 text-xs font-bold text-white">
-                  <Upload className="w-3.5 h-3.5" /> {galPreview ? 'Replace Image' : 'Choose Photo'}
+                <input ref={galFileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handleGalleryFileChange} className="hidden" />
+                <button type="button" onClick={() => galFileRef.current?.click()} className="inline-flex items-center gap-1.5 rounded-xl bg-[#181411] hover:bg-[#2C241E] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-4 py-2 text-xs font-bold text-white">
+                  <Upload className="w-3.5 h-3.5" /> {galPreview ? 'Replace & Crop Image' : 'Choose & Crop Photo'}
                 </button>
               </div>
               <label className="block space-y-1">
                 <span className="font-bold text-[#181411] dark:text-white">Photo Title *</span>
-                <input required value={galTitle} onChange={(e) => setGalTitle(e.target.value)} placeholder="e.g. Boundary Survey — Lingali" className="w-full rounded-xl border border-[#EAD8C5] bg-white px-3 py-2.5" />
+                <input required value={galTitle} onChange={(e) => setGalTitle(e.target.value)} placeholder="e.g. Boundary Survey — Pune" className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#050505] text-[#181411] dark:text-white px-3 py-2.5" />
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="block space-y-1">
-                  <span className="font-bold text-[#181411] dark:text-white">Category</span>
-                  <select value={galCategoryId} onChange={(e) => setGalCategoryId(Number(e.target.value))} className="w-full rounded-xl border border-[#EAD8C5] bg-white px-3 py-2.5">
-                    {categories.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+                  <span className="font-bold text-[#181411] dark:text-white">Portfolio Category</span>
+                  <select value={galPortfolioCat} onChange={(e) => setGalPortfolioCat(e.target.value as GalleryPortfolioCategory)} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#050505] text-[#181411] dark:text-white px-3 py-2.5">
+                    {GALLERY_PORTFOLIO_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </label>
+                <label className="block space-y-1">
+                  <span className="font-bold text-[#181411] dark:text-white">Display Section</span>
+                  <select value={galSection} onChange={(e) => setGalSection(e.target.value as GallerySectionPlacement)} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#050505] text-[#181411] dark:text-white px-3 py-2.5">
+                    <option value="gallery">Interactive Gallery Only</option>
+                    <option value="field_operations">Real Fieldwork Only</option>
+                    <option value="both">Gallery &amp; Real Fieldwork</option>
                   </select>
                 </label>
                 <label className="block space-y-1">
                   <span className="font-bold text-[#181411] dark:text-white">Location</span>
-                  <input value={galLocation} onChange={(e) => setGalLocation(e.target.value)} className="w-full rounded-xl border border-[#EAD8C5] bg-white px-3 py-2.5" />
+                  <input value={galLocation} onChange={(e) => setGalLocation(e.target.value)} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#050505] text-[#181411] dark:text-white px-3 py-2.5" />
+                </label>
+                <label className="block space-y-1">
+                  <span className="font-bold text-[#181411] dark:text-white">Display Order</span>
+                  <input type="number" min="0" max="99999" value={galSortOrder} onChange={(e) => setGalSortOrder(Number(e.target.value) || 0)} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#050505] text-[#181411] dark:text-white px-3 py-2.5 tabular-nums" />
                 </label>
               </div>
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="flex items-center gap-2 font-semibold text-[#181411] dark:text-white cursor-pointer">
+                  <input type="checkbox" checked={galPublished} onChange={(e) => setGalPublished(e.target.checked)} className="rounded" />
+                  <span>Publish immediately</span>
+                </label>
+                <label className="flex items-center gap-2 font-semibold text-[#181411] dark:text-white cursor-pointer">
+                  <input type="checkbox" checked={galFeatured} onChange={(e) => setGalFeatured(e.target.checked)} className="rounded" />
+                  <span>Featured highlight</span>
+                </label>
+              </div>
+              {galUploadProgress !== null && (
+                <div className="space-y-1">
+                  <div className="flex justify-between text-[11px] text-[#5B4B3D] dark:text-[#94A3B8]">
+                    <span>Uploading original image to Firebase Storage…</span>
+                    <span className="tabular-nums font-bold">{galUploadProgress}%</span>
+                  </div>
+                  <div className="h-2 w-full rounded-full bg-[#EAD8C5]/50 dark:bg-[#1E2532] overflow-hidden">
+                    <div className="h-full bg-[#0E7490] transition-all" style={{ width: `${galUploadProgress}%` }} />
+                  </div>
+                </div>
+              )}
               <label className="block space-y-1">
-                <span className="font-bold text-[#181411] dark:text-white">Description</span>
-                <textarea rows={2} value={galCaption} onChange={(e) => setGalCaption(e.target.value)} placeholder="Short note about this project photograph." className="w-full rounded-xl border border-[#EAD8C5] bg-white px-3 py-2.5" />
+                <span className="font-bold text-[#181411] dark:text-white">Description / Caption</span>
+                <textarea rows={2} value={galCaption} onChange={(e) => setGalCaption(e.target.value)} placeholder="Short note about this project photograph." className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#050505] text-[#181411] dark:text-white px-3 py-2.5" />
               </label>
             </div>
-            <div className="flex justify-end gap-2 border-t border-[#EAD8C5] bg-white dark:bg-[#050505] px-5 py-3.5">
-              <button type="button" onClick={() => setGalleryModal(null)} className="rounded-xl border border-[#EAD8C5] px-4 py-2 text-xs font-semibold">Cancel</button>
-              <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-xl bg-[#181411] dark:bg-[#168BFF] px-5 py-2 text-xs font-bold text-white">
+            <div className="shrink-0 flex justify-end gap-2 border-t border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#050505] px-5 py-3.5">
+              <button type="button" onClick={() => setGalleryModal(null)} className="rounded-xl border border-[#EAD8C5] dark:border-[#2A2A2A] bg-[#FFF9F2] dark:bg-[#141414] px-4 py-2 text-xs font-semibold text-[#181411] dark:text-white">Cancel</button>
+              <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-xl bg-[#181411] hover:bg-[#2C241E] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-5 py-2 text-xs font-bold text-white disabled:opacity-60">
                 {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5 text-[#D49B2A] dark:text-white" />}
                 Save &amp; Publish
               </button>
             </div>
           </form>
-        </div>
+        </div>,
+        document.body
       )}
 
       {/* Working Process Step Edit Modal */}
-      {editingStep && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" role="dialog" aria-modal="true">
-          <form onSubmit={handleSaveStep} className="w-full max-w-lg rounded-3xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] shadow-2xl overflow-hidden">
-            <div className="flex items-center justify-between border-b border-[#EAD8C5] bg-white dark:bg-[#050505] px-5 py-4">
+      {editingStep && typeof document !== 'undefined' && createPortal(
+        <div className="fixed inset-0 z-[120] flex items-center justify-center bg-black/70 p-4 overflow-y-auto" role="dialog" aria-modal="true">
+          <form onSubmit={handleSaveStep} className="w-full max-w-lg max-h-[92vh] flex flex-col rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] shadow-2xl overflow-hidden my-auto">
+            <div className="shrink-0 flex items-center justify-between border-b border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#050505] px-5 py-3.5">
               <h3 className="font-display text-base font-bold text-[#181411] dark:text-white">Edit Step {editingStep.stepNumber}</h3>
-              <button type="button" onClick={() => setEditingStep(null)} className="h-8 w-8 rounded-lg border border-[#EAD8C5] flex items-center justify-center"><X className="w-4 h-4" /></button>
+              <button
+                type="button"
+                onClick={() => setEditingStep(null)}
+                aria-label="Close step dialog"
+                className="h-8 w-8 rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] bg-[#FFF9F2] dark:bg-[#141414] text-[#181411] dark:text-white hover:bg-[#FDF1E6] dark:hover:bg-[#1F1F1F] flex items-center justify-center"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <div className="p-5 space-y-4 text-xs max-h-[75vh] overflow-y-auto">
-              <div className="rounded-2xl border border-[#EAD8C5] bg-white p-3 text-center space-y-2">
+            <div className="flex-1 min-h-0 p-5 space-y-4 text-xs overflow-y-auto">
+              <div className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#050505] p-3 text-center space-y-2">
                 {stepPreview && <img src={stepPreview} alt="Preview" className="w-full aspect-[16/10] object-cover rounded-xl" />}
-                <input ref={stepFileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => void handleStepFileChange(e)} className="hidden" />
-                <button type="button" onClick={() => stepFileRef.current?.click()} className="inline-flex items-center gap-1.5 rounded-xl bg-[#181411] px-4 py-2 text-xs font-bold text-white">
-                  <Upload className="w-3.5 h-3.5" /> Replace Image
+                <input ref={stepFileRef} type="file" accept="image/jpeg,image/png,image/webp" onChange={handleStepFileChange} className="hidden" />
+                <button type="button" onClick={() => stepFileRef.current?.click()} className="inline-flex items-center gap-1.5 rounded-xl bg-[#181411] hover:bg-[#2C241E] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-4 py-2 text-xs font-bold text-white">
+                  <Upload className="w-3.5 h-3.5" /> Replace &amp; Crop Image
                 </button>
               </div>
               <label className="block space-y-1">
-                <span className="font-bold text-[#181411]">Step Title</span>
-                <input required value={stepTitle} onChange={(e) => setStepTitle(e.target.value)} className="w-full rounded-xl border border-[#EAD8C5] bg-white px-3 py-2.5" />
+                <span className="font-bold text-[#181411] dark:text-white">Step Title</span>
+                <input required value={stepTitle} onChange={(e) => setStepTitle(e.target.value)} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#050505] text-[#181411] dark:text-white px-3 py-2.5" />
               </label>
               <label className="block space-y-1">
-                <span className="font-bold text-[#181411]">Short Summary</span>
-                <input value={stepShortDesc} onChange={(e) => setStepShortDesc(e.target.value)} className="w-full rounded-xl border border-[#EAD8C5] bg-white px-3 py-2.5" />
+                <span className="font-bold text-[#181411] dark:text-white">Short Summary</span>
+                <input value={stepShortDesc} onChange={(e) => setStepShortDesc(e.target.value)} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#050505] text-[#181411] dark:text-white px-3 py-2.5" />
               </label>
               <label className="block space-y-1">
-                <span className="font-bold text-[#181411]">Full Details</span>
-                <textarea rows={3} value={stepFullDesc} onChange={(e) => setStepFullDesc(e.target.value)} className="w-full rounded-xl border border-[#EAD8C5] bg-white px-3 py-2.5" />
+                <span className="font-bold text-[#181411] dark:text-white">Full Details</span>
+                <textarea rows={3} value={stepFullDesc} onChange={(e) => setStepFullDesc(e.target.value)} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#050505] text-[#181411] dark:text-white px-3 py-2.5" />
               </label>
             </div>
-            <div className="flex justify-end gap-2 border-t border-[#EAD8C5] bg-white px-5 py-3.5">
-              <button type="button" onClick={() => setEditingStep(null)} className="rounded-xl border border-[#EAD8C5] px-4 py-2 text-xs font-semibold">Cancel</button>
-              <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-xl bg-[#181411] px-5 py-2 text-xs font-bold text-white">
-                {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5 text-[#D49B2A]" />}
+            <div className="shrink-0 flex justify-end gap-2 border-t border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#050505] px-5 py-3.5">
+              <button type="button" onClick={() => setEditingStep(null)} className="rounded-xl border border-[#EAD8C5] dark:border-[#2A2A2A] bg-[#FFF9F2] dark:bg-[#141414] px-4 py-2 text-xs font-semibold text-[#181411] dark:text-white">Cancel</button>
+              <button type="submit" disabled={saving} className="inline-flex items-center gap-1.5 rounded-xl bg-[#181411] hover:bg-[#2C241E] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-5 py-2 text-xs font-bold text-white disabled:opacity-60">
+                {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5 text-[#D49B2A] dark:text-white" />}
                 Save Changes
               </button>
             </div>
           </form>
-        </div>
+        </div>,
+        document.body
       )}
+
+      {/* Shared Reusable Crop / Resize / Quality Editor */}
+      <ImageEditorModal
+        open={editorTarget !== null}
+        file={editorTarget?.file || null}
+        initialAspect={editorTarget?.kind === 'step' ? '16:9' : '4:3'}
+        title={editorTarget?.kind === 'step' ? 'Crop & Optimize Step Image' : 'Crop & Optimize Gallery Photo'}
+        onCancel={() => setEditorTarget(null)}
+        onConfirm={handleEditorConfirm}
+      />
     </div>
   );
 };

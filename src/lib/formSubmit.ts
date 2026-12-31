@@ -6,10 +6,17 @@ export interface BookingPayload {
   email: string;
   surveyType: string;
   location: string;
+  cityDistrict?: string;
+  preferredContact?: string;
+  propertyType?: string;
+  plotOrSurveyNumber?: string;
   areaValue: string;
   areaUnit: string;
   preferredDate: string; // dd/mm/yyyy
   notes: string;
+  additionalRequirements?: string;
+  attachments?: Array<{ name: string; sizeBytes?: number; mimeType?: string; storagePath?: string }>;
+  idempotencyKey?: string;
   sourcePage: string;
   honeypot: string;
   elapsedMs: number;
@@ -18,19 +25,28 @@ export interface BookingPayload {
 export interface SubmitResult {
   ok: boolean;
   mode: 'live' | 'unconfigured';
+  id?: number;
   enquiryId?: string;
+  statusToken?: string;
+  submittedAt?: string;
+  status?: string;
+  decisionStatus?: 'pending' | 'accepted' | 'rejected';
+  whatsappStatus?: 'pending' | 'not_configured' | 'sent' | 'failed' | 'skipped';
+  whatsappConfigured?: boolean;
+  duplicate?: boolean;
   message: string;
 }
 
 /**
- * Submits the enquiry to Google Apps Script (backend/Code.gs) as text/plain
- * to avoid CORS preflight, and reads the JSON response before showing success.
+ * Submits the quotation request to the backend PostgreSQL database (Cloud SQL)
+ * with idempotency protection and returns the confirmed reference number + timestamp.
+ * Does NOT fabricate success if the backend returns an error.
  */
 export async function submitBookingEnquiry(payload: BookingPayload): Promise<SubmitResult> {
   if (payload.honeypot.trim().length > 0) {
     return { ok: false, mode: 'live', message: 'Submission blocked by spam check.' };
   }
-  if (payload.elapsedMs < 1200) {
+  if (payload.elapsedMs < 900) {
     return {
       ok: false,
       mode: 'live',
@@ -38,38 +54,60 @@ export async function submitBookingEnquiry(payload: BookingPayload): Promise<Sub
     };
   }
 
-  saveEnquiryLocally(payload);
-
   // Primary submission: Cloud SQL PostgreSQL public intake endpoint
-  try {
-    const dbRes = await fetch('/api/public/enquiries', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
-      body: JSON.stringify(payload),
-    });
-    if (dbRes.ok) {
-      const dbJson = (await dbRes.json()) as { ok?: boolean; referenceId?: string };
-      return {
-        ok: true,
-        mode: 'live',
-        enquiryId: dbJson.referenceId,
-        message: `Enquiry saved to S.R. Associates system! Reference ID: ${dbJson.referenceId || ''}`,
-      };
+  const dbRes = await fetch('/api/public/enquiries', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(payload),
+  });
+
+  if (dbRes.ok) {
+    const dbJson = (await dbRes.json()) as {
+      ok?: boolean;
+      id?: number;
+      referenceId?: string;
+      statusToken?: string;
+      submittedAt?: string;
+      status?: string;
+      decisionStatus?: 'pending' | 'accepted' | 'rejected';
+      whatsappStatus?: 'pending' | 'not_configured' | 'sent' | 'failed' | 'skipped';
+      whatsappConfigured?: boolean;
+      duplicate?: boolean;
+    };
+    if (!dbJson.referenceId) {
+      throw new Error('Server did not return a reference number.');
     }
+    saveEnquiryLocally(payload, dbJson.referenceId);
+    return {
+      ok: true,
+      mode: 'live',
+      id: dbJson.id,
+      enquiryId: dbJson.referenceId,
+      statusToken: dbJson.statusToken,
+      submittedAt: dbJson.submittedAt || new Date().toISOString(),
+      status: dbJson.status || 'new_request',
+      decisionStatus: dbJson.decisionStatus || 'pending',
+      whatsappStatus: dbJson.whatsappStatus,
+      whatsappConfigured: dbJson.whatsappConfigured,
+      duplicate: Boolean(dbJson.duplicate),
+      message: dbJson.duplicate
+        ? `Your quotation request is already saved (${dbJson.referenceId}). Showing your existing receipt.`
+        : `Quotation request submitted! Reference ID: ${dbJson.referenceId}`,
+    };
+  }
+
+  let serverMsg = '';
+  try {
+    const errJson = (await dbRes.json()) as { error?: string };
+    serverMsg = errJson.error || '';
   } catch {
-    // Fall through cleanly if offline
+    serverMsg = '';
   }
 
   const scriptUrl = (import.meta.env.VITE_APPS_SCRIPT_URL || '').trim();
   if (!scriptUrl) {
-    return {
-      ok: true,
-      mode: 'unconfigured',
-      enquiryId: `SR-${Date.now().toString().slice(-6)}`,
-      message:
-        'Saved to local Excel-ready log! You can download the Excel (.csv) file below, or tap "Send on WhatsApp".',
-    };
+    throw new Error(serverMsg || `Request could not be saved (HTTP ${dbRes.status}). Please try again.`);
   }
 
   const res = await fetch(scriptUrl, {
@@ -98,7 +136,7 @@ export async function submitBookingEnquiry(payload: BookingPayload): Promise<Sub
     return {
       ok: false,
       mode: 'live',
-      message: data.message || 'Could not save enquiry. Please try WhatsApp or call us.',
+      message: data.message || 'Could not save enquiry. Please try again or call us.',
     };
   }
 
@@ -106,6 +144,7 @@ export async function submitBookingEnquiry(payload: BookingPayload): Promise<Sub
     ok: true,
     mode: 'live',
     enquiryId: data.id,
+    submittedAt: new Date().toISOString(),
     message: data.message || `Enquiry saved! Reference ID: ${data.id || ''}`,
   };
 }
@@ -127,11 +166,13 @@ export function buildFormWhatsAppUrl(payload: Partial<BookingPayload>): string {
 
 const STORAGE_KEY = 'sr_associates_enquiries';
 
-export function saveEnquiryLocally(payload: BookingPayload): void {
+export function saveEnquiryLocally(payload: BookingPayload, referenceId?: string): void {
   try {
     const existing = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]') as Record<string, string>[];
-    existing.push({
-      id: `SR-${Date.now().toString().slice(-6)}`,
+    const finalId = referenceId || `SR-${Date.now().toString().slice(-6)}`;
+    const deduped = existing.filter((r) => r.id !== finalId);
+    deduped.unshift({
+      id: finalId,
       timestamp: new Date().toLocaleString('en-IN'),
       name: payload.name,
       mobile: payload.phone,
@@ -142,7 +183,7 @@ export function saveEnquiryLocally(payload: BookingPayload): void {
       preferredDate: payload.preferredDate || '',
       message: payload.notes || '',
     });
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(existing));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(deduped.slice(0, 25)));
   } catch {
     // Ignore storage quota errors
   }

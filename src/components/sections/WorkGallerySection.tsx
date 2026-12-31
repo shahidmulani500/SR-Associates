@@ -1,376 +1,687 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Calendar,
+  ArrowRight,
   ChevronLeft,
   ChevronRight,
-  Compass,
   Expand,
-  Images,
-  LayoutGrid,
-  MapPin,
-  Rows3,
+  Pause,
+  Play,
 } from 'lucide-react';
 import { fetchPublicGalleryCached, subscribeGalleryCache } from '../../lib/galleryCache';
-import { PhotoDetailsModal } from '../gallery/PhotoDetailsModal';
+import { fetchPublishedFirestoreMedia, normalizeCategoryLabel } from '../../lib/galleryFirebase';
+import {
+  DEFAULT_GALLERY_STUDIO_SETTINGS,
+  DEFAULT_HOMEPAGE_MOTION_SETTINGS,
+  fetchGallerySettings,
+  fetchHomepageMotionSettings,
+  getGallerySettingsSync,
+  getHomepageMotionSync,
+  resolveFlowDurationSec,
+  subscribeCustomizationUpdates,
+  type GalleryStudioSettings,
+  type HomepageMotionSettings,
+} from '../../lib/siteCustomization';
+import {
+  DEFAULT_EDITABLE_GALLERY_ITEMS,
+  fetchControlModule,
+  getModuleSync,
+  subscribeControlUpdates,
+} from '../../lib/websiteControlCentre';
+import type { CaptionPositionMode, EditableGalleryCuratedItem, FramingAspectRatio } from '../../types/cmsControl';
+import { useApp } from '../../contexts/AppContext';
+import { FullscreenImageViewer } from '../gallery/FullscreenImageViewer';
 import type { GalleryCategoryItem, GalleryImageItem } from '../../types/platform';
 
+export interface GalleryDisplayItem {
+  id: string;
+  url: string;
+  title: string;
+  category: string;
+  location?: string;
+  caption?: string;
+  date?: string;
+  featured?: boolean;
+  focalPosition?: string;
+  verticalColumn?: 1 | 2 | 3;
+  aspectRatio?: FramingAspectRatio;
+  objectFit?: 'cover' | 'contain';
+  captionPosition?: CaptionPositionMode;
+}
+
+interface WorkGallerySectionProps {
+  previewSettings?: GalleryStudioSettings;
+  previewMotion?: HomepageMotionSettings;
+  previewTheme?: 'light' | 'dark';
+  compactPreview?: boolean;
+}
+
 /**
- * Public Surveying Work Showcase — displays ONLY published images uploaded by the team.
- * Strictly zero admin upload buttons or admin instructions appear in this visitor section.
+ * Premium Animated Gallery — "Precision Beyond Boundaries"
+ * Supports:
+ * - Genuine multi-column Vertical Flow (with admin column assignments 1/2/3)
+ * - Genuine seamless Horizontal Flow
+ * - Architectural Editorial Bento showcase with featured focus stage
+ * - Full Admin control over curated items, layout, speed/direction, 3D tilt, and Light/Dark palettes
  */
-export const WorkGallerySection: React.FC = () => {
+export const WorkGallerySection: React.FC<WorkGallerySectionProps> = ({
+  previewSettings,
+  previewMotion,
+  previewTheme,
+  compactPreview = false,
+}) => {
+  const { theme, isAdmin, cmsPreviewMode } = useApp();
+  const mode = isAdmin && cmsPreviewMode === 'draft' ? 'draft' : 'published';
+
+  const [settings, setSettings] = useState<GalleryStudioSettings>(
+    () => previewSettings || getGallerySettingsSync() || DEFAULT_GALLERY_STUDIO_SETTINGS
+  );
+  const [motion, setMotion] = useState<HomepageMotionSettings>(
+    () => previewMotion || getHomepageMotionSync() || DEFAULT_HOMEPAGE_MOTION_SETTINGS
+  );
+  const [curatedItems, setCuratedItems] = useState<EditableGalleryCuratedItem[]>(
+    () => getModuleSync('gallery_items', mode) || DEFAULT_EDITABLE_GALLERY_ITEMS
+  );
   const [categories, setCategories] = useState<GalleryCategoryItem[]>([]);
-  const [images, setImages] = useState<GalleryImageItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [selectedCategoryId, setSelectedCategoryId] = useState<number | 'all'>('all');
-  const [viewMode, setViewMode] = useState<'carousel' | 'grid'>('carousel');
-  const [modalIdx, setModalIdx] = useState<number | null>(null);
+  const [apiImages, setApiImages] = useState<GalleryImageItem[]>([]);
+  const [fsItems, setFsItems] = useState<GalleryDisplayItem[]>([]);
+  const [selectedCat, setSelectedCat] = useState<string>('All');
+  const [userPaused, setUserPaused] = useState(false);
+  const [activeFeaturedIdx, setActiveFeaturedIdx] = useState(0);
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const [failedUrls, setFailedUrls] = useState<Record<string, boolean>>({});
+  const sectionRef = useRef<HTMLElement | null>(null);
 
-  const carouselRef = useRef<HTMLDivElement | null>(null);
+  const activeSettings = previewSettings || settings;
+  const activeMotion = previewMotion || motion;
 
-  const loadGallery = useCallback(async (force = false) => {
-    try {
-      const data = await fetchPublicGalleryCached(force, false);
-      setCategories(data.categories);
-      setImages(data.images);
-    } catch {
-      // ignore offline error cleanly
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const resolvedTheme: 'light' | 'dark' =
+    previewTheme ||
+    (theme === 'light'
+      ? 'light'
+      : theme === 'dark'
+      ? 'dark'
+      : typeof document !== 'undefined' && document.documentElement.classList.contains('light')
+      ? 'light'
+      : 'dark');
 
-  useEffect(() => {
-    void loadGallery(false);
-    const unsub = subscribeGalleryCache((payload) => {
-      setCategories(payload.categories);
-      setImages(payload.images);
-      setLoading(false);
-    });
-    const onRealtime = () => void loadGallery(true);
-    window.addEventListener('sr:realtime', onRealtime);
-    return () => {
-      unsub();
-      window.removeEventListener('sr:realtime', onRealtime);
-    };
-  }, [loadGallery]);
+  const palette = resolvedTheme === 'light' ? activeSettings.lightTheme : activeSettings.darkTheme;
 
-  const catMap = useMemo(
-    () => new Map(categories.map((c) => [c.id, c])),
-    [categories]
+  const loadData = useCallback(
+    async (force = false) => {
+      const [apiRes, fbRes, gSet, mSet, cItems] = await Promise.all([
+        fetchPublicGalleryCached(force, false).catch(() => ({ categories: [], images: [] })),
+        fetchPublishedFirestoreMedia(force).catch(() => []),
+        previewSettings ? Promise.resolve(previewSettings) : fetchGallerySettings(force),
+        previewMotion ? Promise.resolve(previewMotion) : fetchHomepageMotionSettings(force),
+        fetchControlModule('gallery_items', { mode, force }),
+      ]);
+      setCategories(apiRes.categories);
+      setApiImages(apiRes.images);
+      setCuratedItems(cItems);
+      setFsItems(
+        fbRes
+          .filter((item) => item.section !== 'field_operations')
+          .map((item) => ({
+            id: `fs-${item.id}`,
+            url: item.downloadUrl,
+            title: item.title,
+            category: item.category,
+            location: item.location || undefined,
+            caption: item.caption || undefined,
+            date: item.dateOfWork || undefined,
+            featured: Boolean(item.featured),
+            focalPosition: item.focalPosition || 'center',
+          }))
+      );
+      if (!previewSettings) setSettings(gSet);
+      if (!previewMotion) setMotion(mSet);
+    },
+    [mode, previewMotion, previewSettings]
   );
 
-  const filteredImages = useMemo(() => {
-    const base = images.filter((img) => {
-      const placements =
-        img.assignedSections && img.assignedSections.length > 0
-          ? img.assignedSections
-          : ['gallery'];
-      return (
-        placements.includes('gallery') ||
-        placements.includes('field_operations') ||
-        placements.includes('homepage')
-      );
+  useEffect(() => {
+    void loadData(false);
+    const unsubCache = subscribeGalleryCache((payload) => {
+      setCategories(payload.categories);
+      setApiImages(payload.images);
     });
-    if (selectedCategoryId === 'all') return base;
-    return base.filter((img) => img.categoryId === selectedCategoryId);
-  }, [images, selectedCategoryId]);
+    const unsubCustom = subscribeCustomizationUpdates((key) => {
+      if (!previewSettings && (key === 'gallery_config' || key === 'all')) {
+        setSettings(getGallerySettingsSync());
+      }
+      if (!previewMotion && (key === 'homepage_motion' || key === 'all')) {
+        setMotion(getHomepageMotionSync());
+      }
+    });
+    const unsubControl = subscribeControlUpdates((key) => {
+      if (key === 'gallery_items' || key === 'all') {
+        void fetchControlModule('gallery_items', { mode, force: true }).then((items) => {
+          setCuratedItems(items);
+        });
+      }
+    });
+    return () => {
+      unsubCache();
+      unsubCustom();
+      unsubControl();
+    };
+  }, [loadData, mode, previewMotion, previewSettings]);
 
-  const scrollStrip = (direction: -1 | 1) => {
-    const el = carouselRef.current;
-    if (!el) return;
-    const step = Math.max(300, Math.round(el.clientWidth * 0.78));
-    el.scrollBy({ left: direction * step, behavior: 'smooth' });
+  const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c.title])), [categories]);
+
+  const allItems = useMemo<GalleryDisplayItem[]>(() => {
+    const fromApi: GalleryDisplayItem[] = apiImages
+      .filter((img) => {
+        const placements =
+          img.assignedSections && img.assignedSections.length > 0
+            ? img.assignedSections
+            : ['gallery'];
+        return placements.includes('gallery') || placements.includes('homepage');
+      })
+      .map((img) => ({
+        id: `db-${img.id}`,
+        url: img.imageUrl,
+        title: img.projectTitle,
+        category: normalizeCategoryLabel(catMap.get(img.categoryId) || img.surveyType),
+        location: img.location || undefined,
+        caption: img.caption || img.projectName || undefined,
+        date: img.dateOfWork || undefined,
+        focalPosition: img.focalPosition || 'center',
+      }));
+
+    const managedCuratedAll = [...curatedItems].sort((a, b) => a.sortOrder - b.sortOrder);
+    const hiddenCuratedUrls = new Set(
+      managedCuratedAll.filter((c) => c.published === false).map((c) => c.url)
+    );
+    const activeCurated: GalleryDisplayItem[] = managedCuratedAll
+      .filter((c) => c.published !== false)
+      .map((c) => ({
+        id: c.id,
+        url: c.url,
+        title: c.title,
+        category: c.category,
+        location: c.location || undefined,
+        caption: c.caption || undefined,
+        featured: Boolean(c.featured),
+        focalPosition: c.focalPosition || 'center',
+        verticalColumn: c.verticalColumn || 1,
+        aspectRatio: c.aspectRatio,
+        objectFit: c.objectFit,
+        captionPosition: c.captionPosition,
+      }));
+
+    const seen = new Set<string>();
+    const merged: GalleryDisplayItem[] = [];
+    for (const item of [...fsItems, ...fromApi, ...activeCurated]) {
+      if (!item.url || seen.has(item.url) || hiddenCuratedUrls.has(item.url)) continue;
+      seen.add(item.url);
+      merged.push(item);
+    }
+    return merged.slice(0, Math.max(4, Math.min(30, activeSettings.maxDisplayed || 12)));
+  }, [activeSettings.maxDisplayed, apiImages, catMap, curatedItems, fsItems]);
+
+  const filterOrder = useMemo(() => {
+    const present = new Set(allItems.map((i) => i.category));
+    const ordered = activeSettings.categoryOrder.filter((c) => present.has(c));
+    present.forEach((c) => {
+      if (!ordered.includes(c)) ordered.push(c);
+    });
+    return ['All', ...ordered];
+  }, [activeSettings.categoryOrder, allItems]);
+
+  const filteredItems = useMemo(() => {
+    if (selectedCat === 'All') return allItems;
+    return allItems.filter((i) => i.category === selectedCat);
+  }, [allItems, selectedCat]);
+
+  const effectiveStyle =
+    activeSettings.layoutStyle === 'editorial-bento'
+      ? 'editorial-bento'
+      : activeSettings.animationDirection === 'vertical'
+      ? 'flow-vertical'
+      : 'flow-horizontal';
+
+  const durationSec = resolveFlowDurationSec(
+    activeSettings,
+    (activeMotion.imageFlowSpeed || 1) * (activeMotion.galleryAnimSpeed || 1)
+  );
+  const isFlowPlaying = activeSettings.autoPlay && !userPaused && activeSettings.continuousLoop;
+
+  const hAnimClass =
+    activeSettings.movementDirection === 'right' ? 'sr-flow-right' : 'sr-flow-left';
+  const vPrimaryClass =
+    activeSettings.movementDirection === 'down' ? 'sr-flow-down' : 'sr-flow-up';
+  const vAltClass = vPrimaryClass === 'sr-flow-up' ? 'sr-flow-down' : 'sr-flow-up';
+
+  const entranceClass =
+    !activeSettings.scrollAnimationEnabled || activeSettings.entranceAnimation === 'none'
+      ? ''
+      : activeSettings.entranceAnimation === 'scale-in'
+      ? 'sr-enter-scale-in'
+      : activeSettings.entranceAnimation === 'slide-in'
+      ? 'sr-enter-slide-in'
+      : 'sr-enter-fade-up';
+
+  const paddedItems = useMemo(() => {
+    if (filteredItems.length === 0) return [];
+    const out = [...filteredItems];
+    while (out.length < 6) {
+      out.push(...filteredItems.map((it, i) => ({ ...it, id: `${it.id}-pad-${out.length}-${i}` })));
+    }
+    return out;
+  }, [filteredItems]);
+
+  // Distinct sequences for each vertical column respecting admin's verticalColumn preference
+  const verticalColumns = useMemo(() => {
+    const colCount = compactPreview ? 2 : activeSettings.columnsDesktop;
+    const cols: GalleryDisplayItem[][] = Array.from({ length: colCount }, () => []);
+    paddedItems.forEach((item, idx) => {
+      const preferred =
+        typeof item.verticalColumn === 'number' && item.verticalColumn >= 1
+          ? (item.verticalColumn - 1) % colCount
+          : idx % colCount;
+      cols[preferred].push(item);
+    });
+    return cols.map((col, cIdx) => {
+      const base = col.length >= 3 ? col : [...col, ...paddedItems.slice(cIdx, cIdx + 3)];
+      return [...base, ...base];
+    });
+  }, [activeSettings.columnsDesktop, compactPreview, paddedItems]);
+
+  if (!activeSettings.visible && !previewSettings) {
+    return null;
+  }
+
+  const labelFor = (cat: string) =>
+    cat === 'All' ? 'All Work' : activeSettings.categoryLabels?.[cat] || cat;
+
+  const resolveCardAspectClass = (ratio?: FramingAspectRatio): string => {
+    switch (ratio) {
+      case '16/9':
+        return 'aspect-video';
+      case '16/10':
+        return 'aspect-[16/10]';
+      case '3/2':
+        return 'aspect-[3/2]';
+      case '1/1':
+        return 'aspect-square';
+      case '3/4':
+        return 'aspect-[3/4]';
+      case '21/9':
+        return 'aspect-[21/9]';
+      case '4/3':
+        return 'aspect-[4/3]';
+      default:
+        return '';
+    }
   };
+
+  const renderCard = (item: GalleryDisplayItem, originalIdx: number, styleOverrides?: React.CSSProperties) => {
+    const isBroken = Boolean(failedUrls[item.url]);
+    const tiltMax = Math.max(0, Math.min(12, activeSettings.tiltIntensity));
+    const itemFit = item.objectFit || activeSettings.objectFit || 'cover';
+    const captionMode = item.captionPosition || 'overlay';
+    const customAspectClass =
+      effectiveStyle === 'editorial-bento' ? resolveCardAspectClass(item.aspectRatio) : '';
+    const useFixedHeight = !customAspectClass;
+
+    return (
+      <article
+        key={styleOverrides ? `${item.id}-clone-${originalIdx}` : `${item.id}-${originalIdx}`}
+        role="button"
+        tabIndex={0}
+        onClick={() => {
+          const idx = filteredItems.findIndex((x) => x.url === item.url);
+          setViewerIndex(idx >= 0 ? idx : 0);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            const idx = filteredItems.findIndex((x) => x.url === item.url);
+            setViewerIndex(idx >= 0 ? idx : 0);
+          }
+        }}
+        onMouseMove={(e) => {
+          if (tiltMax <= 0) return;
+          if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          const px = (e.clientX - r.left) / r.width;
+          const py = (e.clientY - r.top) / r.height;
+          const rx = ((0.5 - py) * tiltMax * 1.4).toFixed(2);
+          const ry = ((px - 0.5) * tiltMax * 1.4).toFixed(2);
+          e.currentTarget.style.transform = `perspective(900px) rotateX(${rx}deg) rotateY(${ry}deg) translateZ(6px)`;
+        }}
+        onMouseLeave={(e) => {
+          e.currentTarget.style.transform = 'perspective(900px) rotateX(0deg) rotateY(0deg) translateZ(0px)';
+        }}
+        style={{
+          backgroundColor: palette.cardBackground,
+          borderColor: palette.cardBorder,
+          borderRadius: `${activeSettings.borderRadiusPx}px`,
+          transition: 'transform 220ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 220ms ease, border-color 220ms ease',
+          ...styleOverrides,
+        }}
+        className="group relative overflow-hidden border flex flex-col cursor-pointer shrink-0 select-none focus-visible:outline-none focus-visible:ring-2"
+      >
+        <div
+          className={`relative w-full overflow-hidden flex-1 ${customAspectClass}`}
+          style={{
+            height: useFixedHeight
+              ? `${compactPreview ? Math.min(180, activeSettings.cardHeightPx) : activeSettings.cardHeightPx}px`
+              : undefined,
+            minHeight: useFixedHeight ? `${compactPreview ? 140 : 180}px` : undefined,
+            backgroundColor: resolvedTheme === 'light' ? '#EAE3D8' : '#111827',
+          }}
+        >
+          {!isBroken ? (
+            <img
+              src={item.url}
+              alt={item.title}
+              loading="lazy"
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onError={() => setFailedUrls((prev) => ({ ...prev, [item.url]: true }))}
+              style={{
+                objectFit: itemFit,
+                objectPosition: item.focalPosition || 'center',
+                transition: 'transform 380ms cubic-bezier(0.16, 1, 0.3, 1)',
+              }}
+              className="w-full h-full group-hover:scale-[var(--sr-card-zoom)]"
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center p-4 text-xs" style={{ color: palette.captionColor }}>
+              {item.title}
+            </div>
+          )}
+
+          {captionMode === 'overlay' && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background: `linear-gradient(to top, rgba(4, 8, 15, ${Math.min(0.92, activeSettings.overlayOpacity)}) 0%, rgba(4, 8, 15, ${Math.min(0.35, activeSettings.overlayOpacity * 0.4)}) 50%, transparent 100%)`,
+              }}
+            />
+          )}
+
+          <span
+            aria-hidden="true"
+            className="absolute top-3 right-3 inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white border border-white/15 opacity-85 group-hover:opacity-100 transition-opacity"
+          >
+            <Expand className="w-3.5 h-3.5" data-keep-color="true" />
+          </span>
+
+          {captionMode === 'overlay' && (
+            <div className="absolute inset-x-0 bottom-0 p-4 text-left text-white space-y-1">
+              <p className="text-[11px] font-semibold tracking-wide" style={{ color: resolvedTheme === 'light' ? '#FDE68A' : palette.accentColor }}>
+                {labelFor(item.category)}
+              </p>
+              <h3 className="font-display text-sm sm:text-base font-bold leading-snug line-clamp-1">
+                {item.title}
+              </h3>
+              {item.caption && !compactPreview && (
+                <p className="text-xs text-white/80 line-clamp-1 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-200">
+                  {item.caption}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
+        {captionMode === 'below' && (
+          <div className="p-3.5 text-left space-y-1 border-t" style={{ borderColor: palette.cardBorder }}>
+            <p className="text-[10px] font-semibold tracking-wider uppercase" style={{ color: palette.accentColor }}>
+              {labelFor(item.category)}
+            </p>
+            <h3 className="font-display text-sm font-bold leading-snug line-clamp-1" style={{ color: palette.headingColor }}>
+              {item.title}
+            </h3>
+            {item.caption && !compactPreview && (
+              <p className="text-xs line-clamp-1" style={{ color: palette.captionColor }}>
+                {item.caption}
+              </p>
+            )}
+          </div>
+        )}
+      </article>
+    );
+  };
+
+  const featuredItem = filteredItems[activeFeaturedIdx % Math.max(1, filteredItems.length)] || allItems[0];
+  const leftSide = filteredItems.filter((_, i) => i !== activeFeaturedIdx % filteredItems.length).slice(0, 2);
+  const rightSide = filteredItems.filter((_, i) => i !== activeFeaturedIdx % filteredItems.length).slice(2, 4);
 
   return (
     <section
+      ref={sectionRef}
       id="work-gallery"
-      className="relative bg-[#FFF9F2] dark:bg-[#000000] border-b border-[#EAD8C5] dark:border-[#242424] py-14 lg:py-20 overflow-hidden transition-colors duration-200"
+      style={{
+        backgroundColor: palette.background,
+        paddingTop: compactPreview ? '24px' : `${activeSettings.paddingYpx}px`,
+        paddingBottom: compactPreview ? '24px' : `${activeSettings.paddingYpx}px`,
+        ['--sr-card-zoom' as string]: String(activeSettings.zoomIntensity || 1.04),
+      }}
+      className="relative border-b border-black/10 dark:border-white/10 overflow-hidden transition-colors duration-200"
     >
-      <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-8">
-        {/* Editorial Header */}
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5">
-          <div className="max-w-2xl space-y-2.5">
-            <p className="font-display text-[11px] font-bold uppercase tracking-[0.22em] text-[#B47B1B] dark:text-[#00C8FF]">
-              Field Operations &amp; Portfolio
-            </p>
-            <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#181411] dark:text-white">
-              EXPLORE OUR SURVEYING WORK
-            </h2>
-            <p className="font-display text-sm sm:text-base font-semibold text-[#B47B1B] dark:text-[#00C8FF]">
-              Precision in Every Measurement. Confidence in Every Project.
-            </p>
-            <p className="text-sm text-[#6E5A49] dark:text-[#A1A1AA] leading-relaxed">
-              Discover how our engineering precision, modern equipment, and real-world experience come together across every surveying operation.
-            </p>
-          </div>
+      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-8">
+        <div className="flex flex-col items-center text-center max-w-3xl mx-auto space-y-3">
+          <p
+            className="font-display text-xs font-semibold tracking-[0.16em] uppercase"
+            style={{ color: palette.accentColor }}
+          >
+            S.R. Associates Visual Portfolio
+          </p>
+          <h2
+            className="font-display text-3xl sm:text-5xl font-bold tracking-tight leading-[1.08] text-balance"
+            style={{ color: palette.headingColor }}
+          >
+            {activeSettings.heading}
+          </h2>
+          <p
+            className="text-sm sm:text-base leading-relaxed max-w-2xl"
+            style={{ color: palette.descriptionColor }}
+          >
+            {activeSettings.subtitle}
+          </p>
 
-          <div className="flex flex-wrap items-center gap-2.5 text-xs">
-            <span className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] px-3 py-2 text-[#6E5A49] dark:text-[#A1A1AA]">
-              <Images className="w-3.5 h-3.5 text-[#B47B1B] dark:text-[#168BFF]" />
-              {filteredImages.length} {filteredImages.length === 1 ? 'Photo' : 'Photos'}
-            </span>
-
-            {filteredImages.length > 0 && (
-              <div className="inline-flex items-center rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-0.5">
-                <button
-                  type="button"
-                  onClick={() => setViewMode('carousel')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                    viewMode === 'carousel'
-                      ? 'bg-[#181411] dark:bg-[#168BFF] text-white'
-                      : 'text-[#6E5A49] dark:text-[#A1A1AA] hover:text-[#181411] dark:hover:text-white'
-                  }`}
-                >
-                  <Rows3 className="w-3.5 h-3.5" />
-                  Carousel
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setViewMode('grid')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                    viewMode === 'grid'
-                      ? 'bg-[#181411] dark:bg-[#168BFF] text-white'
-                      : 'text-[#6E5A49] dark:text-[#A1A1AA] hover:text-[#181411] dark:hover:text-white'
-                  }`}
-                >
-                  <LayoutGrid className="w-3.5 h-3.5" />
-                  Grid
-                </button>
-              </div>
+          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+            {effectiveStyle !== 'editorial-bento' && (
+              <button
+                type="button"
+                onClick={() => setUserPaused((p) => !p)}
+                aria-label={isFlowPlaying ? 'Pause gallery flow' : 'Play gallery flow'}
+                style={{
+                  borderColor: palette.cardBorder,
+                  backgroundColor: palette.cardBackground,
+                  color: palette.headingColor,
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap"
+              >
+                {isFlowPlaying ? (
+                  <Pause className="w-3.5 h-3.5" style={{ color: palette.accentColor }} data-keep-color="true" />
+                ) : (
+                  <Play className="w-3.5 h-3.5" style={{ color: palette.accentColor }} data-keep-color="true" />
+                )}
+                <span>{isFlowPlaying ? 'Pause Motion' : 'Play Motion'}</span>
+              </button>
             )}
 
-            <Link
-              to="/gallery"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#181411] hover:bg-[#2C241E] dark:bg-[#0A0A0A] dark:border dark:border-[#242424] px-4 py-2 font-semibold text-white transition-colors"
-            >
-              Full Gallery →
-            </Link>
+            {activeSettings.showButton && !compactPreview && (
+              <Link
+                to="/gallery"
+                style={{
+                  backgroundColor: palette.accentColor,
+                  color: resolvedTheme === 'light' ? '#FFFFFF' : '#050A12',
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-opacity hover:opacity-90 whitespace-nowrap"
+              >
+                <span>{activeSettings.buttonText || 'View Full Gallery'}</span>
+                <ArrowRight className="w-3.5 h-3.5" data-keep-color="true" />
+              </Link>
+            )}
           </div>
         </div>
 
-        {/* Category Filter Bar */}
-        {categories.length > 0 && (
+        {activeSettings.showCategoryFilter && !compactPreview && (
           <div
-            data-no-swipe="true"
-            className="flex items-center gap-1.5 overflow-x-auto pb-2 border-b border-[#EAD8C5] dark:border-[#242424] no-scrollbar"
             role="tablist"
-            aria-label="Surveying work categories"
+            aria-label="Filter gallery by survey category"
+            className="flex items-center justify-start sm:justify-center gap-1.5 overflow-x-auto pb-1 no-scrollbar"
           >
-            <button
-              type="button"
-              role="tab"
-              aria-selected={selectedCategoryId === 'all'}
-              onClick={() => setSelectedCategoryId('all')}
-              className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all border ${
-                selectedCategoryId === 'all'
-                  ? 'border-[#181411] dark:border-[#168BFF] bg-[#181411] dark:bg-[#168BFF]/15 text-white'
-                  : 'border-transparent bg-transparent text-[#6E5A49] dark:text-[#A1A1AA] hover:text-[#181411] dark:hover:text-white hover:bg-[#FDF1E6] dark:hover:bg-[#0A0A0A]'
-              }`}
-            >
-              All ({images.length})
-            </button>
-
-            {categories.map((cat) => {
-              const count = images.filter((i) => i.categoryId === cat.id).length;
-              const active = selectedCategoryId === cat.id;
+            {filterOrder.map((cat) => {
+              const active = selectedCat === cat;
               return (
                 <button
-                  key={cat.id}
+                  key={cat}
                   type="button"
                   role="tab"
                   aria-selected={active}
-                  onClick={() => setSelectedCategoryId(cat.id)}
-                  className={`shrink-0 rounded-xl px-3.5 py-2 text-xs font-semibold transition-all border ${
+                  onClick={() => {
+                    setSelectedCat(cat);
+                    setActiveFeaturedIdx(0);
+                  }}
+                  style={
                     active
-                      ? 'border-[#181411] dark:border-[#168BFF] bg-[#181411] dark:bg-[#168BFF]/15 text-white'
-                      : 'border-transparent bg-transparent text-[#6E5A49] dark:text-[#A1A1AA] hover:text-[#181411] dark:hover:text-white hover:bg-[#FDF1E6] dark:hover:bg-[#0A0A0A]'
-                  }`}
+                      ? {
+                          backgroundColor: palette.accentColor,
+                          color: resolvedTheme === 'light' ? '#FFFFFF' : '#050A12',
+                          borderColor: palette.accentColor,
+                        }
+                      : {
+                          backgroundColor: palette.cardBackground,
+                          color: palette.captionColor,
+                          borderColor: palette.cardBorder,
+                        }
+                  }
+                  className="shrink-0 whitespace-nowrap rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition-colors"
                 >
-                  {cat.title} {count > 0 && <span className="text-[10px] opacity-75 tabular-nums">({count})</span>}
+                  {labelFor(cat)}
                 </button>
               );
             })}
           </div>
         )}
 
-        {/* Loading, Neutral Visitor Empty State, or Published Gallery */}
-        {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-            {[1, 2, 3].map((s) => (
-              <div
-                key={s}
-                className="aspect-[4/3] rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] animate-pulse"
-              />
-            ))}
-          </div>
-        ) : filteredImages.length === 0 ? (
-          <div className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-8 sm:p-12 text-center space-y-3 shadow-sm">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6] dark:bg-[#111111] text-[#B47B1B] dark:text-[#00C8FF]">
-              <Compass className="w-7 h-7" />
-            </div>
-            <h3 className="font-display text-lg font-bold text-[#181411] dark:text-white">
-              Verified Field Gallery
-            </h3>
-            <p className="text-xs sm:text-sm text-[#6E5A49] dark:text-[#A1A1AA] max-w-md mx-auto leading-relaxed">
-              Project photographs will appear here once published.
-            </p>
-          </div>
-        ) : viewMode === 'carousel' ? (
-          <div className="relative">
-            {filteredImages.length > 1 && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => scrollStrip(-1)}
-                  aria-label="Scroll previous"
-                  className="hidden sm:inline-flex absolute -left-3 top-1/2 -translate-y-1/2 z-10 h-10 w-10 items-center justify-center rounded-full border border-[#EAD8C5] dark:border-[#242424] bg-white/95 dark:bg-[#0A0A0A]/95 text-[#181411] dark:text-white shadow-md hover:border-[#D49B2A] dark:hover:border-[#168BFF]"
-                >
-                  <ChevronLeft className="w-5 h-5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => scrollStrip(1)}
-                  aria-label="Scroll next"
-                  className="hidden sm:inline-flex absolute -right-3 top-1/2 -translate-y-1/2 z-10 h-10 w-10 items-center justify-center rounded-full border border-[#EAD8C5] dark:border-[#242424] bg-white/95 dark:bg-[#0A0A0A]/95 text-[#181411] dark:text-white shadow-md hover:border-[#D49B2A] dark:hover:border-[#168BFF]"
-                >
-                  <ChevronRight className="w-5 h-5" />
-                </button>
-              </>
-            )}
-
+        {effectiveStyle === 'flow-horizontal' && (
+          <div
+            className={`relative overflow-hidden sr-flow-mask-h ${
+              activeSettings.pauseOnHover ? 'sr-flow-hover-pause' : ''
+            } ${entranceClass}`}
+          >
             <div
-              ref={carouselRef}
-              data-no-swipe="true"
-              className="flex gap-5 overflow-x-auto snap-x snap-mandatory scroll-smooth no-scrollbar pb-2"
+              className={`sr-flow-track-h ${hAnimClass} ${isFlowPlaying ? '' : 'sr-flow-paused'}`}
+              style={{
+                gap: `${activeSettings.gapPx}px`,
+                animationDuration: `${durationSec}s`,
+              }}
             >
-              {filteredImages.map((img, idx) => {
-                const cat = catMap.get(img.categoryId);
-                return (
-                  <article
-                    key={img.id}
-                    onClick={() => setModalIdx(idx)}
-                    className="group sr-img-card-hover snap-start shrink-0 w-[84vw] sm:w-[340px] lg:w-[370px] cursor-pointer overflow-hidden rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] hover:border-[#D49B2A] dark:hover:border-[#168BFF] shadow-sm flex flex-col"
-                  >
-                    <div className="sr-img-frame relative aspect-[4/3] w-full bg-[#FDF1E6] dark:bg-[#050505]">
-                      <img
-                        src={img.imageUrl}
-                        alt={img.projectTitle}
-                        loading="lazy"
-                        decoding="async"
-                        style={{ objectPosition: img.focalPosition || 'center' }}
-                        className="sr-img-zoom h-full w-full object-cover"
-                      />
-                      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
-                      <span className="absolute top-3 left-3 rounded-lg bg-[#181411]/85 border border-white/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-white">
-                        {cat?.title || img.surveyType || 'Survey Work'}
-                      </span>
-                      <span className="absolute top-3 right-3 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-black/70 text-white">
-                        <Expand className="w-3.5 h-3.5" />
-                      </span>
-                      <div className="absolute inset-x-0 bottom-0 p-4 text-white">
-                        <h3 className="font-display text-base font-bold leading-snug truncate">
-                          {img.projectTitle}
-                        </h3>
-                        {img.location && (
-                          <p className="inline-flex items-center gap-1 text-[11px] text-white/80 mt-0.5 truncate">
-                            <MapPin className="w-3 h-3 shrink-0" />
-                            {img.location}
-                          </p>
-                        )}
-                      </div>
-                    </div>
+              {[...paddedItems, ...paddedItems].map((item, idx) =>
+                renderCard(item, idx, {
+                  width: `${compactPreview ? Math.min(240, activeSettings.cardWidthPx) : activeSettings.cardWidthPx}px`,
+                })
+              )}
+            </div>
+          </div>
+        )}
 
-                    <div className="p-4 flex-1 flex flex-col justify-between gap-2.5 text-xs">
-                      <p className="text-[#6E5A49] dark:text-[#A1A1AA] line-clamp-2 leading-relaxed">
-                        {img.caption || img.projectName || 'Verified S.R. Associates field surveying photograph.'}
-                      </p>
-                      <div className="flex items-center justify-between pt-2 border-t border-[#EAD8C5] dark:border-[#242424] text-[11px]">
-                        <span className="inline-flex items-center gap-1 text-[#8E7763] dark:text-[#A1A1AA]">
-                          {img.dateOfWork ? (
-                            <>
-                              <Calendar className="w-3 h-3" /> {img.dateOfWork}
-                            </>
-                          ) : (
-                            img.equipmentUsed || 'Calibrated Survey Gear'
-                          )}
-                        </span>
-                        <span className="font-semibold text-[#B47B1B] dark:text-[#00C8FF]">
-                          View Details →
-                        </span>
-                      </div>
+        {effectiveStyle === 'flow-vertical' && (
+          <div
+            className={`relative overflow-hidden sr-flow-mask-v ${
+              activeSettings.pauseOnHover ? 'sr-flow-hover-pause' : ''
+            } ${entranceClass}`}
+            style={{ height: compactPreview ? '340px' : '580px' }}
+          >
+            <div
+              className="grid h-full"
+              style={{
+                gridTemplateColumns: `repeat(${verticalColumns.length}, minmax(0, 1fr))`,
+                gap: `${activeSettings.gapPx}px`,
+              }}
+            >
+              {verticalColumns.map((col, colIdx) => {
+                const animDir = colIdx % 2 === 0 ? vPrimaryClass : vAltClass;
+                const colDuration = Number((durationSec * (1 + colIdx * 0.14)).toFixed(2));
+                return (
+                  <div key={`vcol-${colIdx}`} className="relative overflow-hidden h-full">
+                    <div
+                      className={`sr-flow-track-v ${animDir} ${isFlowPlaying ? '' : 'sr-flow-paused'}`}
+                      style={{
+                        gap: `${activeSettings.gapPx}px`,
+                        animationDuration: `${colDuration}s`,
+                      }}
+                    >
+                      {col.map((item, idx) => renderCard(item, idx))}
                     </div>
-                  </article>
+                  </div>
                 );
               })}
             </div>
           </div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-            {filteredImages.map((img, idx) => {
-              const cat = catMap.get(img.categoryId);
-              return (
-                <article
-                  key={img.id}
-                  onClick={() => setModalIdx(idx)}
-                  className="group sr-img-card-hover cursor-pointer overflow-hidden rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] hover:border-[#D49B2A] dark:hover:border-[#168BFF] shadow-sm flex flex-col"
+        )}
+
+        {effectiveStyle === 'editorial-bento' && featuredItem && (
+          <div className={`space-y-6 ${entranceClass}`}>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+              <div className="hidden lg:flex lg:col-span-3 flex-col gap-5 justify-between">
+                {leftSide.map((it, i) => renderCard(it, i))}
+              </div>
+
+              <div className="lg:col-span-6">
+                {renderCard(featuredItem, activeFeaturedIdx, {
+                  boxShadow: `0 22px 48px -18px rgba(0, 0, 0, ${activeSettings.hoverShadowIntensity})`,
+                })}
+              </div>
+
+              <div className="hidden lg:flex lg:col-span-3 flex-col gap-5 justify-between">
+                {rightSide.map((it, i) => renderCard(it, i + 2))}
+              </div>
+            </div>
+
+            {filteredItems.length > 1 && (
+              <div className="flex items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveFeaturedIdx((i) => (i - 1 + filteredItems.length) % filteredItems.length)
+                  }
+                  aria-label="Previous featured photograph"
+                  style={{
+                    borderColor: palette.cardBorder,
+                    backgroundColor: palette.cardBackground,
+                    color: palette.headingColor,
+                  }}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border"
                 >
-                  <div className="sr-img-frame relative aspect-[4/3] w-full bg-[#FDF1E6] dark:bg-[#050505]">
-                    <img
-                      src={img.imageUrl}
-                      alt={img.projectTitle}
-                      loading="lazy"
-                      decoding="async"
-                      style={{ objectPosition: img.focalPosition || 'center' }}
-                      className="sr-img-zoom h-full w-full object-cover"
-                    />
-                    <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/85 via-black/20 to-transparent" />
-                    <span className="absolute top-3 left-3 rounded-lg bg-[#181411]/85 border border-white/10 px-2.5 py-1 text-[10px] font-semibold uppercase tracking-wider text-white">
-                      {cat?.title || img.surveyType || 'Survey Work'}
-                    </span>
-                    <span className="absolute top-3 right-3 inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/15 bg-black/70 text-white">
-                      <Expand className="w-3.5 h-3.5" />
-                    </span>
-                    <div className="absolute inset-x-0 bottom-0 p-4 text-white">
-                      <h3 className="font-display text-base font-bold leading-snug truncate">
-                        {img.projectTitle}
-                      </h3>
-                      {img.location && (
-                        <p className="inline-flex items-center gap-1 text-[11px] text-white/80 mt-0.5 truncate">
-                          <MapPin className="w-3 h-3 shrink-0" />
-                          {img.location}
-                        </p>
-                      )}
-                    </div>
-                  </div>
-                  <div className="p-4 flex-1 flex flex-col justify-between gap-2.5 text-xs">
-                    <p className="text-[#6E5A49] dark:text-[#A1A1AA] line-clamp-2 leading-relaxed">
-                      {img.caption || img.projectName || 'Verified S.R. Associates field surveying photograph.'}
-                    </p>
-                    <div className="flex items-center justify-between pt-2 border-t border-[#EAD8C5] dark:border-[#242424] text-[11px]">
-                      <span className="text-[#8E7763] dark:text-[#A1A1AA] truncate">
-                        {img.dateOfWork || img.equipmentUsed || 'Field Record'}
-                      </span>
-                      <span className="font-semibold text-[#B47B1B] dark:text-[#00C8FF]">
-                        View Details →
-                      </span>
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
+                  <ChevronLeft className="w-4 h-4" data-keep-color="true" />
+                </button>
+                <span className="text-xs font-medium tabular-nums" style={{ color: palette.descriptionColor }}>
+                  {(activeFeaturedIdx % filteredItems.length) + 1} / {filteredItems.length}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setActiveFeaturedIdx((i) => (i + 1) % filteredItems.length)}
+                  aria-label="Next featured photograph"
+                  style={{
+                    borderColor: palette.cardBorder,
+                    backgroundColor: palette.cardBackground,
+                    color: palette.headingColor,
+                  }}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full border"
+                >
+                  <ChevronRight className="w-4 h-4" data-keep-color="true" />
+                </button>
+              </div>
+            )}
           </div>
         )}
       </div>
 
-      <PhotoDetailsModal
-        items={filteredImages}
-        activeIndex={modalIdx}
-        categoriesMap={catMap}
-        onClose={() => setModalIdx(null)}
-        onChangeIndex={setModalIdx}
+      <FullscreenImageViewer
+        items={filteredItems}
+        activeIndex={viewerIndex}
+        onClose={() => setViewerIndex(null)}
+        onChangeIndex={setViewerIndex}
       />
     </section>
   );

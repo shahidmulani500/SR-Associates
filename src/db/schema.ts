@@ -129,6 +129,12 @@ export const companySettings = pgTable('company_settings', {
   workingHours: text('working_hours').notNull(),
   disclaimer: text('disclaimer').notNull(),
   logoUrl: text('logo_url'),
+  whatsappAdminNumber: text('whatsapp_admin_number'),
+  whatsappAutoSend: boolean('whatsapp_auto_send').notNull().default(true),
+  whatsappVerified: boolean('whatsapp_verified').notNull().default(false),
+  whatsappLastStatus: text('whatsapp_last_status'),
+  whatsappLastError: text('whatsapp_last_error'),
+  whatsappLastTestedAt: timestamp('whatsapp_last_tested_at'),
   updatedByUid: text('updated_by_uid'),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
@@ -230,7 +236,20 @@ export const surveyRequests = pgTable('survey_requests', {
   requiredWork: text('required_work'),
   attachmentsJson: text('attachments_json'),
   notes: text('notes'),
-  status: text('status').notNull().default('pending'), // pending | reviewed | approved | converted | rejected
+  status: text('status').notNull().default('pending'), // new_request | under_review | contacted | quotation_prepared | quotation_sent | approved | rejected | completed | converted
+  statusTokenHash: text('status_token_hash'),
+  decisionStatus: text('decision_status').notNull().default('pending'), // pending | accepted | rejected
+  decisionReason: text('decision_reason'),
+  decisionAt: timestamp('decision_at'),
+  decisionByUid: text('decision_by_uid'),
+  decisionByName: text('decision_by_name'),
+  receiptJpgUrl: text('receipt_jpg_url'),
+  receiptJpgPath: text('receipt_jpg_path'),
+  whatsappStatus: text('whatsapp_status').notNull().default('pending'), // pending | not_configured | sent | failed | skipped
+  whatsappMessageId: text('whatsapp_message_id'),
+  whatsappError: text('whatsapp_error'),
+  whatsappSentAt: timestamp('whatsapp_sent_at'),
+  whatsappAttempts: integer('whatsapp_attempts').notNull().default(0),
   convertedProjectCode: text('converted_project_code'),
   isDemo: boolean('is_demo').notNull().default(false),
   createdAt: timestamp('created_at').defaultNow().notNull(),

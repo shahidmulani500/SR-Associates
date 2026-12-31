@@ -9,16 +9,12 @@ import {
   Loader2,
   Calendar,
   Receipt,
-  Phone,
-  Clock,
-  Compass,
   Bell,
   AlertTriangle,
   Eye,
   X,
 } from 'lucide-react';
 import { getContent, type LocaleCode } from './content';
-import { BUSINESS_CONFIG } from './config/business';
 import { Header } from './components/layout/Header';
 import { Sidebar } from './components/layout/Sidebar';
 import { MobileBottomNav } from './components/layout/MobileBottomNav';
@@ -29,9 +25,7 @@ import { ToastContainer } from './components/ui/ToastContainer';
 import { OfflineIndicator } from './components/ui/OfflineIndicator';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { HeroSection } from './components/sections/HeroSection';
-import { WorkGallerySection } from './components/sections/WorkGallerySection';
 import { AssignedSectionGallery } from './components/gallery/AssignedSectionGallery';
-import { FaqSection } from './components/sections/FaqSection';
 import { NotFoundPage } from './components/sections/NotFoundPage';
 import { AppProvider, useApp } from './contexts/AppContext';
 import { useSwipe } from './hooks/useSwipe';
@@ -39,8 +33,33 @@ import { apiFetch } from './lib/api';
 import { initGA4, trackPageView } from './lib/analytics';
 import { applyPageLanguage } from './lib/translate';
 import { useUserDisplayPreferences } from './hooks/useUserPreferences';
+import {
+  applyHomepageMotionCssVars,
+  fetchHomepageMotionSettings,
+  getHomepageMotionSync,
+  subscribeCustomizationUpdates,
+} from './lib/siteCustomization';
+import { testConnection } from './lib/firebase';
+import {
+  applyAnimationSystemCssVars,
+  applyDesignSystemCssVars,
+  DEFAULT_ANIMATION_SYSTEM,
+  DEFAULT_DESIGN_SYSTEM,
+  fetchControlModule,
+  getModuleSync,
+  subscribeControlUpdates,
+} from './lib/websiteControlCentre';
 
 // Lazy-loaded heavy modules for fast initial load on mobile & slower networks
+const WorkGallerySection = lazy(() =>
+  import('./components/sections/WorkGallerySection').then((m) => ({ default: m.WorkGallerySection }))
+);
+const RealFieldworkSection = lazy(() =>
+  import('./components/sections/RealFieldworkSection').then((m) => ({ default: m.RealFieldworkSection }))
+);
+const CalibratedEquipmentStrip = lazy(() =>
+  import('./components/sections/CalibratedEquipmentStrip').then((m) => ({ default: m.CalibratedEquipmentStrip }))
+);
 const HowWeSurveyPage = lazy(() =>
   import('./components/sections/HowWeSurveyPage').then((m) => ({ default: m.HowWeSurveyPage }))
 );
@@ -71,8 +90,8 @@ const ClientPortalPage = lazy(() =>
 const AdminDashboardPage = lazy(() =>
   import('./pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
 );
-const GisMapExplorer = lazy(() =>
-  import('./components/gis/GisMapExplorer').then((m) => ({ default: m.GisMapExplorer }))
+const GisLandHubPage = lazy(() =>
+  import('./pages/GisLandHubPage').then((m) => ({ default: m.GisLandHubPage }))
 );
 const GalleryPage = lazy(() =>
   import('./pages/GalleryPage').then((m) => ({ default: m.GalleryPage }))
@@ -87,7 +106,7 @@ const SettingsPage = lazy(() =>
 const SWIPE_ROUTE_ORDER = ['/', '/portal', '/gis', '/services', '/instrument-lab', '/tools', '/gallery', '/projects', '/contact'];
 
 const ROUTE_TITLES: Record<string, string> = {
-  '/': 'S.R. Associates — Land Surveying Platform | Daund, Pune',
+  '/': 'S.R. Associates — Land Surveying Platform | Ganesh Peth, Pune',
   '/services': 'Services | S.R. Associates Land Surveying',
   '/how-we-survey': 'How We Survey | S.R. Associates',
   '/instrument-lab': 'Instrument Lab | S.R. Associates',
@@ -101,7 +120,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/survey-gpt': 'SurveyX AI Assistant | S.R. Associates',
   '/portal': 'Client Portal | S.R. Associates',
   '/admin': 'Admin Operations & Website CMS | S.R. Associates',
-  '/gis': 'Interactive GIS Map Explorer | S.R. Associates',
+  '/gis': 'GIS & Land Resources Hub | S.R. Associates',
   '/settings': 'Settings | S.R. Associates',
 };
 
@@ -144,10 +163,10 @@ function AppShell() {
     user,
     profile,
     userSettings,
+    theme,
     saveUserSettings,
     isAdmin,
     unreadCount,
-    businessSettings,
     cmsConfig,
     cmsSections,
     cmsPreviewMode,
@@ -161,6 +180,82 @@ function AppShell() {
   const [preselectedService, setPreselectedService] = useState(content.services.items[0].title);
   const [homeSummary, setHomeSummary] = useState<HomeSummaryState | null>(null);
   const [gmpQuotaExceeded, setGmpQuotaExceeded] = useState(false);
+
+  useEffect(() => {
+    void testConnection();
+  }, []);
+
+  useEffect(() => {
+    applyHomepageMotionCssVars(getHomepageMotionSync());
+    void fetchHomepageMotionSettings(false).then(applyHomepageMotionCssVars);
+    return subscribeCustomizationUpdates((key) => {
+      if (key === 'homepage_motion' || key === 'all') {
+        applyHomepageMotionCssVars(getHomepageMotionSync());
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    const mode = isAdmin && cmsPreviewMode === 'draft' ? 'draft' : 'published';
+    let currentDesign = getModuleSync('design_system', mode) || DEFAULT_DESIGN_SYSTEM;
+    let currentAnim = getModuleSync('animation_system', mode) || DEFAULT_ANIMATION_SYSTEM;
+
+    const resolveThemeMode = (): 'light' | 'dark' => {
+      const pref = theme || 'light';
+      if (pref === 'system' && typeof window !== 'undefined') {
+        return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      }
+      return pref === 'dark' ? 'dark' : 'light';
+    };
+
+    const applyTokens = () => {
+      applyDesignSystemCssVars(currentDesign, resolveThemeMode());
+      applyAnimationSystemCssVars(currentAnim);
+    };
+
+    applyTokens();
+
+    void fetchControlModule('design_system', { mode }).then((cfg) => {
+      if (cfg) {
+        currentDesign = cfg;
+        applyDesignSystemCssVars(currentDesign, resolveThemeMode());
+      }
+    });
+    void fetchControlModule('animation_system', { mode }).then((cfg) => {
+      if (cfg) {
+        currentAnim = cfg;
+        applyAnimationSystemCssVars(currentAnim);
+      }
+    });
+
+    const unsubControl = subscribeControlUpdates((k) => {
+      if (k === 'design_system' || k === 'all') {
+        void fetchControlModule('design_system', { mode, force: true }).then((cfg) => {
+          if (cfg) {
+            currentDesign = cfg;
+            applyDesignSystemCssVars(currentDesign, resolveThemeMode());
+          }
+        });
+      }
+      if (k === 'animation_system' || k === 'all') {
+        void fetchControlModule('animation_system', { mode, force: true }).then((cfg) => {
+          if (cfg) {
+            currentAnim = cfg;
+            applyAnimationSystemCssVars(currentAnim);
+          }
+        });
+      }
+    });
+
+    const mql = typeof window !== 'undefined' ? window.matchMedia('(prefers-color-scheme: dark)') : null;
+    const onSchemeChange = () => applyTokens();
+    mql?.addEventListener('change', onSchemeChange);
+
+    return () => {
+      unsubControl();
+      mql?.removeEventListener('change', onSchemeChange);
+    };
+  }, [isAdmin, cmsPreviewMode, theme]);
 
   useEffect(() => {
     const onQuotaExceeded = () => setGmpQuotaExceeded(true);
@@ -337,19 +432,10 @@ function AppShell() {
                 path="/"
                 element={
                   <>
+                    {/* 1. Hero Section */}
                     <HeroSection content={content} />
 
-                    {/* Explore Our Surveying Work Showcase */}
-                    <WorkGallerySection />
-
-                    {/* Admin-Assigned Homepage Highlights (hidden until photos assigned to homepage) */}
-                    <AssignedSectionGallery
-                      section="homepage"
-                      eyebrow="Featured Fieldwork"
-                      heading="Homepage Field Highlights"
-                    />
-
-                    {/* Admin-Created Custom CMS Sections */}
+                    {/* 2. Company Introduction & Digital Hub */}
                     {customCmsSections.map((sec) => (
                       <section
                         key={sec.id}
@@ -520,8 +606,8 @@ function AppShell() {
                             },
                             {
                               icon: <MapPin className="w-5 h-5 text-[#B47B1B] dark:text-[#00C8FF]" />,
-                              title: 'GIS Map Explorer',
-                              desc: 'Inspect Google Maps & satellite layers, drop coordinates, and preview GeoJSON/KML/CSV/XLSX.',
+                              title: 'GIS & Land Resources Hub',
+                              desc: 'Interactive mapping, coordinate tools, and verified external land-record portals.',
                               to: '/gis',
                             },
                             {
@@ -554,127 +640,51 @@ function AppShell() {
                       </div>
                     </section>
 
-                    <section className="bg-[#FDF1E6]/65 dark:bg-[#050505] border-b border-[#EAD8C5] dark:border-[#242424] py-12">
-                      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 grid grid-cols-1 md:grid-cols-3 gap-5">
-                        {[
-                          {
-                            title: 'Survey Services',
-                            desc: 'Boundary, contour, layout marking, road/canal levelling, subdivision & stakeout.',
-                            to: '/services',
-                          },
-                          {
-                            title: 'Instrument Lab',
-                            desc: 'Inspect Total Station, GNSS/RTK & Auto Level and try live technical demonstrations.',
-                            to: '/instrument-lab',
-                          },
-                          {
-                            title: 'Land Area Tools',
-                            desc: 'Calculate plot area by coordinates and convert sq m, sq ft, guntha, acre & hectare.',
-                            to: '/tools',
-                          },
-                        ].map((card) => (
-                          <Link
-                            key={card.to}
-                            to={card.to}
-                            className="group rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#0A0A0A] p-6 hover:border-[#B47B1B] dark:hover:border-[#168BFF] transition-colors flex flex-col justify-between gap-4 shadow-sm dark:shadow-none"
-                          >
-                            <div>
-                              <h2 className="font-display text-xl font-bold text-[#181411] dark:text-white group-hover:text-[#B47B1B] dark:group-hover:text-[#168BFF] transition-colors">
-                                {card.title}
-                              </h2>
-                              <p className="mt-2 text-sm text-[#6E5A49] dark:text-[#A1A1AA] leading-relaxed">{card.desc}</p>
-                            </div>
-                            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#B47B1B] dark:text-[#00C8FF]">
-                              Open page <ArrowRight className="w-3.5 h-3.5" />
-                            </span>
-                          </Link>
-                        ))}
-                      </div>
-                    </section>
+                    {/* 3. Premium Animated Gallery — Precision Beyond Boundaries */}
+                    <WorkGallerySection />
 
-                    {/* Field Instruments, Team & Office Contact Showcase */}
-                    <section className="bg-[#FFFFFF] dark:bg-[#000000] border-b border-[#EAD8C5] dark:border-[#242424] py-12">
-                      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-                        <div className="lg:col-span-7 rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] p-6 space-y-5 shadow-sm dark:shadow-none">
-                          <div className="flex items-center justify-between gap-2">
-                            <div>
-                              <p className="text-[11px] font-display font-bold uppercase tracking-[0.18em] text-[#B47B1B] dark:text-[#00C8FF]">
-                                Field Fleet &amp; Survey Team
-                              </p>
-                              <h2 className="font-display text-xl font-bold text-[#181411] dark:text-white mt-0.5">
-                                Calibrated Instruments &amp; Daund Field Crew
-                              </h2>
-                            </div>
-                            <Link to="/team" className="text-xs font-semibold text-[#B47B1B] dark:text-[#00C8FF] hover:text-[#181411] dark:hover:text-white">
-                              Meet Team →
-                            </Link>
-                          </div>
+                    {/* 4. Real Fieldwork Showcase — Real Work. Real Precision. */}
+                    <RealFieldworkSection />
 
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                            <div className="rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#050505] p-3.5">
-                              <Compass className="w-4 h-4 text-[#B47B1B] dark:text-[#168BFF] mb-1.5" />
-                              <p className="font-bold text-[#181411] dark:text-white">Leica Total Station</p>
-                              <p className="text-[#6E5A49] dark:text-[#A1A1AA] mt-0.5">High-precision optical angular &amp; EDM layout and boundary stakeout</p>
-                            </div>
-                            <div className="rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#050505] p-3.5">
-                              <Compass className="w-4 h-4 text-[#C48A3A] dark:text-[#00C8FF] mb-1.5" />
-                              <p className="font-bold text-[#181411] dark:text-white">Trimble GPS / GNSS Receiver</p>
-                              <p className="text-[#6E5A49] dark:text-[#A1A1AA] mt-0.5">Multi-constellation GNSS-RTK positioning for control, boundaries &amp; contours</p>
-                            </div>
-                          </div>
+                    {/* 5. Equipment Showcase (zero eager WebGL; opens 3D on demand) */}
+                    <CalibratedEquipmentStrip />
 
-                          <div className="flex flex-wrap gap-2 pt-1 text-xs">
-                            <span className="rounded-lg border border-[#B47B1B]/45 dark:border-[#168BFF]/40 bg-[#FDF1E6] dark:bg-[#111111] px-3 py-1.5 font-semibold text-[#181411] dark:text-white">
-                              {BUSINESS_CONFIG.owner.name} · Owner
-                            </span>
-                            {BUSINESS_CONFIG.team.map((m) => (
-                              <span key={m.id} className="rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#050505] px-3 py-1.5 text-[#6E5A49] dark:text-[#A1A1AA]">
-                                <strong className="text-[#181411] dark:text-white">{m.name}</strong> · {m.role}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="lg:col-span-5 rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] p-6 flex flex-col justify-between gap-4 shadow-sm dark:shadow-none">
-                          <div className="space-y-2.5 text-xs">
-                            <p className="text-[11px] font-display font-bold uppercase tracking-[0.18em] text-[#B47B1B] dark:text-[#00C8FF]">
-                              Office &amp; Direct Support
+                    {/* 6. Compact GIS & Land Resources Hub Entry (no individual external links on homepage) */}
+                    <section className="bg-white dark:bg-[#060A11] border-b border-[#EAD8C5] dark:border-[#1E2532] py-14 lg:py-16">
+                      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+                        <div className="rounded-2xl border border-[#EAD8C5] dark:border-[#1E293B] bg-[#FAF6F0] dark:bg-[#0D131F] p-6 sm:p-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                          <div className="max-w-2xl space-y-2">
+                            <p className="font-display text-xs font-semibold uppercase tracking-[0.16em] text-[#8C6521] dark:text-[#38BDF8]">
+                              Geospatial &amp; Land Information
                             </p>
-                            <h2 className="font-display text-xl font-bold text-[#181411] dark:text-white">
-                              {businessSettings.companyName}
+                            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#181411] dark:text-white">
+                              GIS &amp; Land Resources Hub
                             </h2>
-                            <p className="text-[#6E5A49] dark:text-[#A1A1AA] leading-relaxed">
-                              <MapPin className="w-3.5 h-3.5 inline mr-1.5 text-[#B47B1B] dark:text-[#168BFF]" />
-                              {businessSettings.address}
-                            </p>
-                            <p className="text-[#6E5A49] dark:text-[#A1A1AA]">
-                              <Clock className="w-3.5 h-3.5 inline mr-1.5 text-[#C48A3A] dark:text-[#00C8FF]" />
-                              {businessSettings.workingHours}
-                            </p>
-                            <p className="text-[#6E5A49] dark:text-[#A1A1AA] tabular-nums">
-                              <Phone className="w-3.5 h-3.5 inline mr-1.5 text-[#B47B1B] dark:text-[#168BFF]" />
-                              {businessSettings.phone} · {businessSettings.email}
+                            <p className="text-sm text-[#5B4B3D] dark:text-[#94A3B8] leading-relaxed">
+                              Access the interactive map explorer, coordinate overlay tools, and verified Maharashtra &amp; national land-record portals on one dedicated page.
                             </p>
                           </div>
-                          <div className="flex flex-wrap gap-2">
+                          <div className="flex flex-wrap items-center gap-3 shrink-0">
                             <Link
-                              to="/contact"
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#B47B1B] hover:bg-[#6E431C] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-4 py-2.5 text-xs font-semibold text-white transition-colors"
+                              to="/gis"
+                              className="inline-flex items-center gap-2 rounded-xl bg-[#0C121D] hover:bg-[#1E293B] dark:bg-[#0E7490] dark:hover:bg-[#0891B2] px-5 py-3 text-xs sm:text-sm font-semibold text-white transition-colors whitespace-nowrap"
                             >
-                              Request a Survey <ArrowRight className="w-3.5 h-3.5" />
+                              <span>Open GIS &amp; Land Resources Hub</span>
+                              <ArrowRight className="w-4 h-4" data-keep-color="true" />
                             </Link>
-                            <a
-                              href={BUSINESS_CONFIG.owner.phoneHref}
-                              className="inline-flex items-center gap-1.5 rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFFFF] dark:bg-[#111111] px-4 py-2.5 text-xs font-semibold text-[#181411] dark:text-white hover:border-[#B47B1B] dark:hover:border-[#168BFF] transition-colors"
+                            <Link
+                              to="/services"
+                              className="inline-flex items-center gap-2 rounded-xl border border-[#EAD8C5] dark:border-[#1E293B] bg-white dark:bg-[#0A0F1A] px-5 py-3 text-xs sm:text-sm font-semibold text-[#181411] dark:text-white hover:border-[#C48A3A] dark:hover:border-[#38BDF8] transition-colors whitespace-nowrap"
                             >
-                              <Phone className="w-3.5 h-3.5 text-[#B47B1B] dark:text-[#00C8FF]" /> Call Now
-                            </a>
+                              <span>View All Services</span>
+                            </Link>
                           </div>
                         </div>
                       </div>
                     </section>
 
-                    <FaqSection content={content} />
+                    {/* 7. Contact / Quotation CTA */}
+                    <ContactSection content={content} preselectedService={preselectedService} />
                   </>
                 }
               />
@@ -728,28 +738,7 @@ function AppShell() {
               <Route path="/portal" element={<ClientPortalPage />} />
               <Route path="/settings" element={<SettingsPage />} />
               <Route path="/admin" element={<AdminDashboardPage />} />
-              <Route
-                path="/gis"
-                element={
-                  <section className="bg-[#F6EFE2] dark:bg-[#000000] py-10 lg:py-14">
-                    <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-5">
-                      <div>
-                        <p className="font-display text-[11px] font-bold uppercase tracking-[0.2em] text-[#B47B1B] dark:text-[#00C8FF]">
-                          Google Maps Platform &amp; GIS
-                        </p>
-                        <h1 className="font-display text-2xl sm:text-3xl font-bold text-[#241A12] dark:text-white mt-1">
-                          {cmsConfig.gisTitle || 'Interactive Survey Map Explorer'}
-                        </h1>
-                        <p className="text-sm text-[#6E5A49] dark:text-[#A1A1AA] mt-1 max-w-2xl">
-                          {cmsConfig.gisSubtitle ||
-                            'Search site locations across Maharashtra, inspect WGS84 coordinates, and preview GeoJSON, KML, KMZ, CSV, or XLSX surveying files.'}
-                        </p>
-                      </div>
-                      <GisMapExplorer heightClass="h-[540px]" />
-                    </div>
-                  </section>
-                }
-              />
+              <Route path="/gis" element={<GisLandHubPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Routes>
           </Suspense>

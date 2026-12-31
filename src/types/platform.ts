@@ -14,7 +14,21 @@ export type AgentId =
   | 'document'
   | 'project_manager';
 
-export type RequestStatus = 'pending' | 'reviewing' | 'reviewed' | 'quoted' | 'accepted' | 'approved' | 'rejected' | 'converted';
+export type RequestStatus =
+  | 'new_request'
+  | 'under_review'
+  | 'contacted'
+  | 'quotation_prepared'
+  | 'quotation_sent'
+  | 'pending'
+  | 'reviewing'
+  | 'reviewed'
+  | 'quoted'
+  | 'accepted'
+  | 'approved'
+  | 'rejected'
+  | 'completed'
+  | 'converted';
 export type ProjectStatus =
   | 'intake'
   | 'scheduled'
@@ -72,6 +86,8 @@ export interface BusinessSettings {
   workingHours: string;
   serviceRates: Record<string, string | number>;
   disclaimer: string;
+  whatsappAdminNumber?: string;
+  whatsappAutoSend?: boolean;
   updatedBy: string;
   updatedAt?: unknown;
 }
@@ -92,8 +108,20 @@ export interface SurveyRequest {
   preferredDate?: string;
   notes?: string;
   status: RequestStatus;
+  decisionStatus?: 'pending' | 'accepted' | 'rejected';
+  decisionReason?: string | null;
+  decisionAt?: string | null;
+  decisionByName?: string | null;
+  receiptJpgUrl?: string | null;
+  receiptJpgPath?: string | null;
+  whatsappStatus?: 'pending' | 'not_configured' | 'sent' | 'failed' | 'skipped';
+  whatsappMessageId?: string | null;
+  whatsappError?: string | null;
+  whatsappSentAt?: string | null;
+  whatsappAttempts?: number;
   isDemo: boolean;
   projectId?: string;
+  attachmentsJson?: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }

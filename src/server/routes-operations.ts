@@ -42,6 +42,7 @@ import {
   matchesEnvAdminCredentials,
   requireRole,
   requireSession,
+  resolveUserFromRequest,
   signHmacPayload,
   verifyHmacPayload,
   verifyPassword,
@@ -49,12 +50,22 @@ import {
 } from './security.ts';
 import {
   createNotificationAndPush,
+  emitPublicQuotationEvent,
   emitRealtimeEvent,
   getVapidPublicKey,
   isWebPushConfigured,
 } from './realtime.ts';
 import { adminAuth } from '../lib/firebase-admin.ts';
 import { invalidateSurveyGptCache } from './surveygpt.ts';
+import { ensureOperationalSchema } from '../db/ensureSchema.ts';
+import {
+  decodeReceiptJpgBase64,
+  getWhatsAppRuntimeConfig,
+  normalizeWhatsAppDigits,
+  sendQuotationReceiptViaWhatsApp,
+  testWhatsAppCloudConnection,
+  verifyStatusToken,
+} from './whatsapp.ts';
 
 function normalizeDigits(v: string): string {
   return String(v || '').replace(/\D/g, '');
@@ -412,6 +423,12 @@ export function registerOperationsRoutes(app: Express): void {
               preferredDate: matchedRequest.preferredDate,
               urgency: matchedRequest.urgency,
               status: matchedRequest.status,
+              decisionStatus: matchedRequest.decisionStatus,
+              decisionReason: matchedRequest.decisionReason,
+              decisionAt: matchedRequest.decisionAt,
+              decisionByName: matchedRequest.decisionByName,
+              whatsappStatus: matchedRequest.whatsappStatus,
+              whatsappSentAt: matchedRequest.whatsappSentAt,
               convertedProjectCode: matchedRequest.convertedProjectCode,
               createdAt: matchedRequest.createdAt,
             }
@@ -626,6 +643,7 @@ export function registerOperationsRoutes(app: Express): void {
   // -------------------------------------------------------------------------
   app.get('/api/survey-requests', requireSession, async (req: SessionRequest, res: Response) => {
     try {
+      await ensureOperationalSchema();
       const isPriv = PRIVILEGED_ROLES.has(req.sqlUser!.role);
       const rows = isPriv
         ? await db.select().from(surveyRequests).orderBy(desc(surveyRequests.createdAt)).limit(120)
@@ -737,38 +755,80 @@ export function registerOperationsRoutes(app: Express): void {
 
   app.patch('/api/survey-requests/:id', requireRole(PRIVILEGED_ROLES), async (req: SessionRequest, res: Response) => {
     const id = Number(req.params.id);
-    const b = req.body as { status?: string; notes?: string };
-    const allowed = new Set(['pending', 'reviewed', 'approved', 'converted', 'rejected']);
-    if (!Number.isFinite(id) || !b.status || !allowed.has(b.status)) {
-      res.status(400).json({ error: 'Valid request ID and status are required.' });
+    const b = req.body as {
+      status?: string;
+      notes?: string;
+      archived?: boolean;
+      internalNotes?: string;
+    };
+    const allowed = new Set([
+      'new_request',
+      'under_review',
+      'contacted',
+      'quotation_prepared',
+      'quotation_sent',
+      'approved',
+      'rejected',
+      'completed',
+      // legacy statuses preserved for backwards compatibility
+      'pending',
+      'reviewed',
+      'converted',
+    ]);
+    if (!Number.isFinite(id)) {
+      res.status(400).json({ error: 'Valid request ID is required.' });
+      return;
+    }
+    if (b.status && !allowed.has(b.status)) {
+      res.status(400).json({ error: 'Invalid request status.' });
       return;
     }
 
+    const existingRows = await db.select().from(surveyRequests).where(eq(surveyRequests.id, id)).limit(1);
+    if (existingRows.length === 0) {
+      res.status(404).json({ error: 'Survey request not found.' });
+      return;
+    }
+
+    let nextAttachmentsJson = existingRows[0].attachmentsJson;
+    if (typeof b.archived === 'boolean' || typeof b.internalNotes === 'string') {
+      let parsed: Record<string, unknown> = {};
+      if (nextAttachmentsJson) {
+        try {
+          parsed = JSON.parse(nextAttachmentsJson) as Record<string, unknown>;
+        } catch {
+          parsed = {};
+        }
+      }
+      if (typeof b.archived === 'boolean') parsed.archived = b.archived;
+      if (typeof b.internalNotes === 'string') parsed.internalNotes = b.internalNotes.slice(0, 4000);
+      nextAttachmentsJson = JSON.stringify(parsed);
+    }
+
+    const nextStatus = b.status || existingRows[0].status;
     const updated = await db
       .update(surveyRequests)
       .set({
-        status: b.status,
-        ...(b.notes ? { notes: b.notes.slice(0, 2000) } : {}),
+        status: nextStatus,
+        ...(typeof b.notes === 'string' ? { notes: b.notes.slice(0, 2000) } : {}),
+        ...(nextAttachmentsJson !== existingRows[0].attachmentsJson ? { attachmentsJson: nextAttachmentsJson } : {}),
         updatedAt: new Date(),
       })
       .where(eq(surveyRequests.id, id))
       .returning();
 
-    if (updated.length === 0) {
-      res.status(404).json({ error: 'Survey request not found.' });
-      return;
-    }
-
-    const owner = await db.select().from(users).where(eq(users.id, updated[0].userId)).limit(1);
-    if (owner.length > 0) {
-      await createNotificationAndPush({
-        recipientUid: owner[0].uid,
-        dedupeKey: `req_status_${id}_${b.status}_${Date.now()}`,
-        type: 'request',
-        title: `Survey Request ${b.status.toUpperCase()}`,
-        message: `Your request ${updated[0].referenceId} is now "${b.status}".`,
-        link: '/portal',
-      });
+    if (b.status) {
+      const owner = await db.select().from(users).where(eq(users.id, updated[0].userId)).limit(1);
+      if (owner.length > 0) {
+        await createNotificationAndPush({
+          recipientUid: owner[0].uid,
+          dedupeKey: `req_status_${id}_${b.status}_${Date.now()}`,
+          type: 'request',
+          title: `Quotation Request ${b.status.replace(/_/g, ' ').toUpperCase()}`,
+          message: `Your request ${updated[0].referenceId} is now "${b.status.replace(/_/g, ' ')}".`,
+          link: '/portal',
+        });
+      }
     }
 
     await db.insert(adminActionLogs).values({
@@ -777,11 +837,466 @@ export function registerOperationsRoutes(app: Express): void {
       action: 'UPDATE_REQUEST_STATUS',
       targetType: 'survey_requests',
       targetId: String(id),
-      payloadSummary: `status=${b.status}`,
+      payloadSummary: `status=${nextStatus}${typeof b.archived === 'boolean' ? `,archived=${b.archived}` : ''}`,
     });
 
-    emitRealtimeEvent('request:updated', { id, status: b.status });
+    emitRealtimeEvent('request:updated', {
+      id,
+      referenceId: updated[0].referenceId,
+      status: nextStatus,
+      decisionStatus: updated[0].decisionStatus,
+      updatedAt: updated[0].updatedAt.toISOString(),
+    });
+    emitPublicQuotationEvent(updated[0].referenceId, 'request:updated', {
+      referenceId: updated[0].referenceId,
+      status: nextStatus,
+      decisionStatus: updated[0].decisionStatus,
+      decisionReason: updated[0].decisionReason,
+      decisionAt: updated[0].decisionAt ? updated[0].decisionAt.toISOString() : null,
+      decisionByName: updated[0].decisionByName,
+      whatsappStatus: updated[0].whatsappStatus,
+      whatsappSentAt: updated[0].whatsappSentAt ? updated[0].whatsappSentAt.toISOString() : null,
+      updatedAt: updated[0].updatedAt.toISOString(),
+    });
     res.json({ request: updated[0] });
+  });
+
+  // Token-verified live quotation status polling fallback (returns zero PII / internal notes)
+  app.get('/api/public/quotation-status/:referenceId', async (req: Request, res: Response) => {
+    if (isGuestLookupRateLimited(req)) {
+      res.status(429).json({ error: 'Too many status checks. Please try again shortly.' });
+      return;
+    }
+    try {
+      await ensureOperationalSchema();
+      const referenceId = String(req.params.referenceId || '').trim().toUpperCase();
+      const token = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+      const rows = await db
+        .select({
+          referenceId: surveyRequests.referenceId,
+          userId: surveyRequests.userId,
+          status: surveyRequests.status,
+          statusTokenHash: surveyRequests.statusTokenHash,
+          decisionStatus: surveyRequests.decisionStatus,
+          decisionReason: surveyRequests.decisionReason,
+          decisionAt: surveyRequests.decisionAt,
+          decisionByName: surveyRequests.decisionByName,
+          whatsappStatus: surveyRequests.whatsappStatus,
+          whatsappSentAt: surveyRequests.whatsappSentAt,
+          whatsappError: surveyRequests.whatsappError,
+          convertedProjectCode: surveyRequests.convertedProjectCode,
+          updatedAt: surveyRequests.updatedAt,
+        })
+        .from(surveyRequests)
+        .where(eq(surveyRequests.referenceId, referenceId))
+        .limit(1);
+
+      if (rows.length === 0) {
+        res.status(404).json({ error: 'Quotation request not found.' });
+        return;
+      }
+
+      const row = rows[0];
+      const sessionUser = await resolveUserFromRequest(req as SessionRequest).catch(() => null);
+      const isAuthorizedSession =
+        Boolean(sessionUser) &&
+        (sessionUser!.id === row.userId || PRIVILEGED_ROLES.has(sessionUser!.role));
+
+      if (!isAuthorizedSession && !verifyStatusToken(token, row.statusTokenHash)) {
+        res.status(403).json({ error: 'Invalid or missing status verification token.' });
+        return;
+      }
+
+      res.json({
+        referenceId: row.referenceId,
+        status: row.status,
+        decisionStatus: row.decisionStatus,
+        decisionReason: row.decisionReason,
+        decisionAt: row.decisionAt ? row.decisionAt.toISOString() : null,
+        decisionByName: row.decisionByName,
+        whatsappStatus: row.whatsappStatus,
+        whatsappSentAt: row.whatsappSentAt ? row.whatsappSentAt.toISOString() : null,
+        whatsappError: row.whatsappError,
+        convertedProjectCode: row.convertedProjectCode,
+        updatedAt: row.updatedAt.toISOString(),
+      });
+    } catch (err) {
+      console.error('Public quotation status lookup error:', err);
+      res.status(500).json({ error: 'Could not read quotation status.' });
+    }
+  });
+
+  // Automatic client-triggered JPG receipt upload & Meta WhatsApp Business Cloud API dispatch
+  app.post('/api/public/quotation-receipt/deliver', async (req: Request, res: Response) => {
+    if (isGuestLookupRateLimited(req)) {
+      res.status(429).json({ error: 'Too many requests. Please wait a moment.' });
+      return;
+    }
+    try {
+      await ensureOperationalSchema();
+      const b = req.body as {
+        referenceId?: string;
+        statusToken?: string;
+        receiptJpgBase64?: string;
+        receiptJpgUrl?: string;
+        receiptJpgPath?: string;
+      };
+      const referenceId = String(b.referenceId || '').trim().toUpperCase();
+      const statusToken = String(b.statusToken || '').trim();
+      if (!referenceId || !b.receiptJpgBase64) {
+        res.status(400).json({ error: 'referenceId and receiptJpgBase64 are required.' });
+        return;
+      }
+
+      const rows = await db
+        .select()
+        .from(surveyRequests)
+        .where(eq(surveyRequests.referenceId, referenceId))
+        .limit(1);
+      if (rows.length === 0) {
+        res.status(404).json({ error: 'Quotation request not found.' });
+        return;
+      }
+      const row = rows[0];
+      const sessionUser = await resolveUserFromRequest(req as SessionRequest).catch(() => null);
+      const isAuthorizedSession =
+        Boolean(sessionUser) &&
+        (sessionUser!.id === row.userId || PRIVILEGED_ROLES.has(sessionUser!.role));
+
+      if (!isAuthorizedSession && !verifyStatusToken(statusToken, row.statusTokenHash)) {
+        res.status(403).json({ error: 'Invalid status token for receipt delivery.' });
+        return;
+      }
+
+      const jpgBuffer = decodeReceiptJpgBase64(b.receiptJpgBase64);
+      if (!jpgBuffer) {
+        res.status(400).json({ error: 'Invalid JPEG receipt payload (must be a valid JPEG image <= 4.5 MB).' });
+        return;
+      }
+
+      const receiptJpgUrl =
+        typeof b.receiptJpgUrl === 'string' && /^https:\/\//i.test(b.receiptJpgUrl.trim())
+          ? b.receiptJpgUrl.trim().slice(0, 1000)
+          : row.receiptJpgUrl;
+      const receiptJpgPath =
+        typeof b.receiptJpgPath === 'string' && b.receiptJpgPath.trim().length <= 400
+          ? b.receiptJpgPath.trim()
+          : row.receiptJpgPath;
+
+      // Idempotency: do not duplicate-send to WhatsApp if already delivered
+      if (row.whatsappStatus === 'sent' && row.whatsappMessageId) {
+        res.json({
+          ok: true,
+          alreadySent: true,
+          status: 'sent',
+          configured: getWhatsAppRuntimeConfig().configured,
+          messageId: row.whatsappMessageId,
+          sentAt: row.whatsappSentAt ? row.whatsappSentAt.toISOString() : null,
+        });
+        return;
+      }
+
+      const companyRows = await db
+        .select()
+        .from(companySettings)
+        .where(eq(companySettings.key, 'global'))
+        .limit(1);
+      const company = companyRows[0];
+      const waCfg = getWhatsAppRuntimeConfig();
+      const autoSend = company ? company.whatsappAutoSend !== false : true;
+      const adminPhoneDigits = normalizeWhatsAppDigits(
+        company?.whatsappAdminNumber || waCfg.defaultAdminNumber
+      );
+
+      let metaParsed: { plotOrSurveyNumber?: string } = {};
+      if (row.attachmentsJson) {
+        try {
+          metaParsed = JSON.parse(row.attachmentsJson) as { plotOrSurveyNumber?: string };
+        } catch {
+          metaParsed = {};
+        }
+      }
+
+      if (!autoSend) {
+        await db
+          .update(surveyRequests)
+          .set({
+            receiptJpgUrl: receiptJpgUrl || null,
+            receiptJpgPath: receiptJpgPath || null,
+            whatsappStatus: 'skipped',
+            whatsappError: 'Automatic WhatsApp delivery is disabled in Admin Notification Settings.',
+            updatedAt: new Date(),
+          })
+          .where(eq(surveyRequests.id, row.id));
+
+        res.json({
+          ok: false,
+          status: 'skipped',
+          configured: waCfg.configured,
+          error: 'Automatic WhatsApp delivery is turned off in Notification Settings.',
+        });
+        return;
+      }
+
+      const result = await sendQuotationReceiptViaWhatsApp({
+        adminPhoneDigits,
+        jpgBuffer,
+        fileName: `SR-Receipt-${row.referenceId}.jpg`,
+        referenceId: row.referenceId,
+        clientName: row.clientName,
+        clientPhone: row.phone,
+        surveyService: row.surveyType,
+        location: row.location,
+        plotOrSurveyNumber: metaParsed.plotOrSurveyNumber || null,
+        landArea: row.areaValue ? `${row.areaValue} ${row.areaUnit || ''}`.trim() : null,
+        preferredDate: row.preferredDate || null,
+        submittedAtIso: row.createdAt.toISOString(),
+      });
+
+      const sentAt = result.ok ? new Date() : row.whatsappSentAt;
+      await db
+        .update(surveyRequests)
+        .set({
+          receiptJpgUrl: receiptJpgUrl || null,
+          receiptJpgPath: receiptJpgPath || null,
+          whatsappStatus: result.status,
+          whatsappMessageId: result.messageId || row.whatsappMessageId,
+          whatsappError: result.ok ? null : (result.error || 'Delivery failed').slice(0, 500),
+          whatsappSentAt: sentAt,
+          whatsappAttempts: (row.whatsappAttempts || 0) + 1,
+          updatedAt: new Date(),
+        })
+        .where(eq(surveyRequests.id, row.id));
+
+      emitRealtimeEvent(
+        'request:whatsapp',
+        {
+          id: row.id,
+          referenceId: row.referenceId,
+          whatsappStatus: result.status,
+          whatsappError: result.error || null,
+          whatsappSentAt: sentAt ? sentAt.toISOString() : null,
+        },
+        { privilegedOnly: true }
+      );
+      emitPublicQuotationEvent(row.referenceId, 'request:whatsapp', {
+        referenceId: row.referenceId,
+        whatsappStatus: result.status,
+        whatsappError: result.ok ? null : result.error || null,
+        whatsappSentAt: sentAt ? sentAt.toISOString() : null,
+      });
+
+      res.json({
+        ok: result.ok,
+        status: result.status,
+        configured: result.configured,
+        messageId: result.messageId || null,
+        error: result.error || null,
+        sentAt: sentAt ? sentAt.toISOString() : null,
+      });
+    } catch (err) {
+      console.error('Receipt delivery error:', err);
+      res.status(500).json({ error: 'Could not deliver receipt.' });
+    }
+  });
+
+  // Admin Accept Receipt / Reject Receipt explicit decision workflow (simultaneous customer update)
+  app.post('/api/admin/requests/:id/decision', requireRole(PRIVILEGED_ROLES), async (req: SessionRequest, res: Response) => {
+    try {
+      await ensureOperationalSchema();
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id)) {
+        res.status(400).json({ error: 'Valid request ID is required.' });
+        return;
+      }
+      const b = req.body as { decision?: string; reason?: string };
+      const decision = b.decision === 'accepted' || b.decision === 'rejected' ? b.decision : null;
+      if (!decision) {
+        res.status(400).json({ error: 'Decision must be "accepted" or "rejected".' });
+        return;
+      }
+      const reason = typeof b.reason === 'string' ? b.reason.trim().slice(0, 600) : '';
+      const existingRows = await db.select().from(surveyRequests).where(eq(surveyRequests.id, id)).limit(1);
+      if (existingRows.length === 0) {
+        res.status(404).json({ error: 'Quotation request not found.' });
+        return;
+      }
+
+      const nextStatus = decision === 'accepted' ? 'approved' : 'rejected';
+      const now = new Date();
+      const actorName = req.sqlUser!.displayName || req.sqlUser!.email || 'S.R. Associates Admin';
+      const updated = await db
+        .update(surveyRequests)
+        .set({
+          status: nextStatus,
+          decisionStatus: decision,
+          decisionReason: reason || null,
+          decisionAt: now,
+          decisionByUid: req.sqlUser!.uid,
+          decisionByName: actorName.slice(0, 120),
+          updatedAt: now,
+        })
+        .where(eq(surveyRequests.id, id))
+        .returning();
+
+      const row = updated[0];
+      const owner = await db.select().from(users).where(eq(users.id, row.userId)).limit(1);
+      if (owner.length > 0) {
+        await createNotificationAndPush({
+          recipientUid: owner[0].uid,
+          dedupeKey: `req_decision_${id}_${decision}_${now.getTime()}`,
+          type: 'request',
+          title: decision === 'accepted' ? `Receipt Accepted — ${row.referenceId}` : `Receipt Rejected — ${row.referenceId}`,
+          message:
+            decision === 'accepted'
+              ? `Your quotation receipt ${row.referenceId} has been accepted by ${actorName}.${reason ? ` Note: ${reason}` : ''}`
+              : `Your quotation request ${row.referenceId} was not accepted.${reason ? ` Reason: ${reason}` : ''}`,
+          link: `/portal?ref=${encodeURIComponent(row.referenceId)}`,
+        });
+      }
+
+      await db.insert(adminActionLogs).values({
+        adminUid: req.sqlUser!.uid,
+        adminEmail: req.sqlUser!.email,
+        action: decision === 'accepted' ? 'ACCEPT_QUOTATION_RECEIPT' : 'REJECT_QUOTATION_RECEIPT',
+        targetType: 'survey_requests',
+        targetId: String(id),
+        payloadSummary: `ref=${row.referenceId}; decision=${decision}${reason ? `; reason=${reason}` : ''}`,
+      });
+
+      const decisionPayload = {
+        id: row.id,
+        referenceId: row.referenceId,
+        status: row.status,
+        decisionStatus: row.decisionStatus,
+        decisionReason: row.decisionReason,
+        decisionAt: now.toISOString(),
+        decisionByName: row.decisionByName,
+        whatsappStatus: row.whatsappStatus,
+        whatsappSentAt: row.whatsappSentAt ? row.whatsappSentAt.toISOString() : null,
+        updatedAt: now.toISOString(),
+      };
+      emitRealtimeEvent('request:decision', decisionPayload);
+      emitPublicQuotationEvent(row.referenceId, 'request:decision', decisionPayload);
+
+      res.json({ request: row, decision: decisionPayload });
+    } catch (err) {
+      console.error('Admin decision error:', err);
+      res.status(500).json({ error: 'Could not save decision.' });
+    }
+  });
+
+  // Admin Retry WhatsApp Delivery for a Quotation Receipt
+  app.post('/api/admin/requests/:id/whatsapp-retry', requireRole(PRIVILEGED_ROLES), async (req: SessionRequest, res: Response) => {
+    try {
+      await ensureOperationalSchema();
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id)) {
+        res.status(400).json({ error: 'Valid request ID is required.' });
+        return;
+      }
+      const b = req.body as { receiptJpgBase64?: string };
+      const jpgBuffer = b.receiptJpgBase64 ? decodeReceiptJpgBase64(b.receiptJpgBase64) : null;
+      if (!jpgBuffer) {
+        res.status(400).json({ error: 'Valid JPEG receipt image payload is required to dispatch via WhatsApp.' });
+        return;
+      }
+
+      const rows = await db.select().from(surveyRequests).where(eq(surveyRequests.id, id)).limit(1);
+      if (rows.length === 0) {
+        res.status(404).json({ error: 'Quotation request not found.' });
+        return;
+      }
+      const row = rows[0];
+      const companyRows = await db
+        .select()
+        .from(companySettings)
+        .where(eq(companySettings.key, 'global'))
+        .limit(1);
+      const company = companyRows[0];
+      const waCfg = getWhatsAppRuntimeConfig();
+      const adminPhoneDigits = normalizeWhatsAppDigits(
+        company?.whatsappAdminNumber || waCfg.defaultAdminNumber
+      );
+
+      let metaParsed: { plotOrSurveyNumber?: string } = {};
+      if (row.attachmentsJson) {
+        try {
+          metaParsed = JSON.parse(row.attachmentsJson) as { plotOrSurveyNumber?: string };
+        } catch {
+          metaParsed = {};
+        }
+      }
+
+      const result = await sendQuotationReceiptViaWhatsApp({
+        adminPhoneDigits,
+        jpgBuffer,
+        fileName: `SR-Receipt-${row.referenceId}.jpg`,
+        referenceId: row.referenceId,
+        clientName: row.clientName,
+        clientPhone: row.phone,
+        surveyService: row.surveyType,
+        location: row.location,
+        plotOrSurveyNumber: metaParsed.plotOrSurveyNumber || null,
+        landArea: row.areaValue ? `${row.areaValue} ${row.areaUnit || ''}`.trim() : null,
+        preferredDate: row.preferredDate || null,
+        submittedAtIso: row.createdAt.toISOString(),
+      });
+
+      const sentAt = result.ok ? new Date() : row.whatsappSentAt;
+      const updated = await db
+        .update(surveyRequests)
+        .set({
+          whatsappStatus: result.status,
+          whatsappMessageId: result.messageId || row.whatsappMessageId,
+          whatsappError: result.ok ? null : (result.error || 'Delivery failed').slice(0, 500),
+          whatsappSentAt: sentAt,
+          whatsappAttempts: (row.whatsappAttempts || 0) + 1,
+          updatedAt: new Date(),
+        })
+        .where(eq(surveyRequests.id, row.id))
+        .returning();
+
+      await db.insert(adminActionLogs).values({
+        adminUid: req.sqlUser!.uid,
+        adminEmail: req.sqlUser!.email,
+        action: 'RETRY_WHATSAPP_RECEIPT',
+        targetType: 'survey_requests',
+        targetId: String(id),
+        payloadSummary: `ref=${row.referenceId}; status=${result.status}${result.error ? `; err=${result.error.slice(0, 120)}` : ''}`,
+      });
+
+      emitRealtimeEvent(
+        'request:whatsapp',
+        {
+          id: row.id,
+          referenceId: row.referenceId,
+          whatsappStatus: result.status,
+          whatsappError: result.error || null,
+          whatsappSentAt: sentAt ? sentAt.toISOString() : null,
+        },
+        { privilegedOnly: true }
+      );
+      emitPublicQuotationEvent(row.referenceId, 'request:whatsapp', {
+        referenceId: row.referenceId,
+        whatsappStatus: result.status,
+        whatsappError: result.ok ? null : result.error || null,
+        whatsappSentAt: sentAt ? sentAt.toISOString() : null,
+      });
+
+      res.json({
+        ok: result.ok,
+        status: result.status,
+        configured: result.configured,
+        messageId: result.messageId || null,
+        error: result.error || null,
+        sentAt: sentAt ? sentAt.toISOString() : null,
+        request: updated[0],
+      });
+    } catch (err) {
+      console.error('Retry WhatsApp delivery error:', err);
+      res.status(500).json({ error: 'Could not retry WhatsApp delivery.' });
+    }
   });
 
   // Convert Request into Project + Seed 9 Workflow Milestones in a single Transaction
@@ -1863,6 +2378,51 @@ export function registerOperationsRoutes(app: Express): void {
     }
   });
 
+  app.post('/api/admin/team/reorder', requireRole(PRIVILEGED_ROLES), async (req: SessionRequest, res: Response) => {
+    try {
+      const body = req.body as {
+        orderedIds?: unknown;
+        items?: Array<{ id: number; sortOrder: number }>;
+      };
+      const updates: Array<{ id: number; sortOrder: number }> = [];
+      if (Array.isArray(body.orderedIds)) {
+        body.orderedIds.forEach((rawId, idx) => {
+          const id = Number(rawId);
+          if (Number.isFinite(id) && id > 0) {
+            updates.push({ id, sortOrder: idx + 1 });
+          }
+        });
+      } else if (Array.isArray(body.items)) {
+        body.items.forEach((entry, idx) => {
+          const id = Number(entry?.id);
+          const sortOrder = Number.isFinite(Number(entry?.sortOrder)) ? Math.round(Number(entry.sortOrder)) : idx + 1;
+          if (Number.isFinite(id) && id > 0) {
+            updates.push({ id, sortOrder });
+          }
+        });
+      }
+
+      if (updates.length === 0) {
+        res.status(400).json({ error: 'No team member order items provided.' });
+        return;
+      }
+
+      const now = new Date();
+      for (const u of updates) {
+        await db
+          .update(teamMembers)
+          .set({ sortOrder: u.sortOrder, updatedAt: now })
+          .where(eq(teamMembers.id, u.id));
+      }
+      invalidateSurveyGptCache();
+      const rows = await db.select().from(teamMembers).orderBy(teamMembers.sortOrder, teamMembers.id);
+      res.json({ ok: true, team: rows, message: 'Team order saved successfully.' });
+    } catch (err) {
+      console.error('Admin team reorder error:', err);
+      res.status(500).json({ error: 'Failed to reorder team members.' });
+    }
+  });
+
   // -------------------------------------------------------------------------
   // GIS Layers, Map & Coordinates (Section 9)
   // -------------------------------------------------------------------------
@@ -2297,7 +2857,7 @@ export function registerOperationsRoutes(app: Express): void {
         phone: String(b.phone || '+91 99757 65600').slice(0, 40),
         email: String(b.email || 'srassociatesdaund@gmail.com').slice(0, 160),
         directEmail: typeof b.directEmail === 'string' ? b.directEmail.slice(0, 160) : 'amirmulani82@gmail.com',
-        address: String(b.address || 'Daund, Pune 413801').slice(0, 300),
+        address: String(b.address || 'Ganesh Peth, Pune, Maharashtra, 411002').slice(0, 300),
         serviceArea: typeof b.serviceArea === 'string' ? b.serviceArea.slice(0, 240) : null,
         workingHours: String(b.workingHours || 'Mon-Sun 9:00 AM - 6:00 PM').slice(0, 160),
         disclaimer: String(b.disclaimer || '').slice(0, 800),
@@ -2311,7 +2871,7 @@ export function registerOperationsRoutes(app: Express): void {
           ownerName: String(b.ownerName || 'Amir Mulani').slice(0, 100),
           phone: String(b.phone || '+91 99757 65600').slice(0, 40),
           email: String(b.email || 'srassociatesdaund@gmail.com').slice(0, 160),
-          address: String(b.address || 'Daund, Pune 413801').slice(0, 300),
+          address: String(b.address || 'Ganesh Peth, Pune, Maharashtra, 411002').slice(0, 300),
           workingHours: String(b.workingHours || 'Mon-Sun 9:00 AM - 6:00 PM').slice(0, 160),
           disclaimer: String(b.disclaimer || '').slice(0, 800),
           updatedByUid: req.sqlUser!.uid,
@@ -2321,6 +2881,146 @@ export function registerOperationsRoutes(app: Express): void {
         .returning();
     invalidateSurveyGptCache();
     res.json({ company: updated[0] });
+  });
+
+  // Admin Notification Settings (Meta WhatsApp Cloud API config status + Admin receiver number)
+  app.get('/api/admin/notification-settings', requireRole(ADMIN_ROLES), async (_req: SessionRequest, res: Response) => {
+    try {
+      await ensureOperationalSchema();
+      const cfg = getWhatsAppRuntimeConfig();
+      const rows = await db
+        .select()
+        .from(companySettings)
+        .where(eq(companySettings.key, 'global'))
+        .limit(1);
+      const company = rows[0];
+      res.json({
+        configured: cfg.configured,
+        hasAccessToken: cfg.hasAccessToken,
+        hasPhoneNumberId: cfg.hasPhoneNumberId,
+        apiVersion: cfg.apiVersion,
+        whatsappAdminNumber: company?.whatsappAdminNumber || cfg.defaultAdminNumber,
+        whatsappAutoSend: company ? company.whatsappAutoSend !== false : true,
+        whatsappVerified: Boolean(company?.whatsappVerified),
+        whatsappLastStatus: company?.whatsappLastStatus || (cfg.configured ? 'ready' : 'not_configured'),
+        whatsappLastError: company?.whatsappLastError || null,
+        whatsappLastTestedAt: company?.whatsappLastTestedAt
+          ? company.whatsappLastTestedAt.toISOString()
+          : null,
+      });
+    } catch (err) {
+      console.error('Read notification settings error:', err);
+      res.status(500).json({ error: 'Could not read notification settings.' });
+    }
+  });
+
+  app.patch('/api/admin/notification-settings', requireRole(ADMIN_ROLES), async (req: SessionRequest, res: Response) => {
+    try {
+      await ensureOperationalSchema();
+      const b = req.body as { whatsappAdminNumber?: string; whatsappAutoSend?: boolean };
+      const normalized = normalizeWhatsAppDigits(b.whatsappAdminNumber || '');
+      if (b.whatsappAdminNumber !== undefined && !normalized) {
+        res.status(400).json({
+          error: 'Enter a valid WhatsApp number including country code (e.g. +91 99757 65600).',
+        });
+        return;
+      }
+      const autoSend = b.whatsappAutoSend !== undefined ? Boolean(b.whatsappAutoSend) : true;
+      const existing = await db
+        .select()
+        .from(companySettings)
+        .where(eq(companySettings.key, 'global'))
+        .limit(1);
+
+      const finalNumber = normalized || existing[0]?.whatsappAdminNumber || getWhatsAppRuntimeConfig().defaultAdminNumber;
+      const updated = await db
+        .insert(companySettings)
+        .values({
+          key: 'global',
+          companyName: 'S.R. Associates',
+          tagline: 'From Field to Drawing',
+          ownerName: 'Amir Mulani',
+          phone: '+91 99757 65600',
+          email: 'srassociatesdaund@gmail.com',
+          directEmail: 'amirmulani82@gmail.com',
+          address: 'Ganesh Peth, Pune, Maharashtra, 411002',
+          workingHours: 'Mon-Sun 9:00 AM - 6:00 PM',
+          disclaimer:
+            'S.R. Associates is an independent private land-surveying consultancy. Survey drawings are for engineering and planning guidance only.',
+          whatsappAdminNumber: finalNumber,
+          whatsappAutoSend: autoSend,
+          updatedByUid: req.sqlUser!.uid,
+        })
+        .onConflictDoUpdate({
+          target: companySettings.key,
+          set: {
+            whatsappAdminNumber: finalNumber,
+            whatsappAutoSend: autoSend,
+            updatedByUid: req.sqlUser!.uid,
+            updatedAt: new Date(),
+          },
+        })
+        .returning();
+
+      await db.insert(adminActionLogs).values({
+        adminUid: req.sqlUser!.uid,
+        adminEmail: req.sqlUser!.email,
+        action: 'UPDATE_WHATSAPP_NOTIFICATION_SETTINGS',
+        targetType: 'company_settings',
+        targetId: 'global',
+        payloadSummary: `number=${finalNumber}; autoSend=${autoSend}`,
+      });
+
+      res.json({
+        ok: true,
+        whatsappAdminNumber: updated[0].whatsappAdminNumber,
+        whatsappAutoSend: updated[0].whatsappAutoSend,
+      });
+    } catch (err) {
+      console.error('Update notification settings error:', err);
+      res.status(500).json({ error: 'Could not save notification settings.' });
+    }
+  });
+
+  app.post('/api/admin/notification-settings/test', requireRole(ADMIN_ROLES), async (req: SessionRequest, res: Response) => {
+    try {
+      await ensureOperationalSchema();
+      const b = req.body as { whatsappAdminNumber?: string };
+      const existing = await db
+        .select()
+        .from(companySettings)
+        .where(eq(companySettings.key, 'global'))
+        .limit(1);
+      const targetDigits = normalizeWhatsAppDigits(
+        b.whatsappAdminNumber || existing[0]?.whatsappAdminNumber || getWhatsAppRuntimeConfig().defaultAdminNumber
+      );
+
+      const result = await testWhatsAppCloudConnection(targetDigits);
+      const now = new Date();
+      await db
+        .update(companySettings)
+        .set({
+          whatsappVerified: result.ok,
+          whatsappLastStatus: result.status,
+          whatsappLastError: result.ok ? null : (result.error || 'Test failed').slice(0, 500),
+          whatsappLastTestedAt: now,
+          updatedByUid: req.sqlUser!.uid,
+          updatedAt: now,
+        })
+        .where(eq(companySettings.key, 'global'));
+
+      res.json({
+        ok: result.ok,
+        status: result.status,
+        configured: result.configured,
+        messageId: result.messageId || null,
+        error: result.error || null,
+        testedAt: now.toISOString(),
+      });
+    } catch (err) {
+      console.error('Test notification settings error:', err);
+      res.status(500).json({ error: 'Could not run WhatsApp Cloud API test.' });
+    }
   });
 
   app.post('/api/admin/services', requireRole(ADMIN_ROLES), async (req: SessionRequest, res: Response) => {

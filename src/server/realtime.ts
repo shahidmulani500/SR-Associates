@@ -2,13 +2,14 @@ import type { Express, Response } from 'express';
 import * as webpushNs from 'web-push';
 import { eq } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { notifications, pushSubscriptions, users } from '../db/schema.ts';
+import { surveyRequests, notifications, pushSubscriptions, users } from '../db/schema.ts';
 import {
   requireSession,
   signHmacPayload,
   verifyHmacPayload,
   type SessionRequest,
 } from './security.ts';
+import { verifyStatusToken } from './whatsapp.ts';
 
 const webpush = (webpushNs as unknown as { default?: typeof webpushNs }).default ?? webpushNs;
 
@@ -16,6 +17,12 @@ interface SseClient {
   id: string;
   uid: string;
   role: string;
+  res: Response;
+}
+
+interface PublicQuotationClient {
+  id: string;
+  referenceId: string;
   res: Response;
 }
 
@@ -29,6 +36,7 @@ export interface RealtimeEvent {
 }
 
 const clients = new Map<string, SseClient>();
+const publicQuotationStreams = new Map<string, Set<PublicQuotationClient>>();
 const eventBuffer: RealtimeEvent[] = [];
 let eventSeq = 1;
 
@@ -53,6 +61,34 @@ export function isWebPushConfigured(): boolean {
 
 export function getVapidPublicKey(): string {
   return vapidPublicKey;
+}
+
+export function emitPublicQuotationEvent(
+  referenceId: string,
+  type: string,
+  payload: Record<string, unknown>
+): void {
+  const key = referenceId.trim().toUpperCase();
+  const subscribers = publicQuotationStreams.get(key);
+  if (!subscribers || subscribers.size === 0) return;
+
+  const ev = {
+    type,
+    referenceId: key,
+    payload,
+    createdAt: new Date().toISOString(),
+  };
+  const serialized = `event: ${type}\ndata: ${JSON.stringify(ev)}\n\n`;
+  for (const client of Array.from(subscribers)) {
+    try {
+      client.res.write(serialized);
+    } catch {
+      subscribers.delete(client);
+    }
+  }
+  if (subscribers.size === 0) {
+    publicQuotationStreams.delete(key);
+  }
 }
 
 export function emitRealtimeEvent(
@@ -166,6 +202,96 @@ export async function createNotificationAndPush(input: {
 }
 
 export function registerRealtimeRoutes(app: Express): void {
+  // Token-authenticated public SSE stream for live quotation request decision updates
+  app.get('/api/public/quotation-stream/:referenceId', async (req, res: Response) => {
+    const referenceId = String(req.params.referenceId || '').trim().toUpperCase();
+    const token = typeof req.query.token === 'string' ? req.query.token.trim() : '';
+    if (!referenceId || !token || token.length < 16) {
+      res.status(401).json({ error: 'Valid status token is required.' });
+      return;
+    }
+
+    try {
+      const rows = await db
+        .select({
+          referenceId: surveyRequests.referenceId,
+          status: surveyRequests.status,
+          statusTokenHash: surveyRequests.statusTokenHash,
+          decisionStatus: surveyRequests.decisionStatus,
+          decisionReason: surveyRequests.decisionReason,
+          decisionAt: surveyRequests.decisionAt,
+          decisionByName: surveyRequests.decisionByName,
+          whatsappStatus: surveyRequests.whatsappStatus,
+          whatsappSentAt: surveyRequests.whatsappSentAt,
+          whatsappError: surveyRequests.whatsappError,
+          updatedAt: surveyRequests.updatedAt,
+        })
+        .from(surveyRequests)
+        .where(eq(surveyRequests.referenceId, referenceId))
+        .limit(1);
+
+      if (rows.length === 0 || !verifyStatusToken(token, rows[0].statusTokenHash)) {
+        res.status(403).json({ error: 'Invalid or expired quotation status token.' });
+        return;
+      }
+
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      res.flushHeaders?.();
+
+      const client: PublicQuotationClient = {
+        id: `${referenceId}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        referenceId,
+        res,
+      };
+
+      let set = publicQuotationStreams.get(referenceId);
+      if (!set) {
+        set = new Set<PublicQuotationClient>();
+        publicQuotationStreams.set(referenceId, set);
+      }
+      set.add(client);
+
+      const snapshot = {
+        referenceId: rows[0].referenceId,
+        status: rows[0].status,
+        decisionStatus: rows[0].decisionStatus,
+        decisionReason: rows[0].decisionReason,
+        decisionAt: rows[0].decisionAt ? rows[0].decisionAt.toISOString() : null,
+        decisionByName: rows[0].decisionByName,
+        whatsappStatus: rows[0].whatsappStatus,
+        whatsappSentAt: rows[0].whatsappSentAt ? rows[0].whatsappSentAt.toISOString() : null,
+        whatsappError: rows[0].whatsappError,
+        updatedAt: rows[0].updatedAt.toISOString(),
+      };
+      res.write(`event: snapshot\ndata: ${JSON.stringify(snapshot)}\n\n`);
+
+      const heartbeat = setInterval(() => {
+        try {
+          res.write(`: heartbeat ${Date.now()}\n\n`);
+        } catch {
+          clearInterval(heartbeat);
+          set?.delete(client);
+        }
+      }, 25_000);
+
+      req.on('close', () => {
+        clearInterval(heartbeat);
+        set?.delete(client);
+        if (set && set.size === 0) {
+          publicQuotationStreams.delete(referenceId);
+        }
+      });
+    } catch (err) {
+      console.error('Public quotation stream error:', err);
+      if (!res.headersSent) {
+        res.status(500).json({ error: 'Unable to open live quotation stream.' });
+      }
+    }
+  });
+
   // Short-lived SSE ticket (allows EventSource to authenticate cleanly without putting long-lived tokens in URLs)
   app.get('/api/realtime/ticket', requireSession, (req: SessionRequest, res: Response) => {
     const ticket = signHmacPayload(

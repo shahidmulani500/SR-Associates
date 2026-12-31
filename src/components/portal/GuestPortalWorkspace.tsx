@@ -28,6 +28,22 @@ import {
   exportQuotationJpg,
   exportQuotationPdf,
 } from '../../lib/pdfReport';
+import {
+  deliverReceiptToBackend,
+  downloadReceiptJpg,
+  downloadReceiptPdf,
+  formatReceiptDateTime,
+  getDecisionBadgeClass,
+  getDecisionLabel,
+  getStatusLabel,
+  loadLastReceiptFromStorage,
+  normalizeQuotationStatus,
+  renderReceiptToJpgPages,
+  saveLastReceiptToStorage,
+  type QuotationDecisionStatus,
+  type QuotationRequestRecord,
+  type WhatsAppReceiptStatus,
+} from '../../lib/quotationReceipt';
 import { GUEST_VERIFIED_CTX_KEY } from '../../pages/SurveyGptPage';
 import type {
   DocFolder,
@@ -64,7 +80,14 @@ interface LookupBundle {
     preferredDate?: string | null;
     urgency: string;
     status: string;
+    decisionStatus?: QuotationDecisionStatus | null;
+    decisionReason?: string | null;
+    decisionAt?: string | null;
+    decisionByName?: string | null;
+    whatsappStatus?: WhatsAppReceiptStatus | null;
+    whatsappSentAt?: string | null;
     convertedProjectCode?: string | null;
+    createdAt?: string | null;
   } | null;
   project: {
     id: number;
@@ -122,6 +145,7 @@ export const GuestPortalWorkspace: React.FC = () => {
   const { userSettings, settingsSaving, openAuthModal, saveUserSettings, pushToast } = useApp();
   const [searchParams] = useSearchParams();
   const urlRef = searchParams.get('ref') || '';
+  const urlToken = searchParams.get('token') || '';
 
   const [tab, setTab] = useState<GuestTab>(urlRef ? 'track' : 'track');
 
@@ -143,6 +167,33 @@ export const GuestPortalWorkspace: React.FC = () => {
       return '';
     }
   });
+  const [statusToken, setStatusToken] = useState(() => {
+    if (urlToken) return urlToken;
+    try {
+      const saved = JSON.parse(localStorage.getItem(LAST_LOOKUP_KEY) || '{}') as {
+        ref?: string;
+        token?: string;
+      };
+      if (saved.token && (!urlRef || saved.ref === urlRef.toUpperCase())) return saved.token;
+    } catch {
+      // ignore
+    }
+    const lastReceipt = loadLastReceiptFromStorage();
+    if (lastReceipt && (!urlRef || lastReceipt.referenceId === urlRef.toUpperCase())) {
+      return lastReceipt.statusToken || '';
+    }
+    return '';
+  });
+  const [liveStatus, setLiveStatus] = useState<{
+    referenceId: string;
+    status: string;
+    decisionStatus: QuotationDecisionStatus;
+    decisionReason?: string | null;
+    decisionAt?: string | null;
+    decisionByName?: string | null;
+    whatsappStatus?: WhatsAppReceiptStatus | null;
+    whatsappSentAt?: string | null;
+  } | null>(null);
   const [lookupBusy, setLookupBusy] = useState(false);
   const [lookupError, setLookupError] = useState('');
   const [bundle, setBundle] = useState<LookupBundle | null>(null);
@@ -187,7 +238,8 @@ export const GuestPortalWorkspace: React.FC = () => {
 
   useEffect(() => {
     if (urlRef) setRefInput(urlRef.toUpperCase());
-  }, [urlRef]);
+    if (urlToken) setStatusToken(urlToken);
+  }, [urlRef, urlToken]);
 
   const performLookup = useCallback(
     async (refVal: string, contactVal: string, silent = false) => {
@@ -210,8 +262,28 @@ export const GuestPortalWorkspace: React.FC = () => {
           throw new Error(data.error || 'Could not locate matching record.');
         }
         setBundle(data);
+        if (data.request) {
+          setLiveStatus((prev) => ({
+            referenceId: data.request!.referenceId,
+            status: data.request!.status,
+            decisionStatus: (data.request!.decisionStatus ||
+              prev?.decisionStatus ||
+              'pending') as QuotationDecisionStatus,
+            decisionReason: data.request!.decisionReason ?? prev?.decisionReason,
+            decisionAt: data.request!.decisionAt ?? prev?.decisionAt,
+            decisionByName: data.request!.decisionByName ?? prev?.decisionByName,
+            whatsappStatus: data.request!.whatsappStatus ?? prev?.whatsappStatus,
+            whatsappSentAt: data.request!.whatsappSentAt ?? prev?.whatsappSentAt,
+          }));
+        }
         try {
-          localStorage.setItem(LAST_LOOKUP_KEY, JSON.stringify({ ref, contact }));
+          const prevSaved = JSON.parse(localStorage.getItem(LAST_LOOKUP_KEY) || '{}') as {
+            token?: string;
+          };
+          localStorage.setItem(
+            LAST_LOOKUP_KEY,
+            JSON.stringify({ ref, contact, token: statusToken || prevSaved.token || '' })
+          );
           const ctxParts: string[] = [];
           if (data.request) {
             ctxParts.push(
@@ -235,16 +307,88 @@ export const GuestPortalWorkspace: React.FC = () => {
         setLookupBusy(false);
       }
     },
-    []
+    [statusToken]
   );
 
-  // Auto-load previous verified lookup if stored
+  // Auto-load previous verified lookup or token-authenticated live stream
   useEffect(() => {
     if (refInput && contactInput && !bundle) {
       void performLookup(refInput, contactInput, true);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    const activeRef = (bundle?.request?.referenceId || refInput || '').trim().toUpperCase();
+    const activeToken = statusToken.trim();
+    if (!activeRef || activeToken.length < 16) return;
+
+    let cancelled = false;
+    void fetch(
+      `/api/public/quotation-status/${encodeURIComponent(activeRef)}?token=${encodeURIComponent(activeToken)}`
+    )
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data && data.referenceId) {
+          setLiveStatus({
+            referenceId: String(data.referenceId),
+            status: String(data.status || 'new_request'),
+            decisionStatus: (data.decisionStatus || 'pending') as QuotationDecisionStatus,
+            decisionReason: data.decisionReason || null,
+            decisionAt: data.decisionAt || null,
+            decisionByName: data.decisionByName || null,
+            whatsappStatus: data.whatsappStatus || null,
+            whatsappSentAt: data.whatsappSentAt || null,
+          });
+        }
+      })
+      .catch(() => undefined);
+
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource(
+        `/api/public/quotation-stream/${encodeURIComponent(activeRef)}?token=${encodeURIComponent(activeToken)}`
+      );
+      const onEvent = (ev: MessageEvent) => {
+        try {
+          const d = JSON.parse(String(ev.data || '{}')) as {
+            referenceId?: string;
+            status?: string;
+            decisionStatus?: QuotationDecisionStatus;
+            decisionReason?: string | null;
+            decisionAt?: string | null;
+            decisionByName?: string | null;
+            whatsappStatus?: WhatsAppReceiptStatus | null;
+            whatsappSentAt?: string | null;
+          };
+          if (!d || (d.referenceId && d.referenceId !== activeRef)) return;
+          setLiveStatus((prev) => ({
+            referenceId: activeRef,
+            status: d.status || prev?.status || 'new_request',
+            decisionStatus: d.decisionStatus || prev?.decisionStatus || 'pending',
+            decisionReason: d.decisionReason !== undefined ? d.decisionReason : prev?.decisionReason,
+            decisionAt: d.decisionAt !== undefined ? d.decisionAt : prev?.decisionAt,
+            decisionByName: d.decisionByName !== undefined ? d.decisionByName : prev?.decisionByName,
+            whatsappStatus: d.whatsappStatus !== undefined ? d.whatsappStatus : prev?.whatsappStatus,
+            whatsappSentAt: d.whatsappSentAt !== undefined ? d.whatsappSentAt : prev?.whatsappSentAt,
+          }));
+        } catch {
+          // ignore malformed event
+        }
+      };
+      es.addEventListener('snapshot', onEvent as EventListener);
+      es.addEventListener('request:decision', onEvent as EventListener);
+      es.addEventListener('request:whatsapp', onEvent as EventListener);
+      es.addEventListener('request:updated', onEvent as EventListener);
+    } catch {
+      // EventSource not supported or failed
+    }
+
+    return () => {
+      cancelled = true;
+      if (es) es.close();
+    };
+  }, [bundle?.request?.referenceId, refInput, statusToken]);
 
   const handleGuestSubmitRequest = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -275,14 +419,74 @@ export const GuestPortalWorkspace: React.FC = () => {
           sourcePage: '/portal',
         }),
       });
-      const data = (await res.json()) as { ok?: boolean; referenceId?: string; error?: string };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        id?: number;
+        referenceId?: string;
+        statusToken?: string;
+        submittedAt?: string;
+        decisionStatus?: QuotationDecisionStatus;
+        whatsappStatus?: WhatsAppReceiptStatus;
+        whatsappConfigured?: boolean;
+        error?: string;
+      };
       if (!res.ok || !data.referenceId) {
         throw new Error(data.error || 'Could not submit survey request.');
       }
       const refId = data.referenceId;
+      const newToken = data.statusToken || '';
       setCreatedRef(refId);
       setRefInput(refId);
       setContactInput(reqPhone.trim());
+      if (newToken) setStatusToken(newToken);
+
+      const receiptRecord: QuotationRequestRecord = {
+        id: data.id,
+        referenceId: refId,
+        statusToken: newToken || undefined,
+        source: 'sql',
+        submittedAtIso: data.submittedAt || new Date().toISOString(),
+        status: 'new_request',
+        decisionStatus: data.decisionStatus || 'pending',
+        whatsappStatus:
+          data.whatsappStatus || (data.whatsappConfigured ? 'pending' : 'not_configured'),
+        fullName: reqName.trim(),
+        mobile: reqPhone.trim(),
+        email: reqEmail.trim() || undefined,
+        siteLocation: reqLocation.trim(),
+        surveyService: reqType,
+        landArea: reqArea.trim() || undefined,
+        areaUnit: reqArea.trim() ? reqUnit : undefined,
+        preferredDate: reqDate.trim() || undefined,
+        projectDescription: [reqPropertyDesc.trim(), reqRequiredWork.trim(), reqNotes.trim()]
+          .filter(Boolean)
+          .join(' | ') || undefined,
+      };
+
+      try {
+        const jpgPages = await renderReceiptToJpgPages(receiptRecord);
+        if (jpgPages.length > 0 && newToken) {
+          const waRes = await deliverReceiptToBackend({
+            referenceId: refId,
+            statusToken: newToken,
+            receiptJpgBase64: jpgPages[0],
+          });
+          receiptRecord.whatsappStatus = waRes.status;
+          receiptRecord.whatsappError = waRes.error || undefined;
+          receiptRecord.whatsappSentAtIso = waRes.sentAt || undefined;
+        }
+      } catch {
+        // non-fatal
+      }
+
+      saveLastReceiptToStorage(receiptRecord);
+      setLiveStatus({
+        referenceId: refId,
+        status: 'new_request',
+        decisionStatus: receiptRecord.decisionStatus || 'pending',
+        whatsappStatus: receiptRecord.whatsappStatus || null,
+        whatsappSentAt: receiptRecord.whatsappSentAtIso || null,
+      });
 
       const entry: LocalStoredRequest = {
         id: refId,
@@ -296,12 +500,15 @@ export const GuestPortalWorkspace: React.FC = () => {
       setLocalRequests(updatedLocal);
       try {
         localStorage.setItem('sr_associates_enquiries', JSON.stringify(updatedLocal));
-        localStorage.setItem(LAST_LOOKUP_KEY, JSON.stringify({ ref: refId, contact: reqPhone.trim() }));
+        localStorage.setItem(
+          LAST_LOOKUP_KEY,
+          JSON.stringify({ ref: refId, contact: reqPhone.trim(), token: newToken })
+        );
       } catch {
         // ignore
       }
 
-      pushToast(`Survey request ${refId} submitted! Use it anytime to track status.`, 'success');
+      pushToast(`Survey request ${refId} submitted! Live receipt & tracker updated.`, 'success');
       await performLookup(refId, reqPhone.trim(), true);
       setReqLocation('');
       setReqArea('');
@@ -601,30 +808,137 @@ export const GuestPortalWorkspace: React.FC = () => {
               )}
             </form>
 
+            {liveStatus && !bundle && (
+              <div className={`rounded-xl border p-4 shadow-sheet space-y-2 ${getDecisionBadgeClass(liveStatus.decisionStatus)}`}>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[11px] font-mono font-bold">{liveStatus.referenceId}</p>
+                    <h3 className="font-display text-base font-bold">
+                      {getDecisionLabel(liveStatus.decisionStatus)} · {getStatusLabel(liveStatus.status)}
+                    </h3>
+                  </div>
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold">
+                    <span className="h-2 w-2 rounded-full bg-current animate-pulse" />
+                    Live updates active
+                  </span>
+                </div>
+                {liveStatus.decisionReason && (
+                  <p className="text-xs">Admin note: {liveStatus.decisionReason}</p>
+                )}
+                {liveStatus.decisionAt && (
+                  <p className="text-[11px] opacity-85">
+                    Updated {formatReceiptDateTime(liveStatus.decisionAt)}
+                    {liveStatus.decisionByName ? ` by ${liveStatus.decisionByName}` : ''}
+                  </p>
+                )}
+              </div>
+            )}
+
             {bundle && (
               <div className="space-y-4">
-                {bundle.request && (
-                  <div className="rounded-xl border border-gridline bg-paper-pure p-5 shadow-sheet">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <p className="text-[11px] font-bold uppercase text-peg font-mono">
-                          {bundle.request.referenceId}
-                        </p>
-                        <h3 className="font-display text-lg font-bold text-navy">
-                          {bundle.request.surveyType} — {bundle.request.location}
-                        </h3>
-                        <p className="text-xs text-ink-muted mt-0.5">
-                          Client: {bundle.request.clientName}
-                          {bundle.request.areaValue ? ` · Area: ${bundle.request.areaValue} ${bundle.request.areaUnit || ''}` : ''}
-                          {bundle.request.preferredDate ? ` · Preferred Date: ${bundle.request.preferredDate}` : ''}
-                        </p>
+                {bundle.request && (() => {
+                  const effStatus = liveStatus?.referenceId === bundle.request.referenceId
+                    ? liveStatus.status
+                    : bundle.request.status;
+                  const effDecision = (liveStatus?.referenceId === bundle.request.referenceId
+                    ? liveStatus.decisionStatus
+                    : bundle.request.decisionStatus) || 'pending';
+                  const effReason = liveStatus?.referenceId === bundle.request.referenceId
+                    ? liveStatus.decisionReason
+                    : bundle.request.decisionReason;
+                  const effDecisionAt = liveStatus?.referenceId === bundle.request.referenceId
+                    ? liveStatus.decisionAt
+                    : bundle.request.decisionAt;
+                  const effDecisionBy = liveStatus?.referenceId === bundle.request.referenceId
+                    ? liveStatus.decisionByName
+                    : bundle.request.decisionByName;
+                  const effWaStatus = liveStatus?.referenceId === bundle.request.referenceId
+                    ? liveStatus.whatsappStatus
+                    : bundle.request.whatsappStatus;
+
+                  const reqRec: QuotationRequestRecord = {
+                    referenceId: bundle.request.referenceId,
+                    submittedAtIso: bundle.request.createdAt || new Date().toISOString(),
+                    status: normalizeQuotationStatus(effStatus),
+                    decisionStatus: effDecision,
+                    fullName: bundle.request.clientName,
+                    mobile: contactInput.trim(),
+                    siteLocation: bundle.request.location,
+                    surveyService: bundle.request.surveyType,
+                    landArea: bundle.request.areaValue || undefined,
+                    areaUnit: bundle.request.areaUnit || undefined,
+                    preferredDate: bundle.request.preferredDate || undefined,
+                  };
+                  return (
+                    <div className="rounded-xl border border-gridline bg-paper-pure p-5 shadow-sheet space-y-4">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <p className="text-[11px] font-bold uppercase text-peg font-mono">
+                            {bundle.request.referenceId}
+                          </p>
+                          <h3 className="font-display text-lg font-bold text-navy">
+                            {bundle.request.surveyType} — {bundle.request.location}
+                          </h3>
+                          <p className="text-xs text-ink-muted mt-0.5">
+                            Client: {bundle.request.clientName}
+                            {bundle.request.areaValue ? ` · Area: ${bundle.request.areaValue} ${bundle.request.areaUnit || ''}` : ''}
+                            {bundle.request.preferredDate ? ` · Preferred Date: ${bundle.request.preferredDate}` : ''}
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className={`rounded border px-2.5 py-1 text-xs font-bold ${getDecisionBadgeClass(effDecision)}`}>
+                            {getDecisionLabel(effDecision)}
+                          </span>
+                          <span className="rounded bg-contour-pale px-2.5 py-1 text-xs font-bold uppercase text-contour">
+                            {getStatusLabel(effStatus)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => void downloadReceiptJpg(reqRec)}
+                            className="inline-flex items-center gap-1 rounded-md border border-gridline bg-paper px-2.5 py-1 text-[11px] font-semibold text-navy hover:border-[#1D4ED8]"
+                          >
+                            <ImageIcon className="w-3.5 h-3.5 text-[#1D4ED8]" /> Receipt JPG
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void downloadReceiptPdf(reqRec)}
+                            className="inline-flex items-center gap-1 rounded-md bg-[#0F172A] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#1E293B]"
+                          >
+                            <Download className="w-3.5 h-3.5" /> Receipt PDF
+                          </button>
+                        </div>
                       </div>
-                      <span className="rounded bg-contour-pale px-2.5 py-1 text-xs font-bold uppercase text-contour">
-                        {bundle.request.status}
-                      </span>
+
+                      <div className={`rounded-lg border px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2 ${getDecisionBadgeClass(effDecision)}`}>
+                        <div>
+                          <strong>{getDecisionLabel(effDecision)}</strong>
+                          {effDecision === 'accepted' && (
+                            <span>
+                              {' '}— Verified by {effDecisionBy || 'S.R. Associates'}
+                              {effDecisionAt ? ` on ${formatReceiptDateTime(effDecisionAt)}` : ''}.
+                            </span>
+                          )}
+                          {effDecision === 'rejected' && (
+                            <span>{effReason ? ` — Reason: ${effReason}` : ' — Please contact our office.'}</span>
+                          )}
+                          {effDecision === 'pending' && (
+                            <span> — Waiting for Admin review. Status updates appear here live.</span>
+                          )}
+                        </div>
+                        {effWaStatus && (
+                          <span className="text-[11px] font-semibold opacity-90">
+                            Admin WhatsApp:{' '}
+                            {effWaStatus === 'sent'
+                              ? 'Delivered'
+                              : effWaStatus === 'not_configured'
+                              ? 'Cloud API Pending'
+                              : effWaStatus}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
 
                 {projectForExport && (
                   <div className="rounded-xl border border-gridline bg-paper-pure p-5 shadow-sheet space-y-4">

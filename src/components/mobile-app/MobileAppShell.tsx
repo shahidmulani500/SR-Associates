@@ -228,7 +228,7 @@ export const MobileAppShell: React.FC = () => {
             className="h-9 w-9 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] flex items-center justify-center"
           >
             {theme === 'dark' ? (
-              <Sun className="w-4 h-4 text-amber-400" />
+              <Sun className="w-4 h-4 text-amber-700 dark:text-amber-400" />
             ) : (
               <Moon className="w-4 h-4 text-[#181411]" />
             )}

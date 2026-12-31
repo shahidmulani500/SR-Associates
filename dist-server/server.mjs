@@ -6,12 +6,12 @@ var __export = (target, all) => {
 
 // server.ts
 import "dotenv/config";
-import express from "express";
-import crypto5 from "node:crypto";
+import express2 from "express";
+import crypto6 from "node:crypto";
 import path from "node:path";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
-import { and as and5, desc as desc4, eq as eq7, sql } from "drizzle-orm";
+import { and as and5, desc as desc5, eq as eq8, sql } from "drizzle-orm";
 
 // src/lib/firebase-admin.ts
 import { initializeApp, getApps, getApp } from "firebase-admin/app";
@@ -78,17 +78,26 @@ __export(schema_exports, {
   appErrorLogs: () => appErrorLogs,
   auditLogs: () => auditLogs,
   businessHours: () => businessHours,
+  cmsRevisions: () => cmsRevisions,
+  cmsSections: () => cmsSections,
+  cmsSiteConfig: () => cmsSiteConfig,
   companySettings: () => companySettings,
   documentVersions: () => documentVersions,
   documents: () => documents,
   equipmentAssignments: () => equipmentAssignments,
+  equipmentModels: () => equipmentModels,
   fieldUpdates: () => fieldUpdates,
+  galleryCategories: () => galleryCategories,
+  galleryCategoriesRelations: () => galleryCategoriesRelations,
+  galleryImages: () => galleryImages,
+  galleryImagesRelations: () => galleryImagesRelations,
   gisFeatures: () => gisFeatures,
   gisLayers: () => gisLayers,
   mapSnapshots: () => mapSnapshots,
   messages: () => messages,
   notifications: () => notifications,
   permissions: () => permissions,
+  processSteps: () => processSteps,
   projectAssignments: () => projectAssignments,
   projectMilestones: () => projectMilestones,
   projectStatusHistory: () => projectStatusHistory,
@@ -102,6 +111,7 @@ __export(schema_exports, {
   roles: () => roles,
   servicePricing: () => servicePricing,
   siteCoordinates: () => siteCoordinates,
+  surveyDocumentAnalyses: () => surveyDocumentAnalyses,
   surveyEquipment: () => surveyEquipment,
   surveyObservations: () => surveyObservations,
   surveyProjects: () => surveyProjects,
@@ -126,6 +136,7 @@ import { relations } from "drizzle-orm";
 import {
   boolean,
   doublePrecision,
+  index,
   integer,
   pgTable,
   serial,
@@ -169,7 +180,7 @@ var userPreferences = pgTable("user_preferences", {
   userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }).notNull().unique(),
   language: text("language").notNull().default("en"),
   theme: text("theme").notNull().default("light"),
-  accentColor: text("accent_color").notNull().default("#E85D04"),
+  accentColor: text("accent_color").notNull().default("#8C5828"),
   defaultAreaUnit: text("default_area_unit").notNull().default("guntha"),
   notificationsEnabled: boolean("notifications_enabled").notNull().default(true),
   pushEnabled: boolean("push_enabled").notNull().default(false),
@@ -269,6 +280,15 @@ var teamMembers = pgTable("team_members", {
   phone: text("phone").notNull(),
   email: text("email"),
   specialization: text("specialization"),
+  photoData: text("photo_data"),
+  photoMime: text("photo_mime"),
+  shortBio: text("short_bio").notNull().default(""),
+  qualification: text("qualification").notNull().default(""),
+  experience: text("experience").notNull().default(""),
+  expertise: text("expertise").notNull().default(""),
+  responsibilities: text("responsibilities").notNull().default(""),
+  detailedBio: text("detailed_bio").notNull().default(""),
+  sortOrder: integer("sort_order").notNull().default(0),
   active: boolean("active").notNull().default(true),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull()
@@ -785,6 +805,138 @@ var quotationsRelations = relations(quotations, ({ one, many }) => ({
   items: many(quotationItems),
   revisions: many(quotationRevisions),
   approvals: many(quotationApprovals)
+}));
+var cmsSiteConfig = pgTable("cms_site_config", {
+  id: serial("id").primaryKey(),
+  configKey: text("config_key").notNull().unique(),
+  // 'draft' | 'published'
+  payloadJson: text("payload_json").notNull(),
+  updatedByUid: text("updated_by_uid"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull()
+});
+var cmsSections = pgTable("cms_sections", {
+  id: serial("id").primaryKey(),
+  slug: text("slug").notNull(),
+  eyebrow: text("eyebrow").notNull().default(""),
+  title: text("title").notNull(),
+  subtitle: text("subtitle").notNull().default(""),
+  body: text("body").notNull().default(""),
+  sectionType: text("section_type").notNull().default("custom"),
+  // hero|banner|text|cards|gallery|process|gis|ai|contact|custom
+  navLabel: text("nav_label").notNull().default(""),
+  showInNav: boolean("show_in_nav").notNull().default(false),
+  visible: boolean("visible").notNull().default(true),
+  status: text("status").notNull().default("published"),
+  // draft | published
+  sortOrder: integer("sort_order").notNull().default(0),
+  dataJson: text("data_json"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull()
+});
+var cmsRevisions = pgTable("cms_revisions", {
+  id: serial("id").primaryKey(),
+  actorUid: text("actor_uid").notNull(),
+  actorEmail: text("actor_email"),
+  action: text("action").notNull(),
+  summary: text("summary").notNull(),
+  snapshotJson: text("snapshot_json").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull()
+});
+var galleryCategories = pgTable("gallery_categories", {
+  id: serial("id").primaryKey(),
+  slug: text("slug").notNull().unique(),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  visible: boolean("visible").notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at").defaultNow().notNull()
+});
+var galleryImages = pgTable(
+  "gallery_images",
+  {
+    id: serial("id").primaryKey(),
+    categoryId: integer("category_id").references(() => galleryCategories.id, { onDelete: "cascade" }).notNull(),
+    projectTitle: text("project_title").notNull(),
+    projectName: text("project_name").notNull().default(""),
+    caption: text("caption").notNull().default(""),
+    location: text("location").notNull().default("Daund, Pune"),
+    surveyType: text("survey_type").notNull().default(""),
+    dateOfWork: text("date_of_work").notNull().default(""),
+    equipmentUsed: text("equipment_used").notNull().default(""),
+    additionalInfo: text("additional_info").notNull().default(""),
+    focalPosition: text("focal_position").notNull().default("center"),
+    assignedSections: text("assigned_sections").notNull().default('["gallery"]'),
+    mimeType: text("mime_type").notNull().default("image/jpeg"),
+    sizeBytes: integer("size_bytes").notNull().default(0),
+    width: integer("width"),
+    height: integer("height"),
+    imageUrl: text("image_url"),
+    dataBase64: text("data_base64"),
+    isCover: boolean("is_cover").notNull().default(false),
+    isDemo: boolean("is_demo").notNull().default(false),
+    visible: boolean("visible").notNull().default(true),
+    status: text("status").notNull().default("published"),
+    // draft | published
+    sortOrder: integer("sort_order").notNull().default(0),
+    createdAt: timestamp("created_at").defaultNow().notNull()
+  },
+  (table) => [
+    index("idx_gallery_images_cat").on(table.categoryId),
+    index("idx_gallery_images_vis_status").on(table.visible, table.status),
+    index("idx_gallery_images_sort").on(table.sortOrder, table.id)
+  ]
+);
+var processSteps = pgTable("process_steps", {
+  id: serial("id").primaryKey(),
+  stepNumber: integer("step_number").notNull(),
+  title: text("title").notNull(),
+  subtitle: text("subtitle").notNull().default(""),
+  caption: text("caption").notNull().default(""),
+  detail: text("detail").notNull().default(""),
+  imageUrl: text("image_url"),
+  dataBase64: text("data_base64"),
+  mimeType: text("mime_type"),
+  isDemo: boolean("is_demo").notNull().default(true),
+  visible: boolean("visible").notNull().default(true),
+  sortOrder: integer("sort_order").notNull().default(0),
+  updatedAt: timestamp("updated_at").defaultNow().notNull()
+});
+var surveyDocumentAnalyses = pgTable("survey_document_analyses", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+  uploadedByUid: text("uploaded_by_uid").notNull(),
+  fileName: text("file_name").notNull(),
+  mimeType: text("mime_type").notNull(),
+  sizeBytes: integer("size_bytes").notNull().default(0),
+  overviewJson: text("overview_json").notNull(),
+  boundaryConditionsJson: text("boundary_conditions_json").notNull(),
+  featuresJson: text("features_json").notNull(),
+  observationsJson: text("observations_json").notNull(),
+  missingInfoJson: text("missing_info_json").notNull(),
+  nextStepsJson: text("next_steps_json").notNull(),
+  disclaimer: text("disclaimer").notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull()
+});
+var equipmentModels = pgTable("equipment_models", {
+  id: serial("id").primaryKey(),
+  instrument: text("instrument").notNull().unique(),
+  // 'leica' | 'trimble'
+  filename: text("filename").notNull(),
+  format: text("format").notNull(),
+  // 'glb' | 'gltf'
+  mimeType: text("mime_type").notNull(),
+  sizeBytes: integer("size_bytes").notNull(),
+  dataBase64: text("data_base64").notNull(),
+  uploadedByUid: text("uploaded_by_uid"),
+  updatedAt: timestamp("updated_at").defaultNow().notNull()
+});
+var galleryCategoriesRelations = relations(galleryCategories, ({ many }) => ({
+  images: many(galleryImages)
+}));
+var galleryImagesRelations = relations(galleryImages, ({ one }) => ({
+  category: one(galleryCategories, {
+    fields: [galleryImages.categoryId],
+    references: [galleryCategories.id]
+  })
 }));
 
 // src/db/index.ts
@@ -2276,8 +2428,8 @@ async function buildKnowledgeSnapshot() {
   const companySummary = [
     `Company: ${co?.companyName || "S.R. Associates"} \u2014 ${co?.tagline || "From Field to Drawing"}`,
     `Owner & Contact: ${co?.ownerName || "Amir Mulani"} | Phone: ${co?.phone || "+91 99757 65600"} | Email: ${co?.email || "srassociatesdaund@gmail.com"}`,
-    `Office: ${co?.address || "Roshan Manzil, Patil Chowk, Lingali, Daund, Pune 413801, Maharashtra"}`,
-    `Service Area: ${co?.serviceArea || "Daund, Baramati, Indapur, Shirur, Pune District & Maharashtra"}`,
+    `Office: ${co?.address || "Ganesh Peth, Pune, Maharashtra, 411002"}`,
+    `Service Area: ${co?.serviceArea || "Pune, Daund, Baramati, Indapur, Shirur & Maharashtra"}`,
     `Working Hours: ${openHoursStr}`,
     `Team: ${teamStr}`,
     `Notice: ${co?.disclaimer || "Private surveys provide technical mapping/measurement and do not replace official TILR / Bhumi Abhilekh surveys."}`
@@ -2546,7 +2698,15 @@ function buildAgentSystemPrompt(params) {
     document: "ROLE: Document Agent for S.R. Associates. Summarize attached or referenced documents (7/12 extracts, property cards, PDFs, drawings, photos, spreadsheets), extract key fields, and highlight missing documents (e.g., 7/12 extract, approved layout/GFC, datum note). Mark technical readings for human review.",
     project_manager: "ROLE: Project Manager Agent for S.R. Associates. Summarize project progress, 9-step workflow milestones, scheduled dates, and surveyor/equipment assignments using ONLY the Authorized Project Context below. If no verified project context is loaded, guide the user cleanly to sign in OR enter their Request Reference ID + Mobile/Email in the Client Portal."
   };
-  const langDirective = params.language === "mr" ? "LANGUAGE REQUIREMENT: Write your entire response in natural Marathi (\u092E\u0930\u093E\u0920\u0940), keeping technical terms (Total Station, GNSS/RTK, Trimble GPS R12i, Leica TS16, GeoJSON, KML, 7/12, TILR, CAD/DXF), phone numbers, project IDs, and coordinates in English/digits." : params.language === "hi" ? "LANGUAGE REQUIREMENT: Write your entire response in natural Hindi (\u0939\u093F\u0928\u094D\u0926\u0940), keeping technical terms (Total Station, GNSS/RTK, Trimble GPS R12i, Leica TS16, GeoJSON, KML, 7/12, TILR, CAD/DXF), phone numbers, project IDs, and coordinates in English/digits." : "LANGUAGE REQUIREMENT: Respond in clear, concise, professional English.";
+  const langDirective = params.language === "mr" ? [
+    "LANGUAGE REQUIREMENT (CRITICAL): Generate your ENTIRE response directly in natural, everyday Marathi (\u092E\u0930\u093E\u0920\u0940) suitable for clients in Maharashtra \u2014 do NOT write in English first and do NOT do literal word-for-word translation.",
+    'Use short, clear sentences, plain Marathi headings ending with a colon (e.g. "\u0938\u093E\u0930\u093E\u0902\u0936:", "\u092A\u0941\u0922\u0940\u0932 \u092A\u093E\u092F\u0931\u094D\u092F\u093E:", "\u0906\u0935\u0936\u094D\u092F\u0915 \u0915\u093E\u0917\u0926\u092A\u0924\u094D\u0930\u0947:"), numbered steps (1. 2. 3.), and practical land-surveying examples (like a 20 guntha farm plot or boundary demarcation in Daund/Pune).',
+    "Keep standard technical terms, equipment names, codes, numbers, phone numbers, and coordinates in English/digits: Leica, Trimble, GNSS, GPS, RTK, Total Station, GIS, Auto Level, GeoJSON, KML, 7/12, TILR, CAD/DXF, TS16, R12i, +91 99757 65600."
+  ].join(" ") : params.language === "hi" ? [
+    "LANGUAGE REQUIREMENT (CRITICAL): Generate your ENTIRE response directly in natural, easy-to-understand Hindi (\u0939\u093F\u0928\u094D\u0926\u0940) suitable for clients in India \u2014 do NOT write in English first and do NOT do literal word-for-word translation.",
+    'Use short, clear sentences, plain Hindi headings ending with a colon (e.g. "\u0938\u093E\u0930\u093E\u0902\u0936:", "\u0905\u0917\u0932\u0947 \u0915\u0926\u092E:", "\u0906\u0935\u0936\u094D\u092F\u0915 \u0926\u0938\u094D\u0924\u093E\u0935\u0947\u091C\u093C:"), numbered steps (1. 2. 3.), and practical land-surveying examples (like a 20 guntha plot boundary survey or layout marking).',
+    "Keep standard technical terms, equipment names, codes, numbers, phone numbers, and coordinates in English/digits: Leica, Trimble, GNSS, GPS, RTK, Total Station, GIS, Auto Level, GeoJSON, KML, 7/12, TILR, CAD/DXF, TS16, R12i, +91 99757 65600."
+  ].join(" ") : "LANGUAGE REQUIREMENT: Generate your response in clear, simple, concise English (friendly for Indian clients). Use short sentences, plain section headings ending with a colon, numbered steps, and practical land-surveying examples where helpful.";
   return [
     roleGuides[params.primary],
     params.secondary ? `MULTI-AGENT COORDINATION: Also address the ${AGENT_LABELS[params.secondary]} dimension cleanly in this unified response.${params.secondaryBrief ? `
@@ -2567,7 +2727,7 @@ ${params.authorizedProjectContext}` : "--- SECTION 4: AUTHORIZED PROJECT CONTEXT
     `Caller Role: ${params.userRole || "guest"}`,
     params.customInstructions ? `Admin Agent Instructions:
 ${params.customInstructions}` : "",
-    "Formatting: Use concise bullet points, bold section headers, and markdown tables for comparisons/estimates where helpful. Ask only essential follow-up questions."
+    'OUTPUT FORMATTING RULES (STRICT): Start directly with a concise answer or plain section heading ending with a colon (e.g. "Summary:" or "Next Steps:"). Do NOT output raw markdown symbols such as **bold**, __underline__, #, ##, ###, ``` code fences, or raw JSON. Keep bullet points short and scannable (2-5 items using "- "), use numbered lists (1. 2. 3.) for steps, and keep answers concise without fluff. Ask only essential follow-up questions.'
   ].filter(Boolean).join("\n\n");
 }
 function isTransientUpstreamError(err) {
@@ -2677,7 +2837,7 @@ function registerSurveyGptRoutes(app, checkRateLimit2) {
     const ai = getSharedGeminiClient();
     if (!ai) {
       res.status(503).json({
-        error: "SurveyGPT is currently unavailable because GEMINI_API_KEY is not configured in server secrets."
+        error: "SurveyX AI is currently unavailable because GEMINI_API_KEY is not configured in server secrets."
       });
       return;
     }
@@ -2951,7 +3111,7 @@ data: ${JSON.stringify({
             res.write(
               `event: error
 data: ${JSON.stringify({
-                error: "SurveyGPT took too long to finish streaming. Please retry."
+                error: "SurveyX AI took too long to finish streaming. Please retry."
               })}
 
 `
@@ -2981,7 +3141,7 @@ data: ${JSON.stringify({ text: delta })}
             res.write(
               `event: error
 data: ${JSON.stringify({
-                error: "SurveyGPT returned an empty response. Please rephrase and try again."
+                error: "SurveyX AI returned an empty response. Please rephrase and try again."
               })}
 
 `
@@ -3033,7 +3193,7 @@ data: ${JSON.stringify({
           res.write(
             `event: error
 data: ${JSON.stringify({
-              error: `SurveyGPT error: ${msg.slice(0, 260)}`
+              error: `SurveyX AI error: ${msg.slice(0, 260)}`
             })}
 
 `
@@ -3063,7 +3223,7 @@ data: ${JSON.stringify({
             )
           );
           const reply = (interaction.output_text || "").trim();
-          if (!reply) throw new Error("SurveyGPT returned an empty response.");
+          if (!reply) throw new Error("SurveyX AI returned an empty response.");
           const entry = {
             agentId: chosenAgent,
             agentLabel: AGENT_LABELS[chosenAgent],
@@ -3110,7 +3270,7 @@ data: ${JSON.stringify({
       }).catch(() => void 0);
       const status = msg.includes("TIMEOUT") ? 504 : msg.includes("429") || msg.includes("RESOURCE_EXHAUSTED") ? 429 : msg.includes("API_KEY") || msg.includes("403") ? 403 : 502;
       res.status(status).json({
-        error: `SurveyGPT error: ${msg.slice(0, 280)}`
+        error: `SurveyX AI error: ${msg.slice(0, 280)}`
       });
     }
   });
@@ -3160,7 +3320,23 @@ function registerOperationsRoutes(app) {
         db.select().from(servicePricing).where(eq6(servicePricing.active, true)),
         db.select().from(companySettings).where(eq6(companySettings.key, "global")).limit(1),
         db.select().from(businessHours).orderBy(businessHours.dayOfWeek),
-        db.select({ id: teamMembers.id, name: teamMembers.name, roleTitle: teamMembers.roleTitle, phone: teamMembers.phone, specialization: teamMembers.specialization }).from(teamMembers).where(eq6(teamMembers.active, true)),
+        db.select({
+          id: teamMembers.id,
+          name: teamMembers.name,
+          roleTitle: teamMembers.roleTitle,
+          phone: teamMembers.phone,
+          email: teamMembers.email,
+          specialization: teamMembers.specialization,
+          photoData: teamMembers.photoData,
+          photoMime: teamMembers.photoMime,
+          shortBio: teamMembers.shortBio,
+          qualification: teamMembers.qualification,
+          experience: teamMembers.experience,
+          expertise: teamMembers.expertise,
+          responsibilities: teamMembers.responsibilities,
+          detailedBio: teamMembers.detailedBio,
+          sortOrder: teamMembers.sortOrder
+        }).from(teamMembers).where(eq6(teamMembers.active, true)).orderBy(teamMembers.sortOrder, teamMembers.id),
         db.select({ id: surveyEquipment.id, code: surveyEquipment.code, name: surveyEquipment.name, model: surveyEquipment.model, category: surveyEquipment.category, status: surveyEquipment.status, notes: surveyEquipment.notes }).from(surveyEquipment)
       ]);
       res.json({
@@ -3174,6 +3350,67 @@ function registerOperationsRoutes(app) {
     } catch (err) {
       console.error("Public services error:", err);
       res.status(500).json({ error: "Could not load public services." });
+    }
+  });
+  app.get("/api/public/team", async (_req, res) => {
+    try {
+      const rows = await db.select({
+        id: teamMembers.id,
+        name: teamMembers.name,
+        roleTitle: teamMembers.roleTitle,
+        phone: teamMembers.phone,
+        email: teamMembers.email,
+        specialization: teamMembers.specialization,
+        photoData: teamMembers.photoData,
+        photoMime: teamMembers.photoMime,
+        shortBio: teamMembers.shortBio,
+        qualification: teamMembers.qualification,
+        experience: teamMembers.experience,
+        expertise: teamMembers.expertise,
+        responsibilities: teamMembers.responsibilities,
+        detailedBio: teamMembers.detailedBio,
+        sortOrder: teamMembers.sortOrder,
+        updatedAt: teamMembers.updatedAt
+      }).from(teamMembers).where(eq6(teamMembers.active, true)).orderBy(teamMembers.sortOrder, teamMembers.id);
+      res.json({ team: rows });
+    } catch (err) {
+      console.error("Public team error:", err);
+      res.status(500).json({ error: "Could not load team profiles." });
+    }
+  });
+  app.get("/api/public/team/:id", async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id) || id <= 0) {
+        res.status(400).json({ error: "Invalid team member ID." });
+        return;
+      }
+      const rows = await db.select({
+        id: teamMembers.id,
+        name: teamMembers.name,
+        roleTitle: teamMembers.roleTitle,
+        phone: teamMembers.phone,
+        email: teamMembers.email,
+        specialization: teamMembers.specialization,
+        photoData: teamMembers.photoData,
+        photoMime: teamMembers.photoMime,
+        shortBio: teamMembers.shortBio,
+        qualification: teamMembers.qualification,
+        experience: teamMembers.experience,
+        expertise: teamMembers.expertise,
+        responsibilities: teamMembers.responsibilities,
+        detailedBio: teamMembers.detailedBio,
+        sortOrder: teamMembers.sortOrder,
+        updatedAt: teamMembers.updatedAt
+      }).from(teamMembers).where(and4(eq6(teamMembers.id, id), eq6(teamMembers.active, true))).limit(1);
+      if (rows.length === 0) {
+        res.status(404).json({ error: "Team member not found." });
+        return;
+      }
+      res.json({ member: rows[0] });
+    } catch (err) {
+      console.error("Public team member error:", err);
+      res.status(500).json({ error: "Could not load team member profile." });
     }
   });
   app.post("/api/public/lookup", async (req, res) => {
@@ -4239,40 +4476,179 @@ function registerOperationsRoutes(app) {
     await db.update(surveyEquipment).set({ status: "in_field", updatedAt: /* @__PURE__ */ new Date() }).where(eq6(surveyEquipment.id, b.equipmentId));
     res.status(201).json({ assignment: inserted[0] });
   });
+  const sanitizeTeamPhoto = (photoData, photoMime) => {
+    if (photoData === null || photoData === "") {
+      return { ok: true, data: null, mime: null };
+    }
+    if (!photoData) {
+      return { ok: true, data: null, mime: null };
+    }
+    const allowedMimes = /* @__PURE__ */ new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
+    let mime = (photoMime || "").toLowerCase();
+    let payload = photoData.trim();
+    const dataUrlMatch = payload.match(/^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/i);
+    if (dataUrlMatch) {
+      mime = dataUrlMatch[1].toLowerCase() === "image/jpg" ? "image/jpeg" : dataUrlMatch[1].toLowerCase();
+      payload = `data:${mime};base64,${dataUrlMatch[2].replace(/\s+/g, "")}`;
+    } else if (/^\/(?:images|assets)\//.test(payload)) {
+      return { ok: true, data: payload.slice(0, 500), mime: mime || "image/jpeg" };
+    } else {
+      return { ok: false, error: "Photo must be a valid JPG, PNG, or WebP image." };
+    }
+    if (!allowedMimes.has(mime)) {
+      return { ok: false, error: "Only JPG, PNG, and WebP photos are supported." };
+    }
+    if (payload.length > 36e5) {
+      return { ok: false, error: "Photo exceeds maximum allowed size (2.5 MB)." };
+    }
+    return { ok: true, data: payload, mime };
+  };
   app.get("/api/admin/team", requireRole(PRIVILEGED_ROLES), async (_req, res) => {
-    const rows = await db.select().from(teamMembers).orderBy(teamMembers.id);
+    const rows = await db.select().from(teamMembers).orderBy(teamMembers.sortOrder, teamMembers.id);
     res.json({ team: rows });
   });
   app.post("/api/admin/team", requireRole(PRIVILEGED_ROLES), async (req, res) => {
-    const b = req.body;
-    if (b.id) {
-      const updated = await db.update(teamMembers).set({
-        ...b.name ? { name: b.name } : {},
-        ...b.roleTitle ? { roleTitle: b.roleTitle } : {},
-        ...b.phone ? { phone: b.phone } : {},
-        ...b.email !== void 0 ? { email: b.email } : {},
-        ...b.specialization !== void 0 ? { specialization: b.specialization } : {},
-        ...typeof b.active === "boolean" ? { active: b.active } : {},
-        updatedAt: /* @__PURE__ */ new Date()
-      }).where(eq6(teamMembers.id, b.id)).returning();
+    try {
+      const b = req.body;
+      if (b.id) {
+        const patch = { updatedAt: /* @__PURE__ */ new Date() };
+        if (b.name !== void 0 && b.name.trim()) patch.name = b.name.trim().slice(0, 120);
+        if (b.roleTitle !== void 0 && b.roleTitle.trim()) patch.roleTitle = b.roleTitle.trim().slice(0, 100);
+        if (b.phone !== void 0) patch.phone = b.phone.trim().slice(0, 30);
+        if (b.email !== void 0) patch.email = b.email ? b.email.trim().slice(0, 160) : null;
+        if (b.specialization !== void 0) patch.specialization = b.specialization ? b.specialization.trim().slice(0, 240) : null;
+        if (b.shortBio !== void 0) patch.shortBio = String(b.shortBio).slice(0, 400);
+        if (b.qualification !== void 0) patch.qualification = String(b.qualification).slice(0, 300);
+        if (b.experience !== void 0) patch.experience = String(b.experience).slice(0, 300);
+        if (b.expertise !== void 0) patch.expertise = String(b.expertise).slice(0, 1e3);
+        if (b.responsibilities !== void 0) patch.responsibilities = String(b.responsibilities).slice(0, 1500);
+        if (b.detailedBio !== void 0) patch.detailedBio = String(b.detailedBio).slice(0, 3e3);
+        if (typeof b.sortOrder === "number" && Number.isFinite(b.sortOrder)) patch.sortOrder = Math.round(b.sortOrder);
+        if (typeof b.active === "boolean") patch.active = b.active;
+        if (b.removePhoto) {
+          patch.photoData = null;
+          patch.photoMime = null;
+        } else if (b.photoData !== void 0) {
+          const checked = sanitizeTeamPhoto(b.photoData, b.photoMime);
+          if (!checked.ok) {
+            res.status(400).json({ error: checked.error });
+            return;
+          }
+          patch.photoData = checked.data;
+          patch.photoMime = checked.mime;
+        }
+        const updated = await db.update(teamMembers).set(patch).where(eq6(teamMembers.id, Number(b.id))).returning();
+        if (updated.length === 0) {
+          res.status(404).json({ error: "Team member not found." });
+          return;
+        }
+        invalidateSurveyGptCache();
+        res.json({ member: updated[0], message: "Updated Successfully" });
+        return;
+      }
+      if (!b.name || !b.name.trim()) {
+        res.status(400).json({ error: "Team member name is required." });
+        return;
+      }
+      let photoData = null;
+      let photoMime = null;
+      if (b.photoData) {
+        const checked = sanitizeTeamPhoto(b.photoData, b.photoMime);
+        if (!checked.ok) {
+          res.status(400).json({ error: checked.error });
+          return;
+        }
+        photoData = checked.data;
+        photoMime = checked.mime;
+      }
+      const inserted = await db.insert(teamMembers).values({
+        name: b.name.trim().slice(0, 120),
+        roleTitle: (b.roleTitle || "Field Surveyor").trim().slice(0, 100),
+        phone: (b.phone || "").trim().slice(0, 30),
+        email: b.email ? b.email.trim().slice(0, 160) : null,
+        specialization: b.specialization ? b.specialization.trim().slice(0, 240) : null,
+        photoData,
+        photoMime,
+        shortBio: String(b.shortBio || "").slice(0, 400),
+        qualification: String(b.qualification || "").slice(0, 300),
+        experience: String(b.experience || "").slice(0, 300),
+        expertise: String(b.expertise || "").slice(0, 1e3),
+        responsibilities: String(b.responsibilities || "").slice(0, 1500),
+        detailedBio: String(b.detailedBio || "").slice(0, 3e3),
+        sortOrder: typeof b.sortOrder === "number" && Number.isFinite(b.sortOrder) ? Math.round(b.sortOrder) : 0,
+        active: typeof b.active === "boolean" ? b.active : true
+      }).returning();
       invalidateSurveyGptCache();
-      res.json({ member: updated[0] });
-      return;
+      res.status(201).json({ member: inserted[0], message: "Updated Successfully" });
+    } catch (err) {
+      console.error("Admin team save error:", err);
+      res.status(500).json({ error: "Failed to save team member." });
     }
-    if (!b.name || !b.phone) {
-      res.status(400).json({ error: "Name and phone are required." });
-      return;
+  });
+  app.patch("/api/admin/team/:id", requireRole(PRIVILEGED_ROLES), async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id) || id <= 0) {
+        res.status(400).json({ error: "Invalid team member ID." });
+        return;
+      }
+      const b = req.body;
+      const patch = { updatedAt: /* @__PURE__ */ new Date() };
+      if (b.name !== void 0 && b.name.trim()) patch.name = b.name.trim().slice(0, 120);
+      if (b.roleTitle !== void 0 && b.roleTitle.trim()) patch.roleTitle = b.roleTitle.trim().slice(0, 100);
+      if (b.phone !== void 0) patch.phone = b.phone.trim().slice(0, 30);
+      if (b.email !== void 0) patch.email = b.email ? b.email.trim().slice(0, 160) : null;
+      if (b.specialization !== void 0) patch.specialization = b.specialization ? b.specialization.trim().slice(0, 240) : null;
+      if (b.shortBio !== void 0) patch.shortBio = String(b.shortBio).slice(0, 400);
+      if (b.qualification !== void 0) patch.qualification = String(b.qualification).slice(0, 300);
+      if (b.experience !== void 0) patch.experience = String(b.experience).slice(0, 300);
+      if (b.expertise !== void 0) patch.expertise = String(b.expertise).slice(0, 1e3);
+      if (b.responsibilities !== void 0) patch.responsibilities = String(b.responsibilities).slice(0, 1500);
+      if (b.detailedBio !== void 0) patch.detailedBio = String(b.detailedBio).slice(0, 3e3);
+      if (typeof b.sortOrder === "number" && Number.isFinite(b.sortOrder)) patch.sortOrder = Math.round(b.sortOrder);
+      if (typeof b.active === "boolean") patch.active = b.active;
+      if (b.removePhoto) {
+        patch.photoData = null;
+        patch.photoMime = null;
+      } else if (b.photoData !== void 0) {
+        const checked = sanitizeTeamPhoto(b.photoData, b.photoMime);
+        if (!checked.ok) {
+          res.status(400).json({ error: checked.error });
+          return;
+        }
+        patch.photoData = checked.data;
+        patch.photoMime = checked.mime;
+      }
+      const updated = await db.update(teamMembers).set(patch).where(eq6(teamMembers.id, id)).returning();
+      if (updated.length === 0) {
+        res.status(404).json({ error: "Team member not found." });
+        return;
+      }
+      invalidateSurveyGptCache();
+      res.json({ member: updated[0], message: "Updated Successfully" });
+    } catch (err) {
+      console.error("Admin team patch error:", err);
+      res.status(500).json({ error: "Failed to update team member." });
     }
-    const inserted = await db.insert(teamMembers).values({
-      name: b.name.slice(0, 120),
-      roleTitle: (b.roleTitle || "Field Surveyor").slice(0, 80),
-      phone: b.phone.slice(0, 30),
-      email: b.email || null,
-      specialization: b.specialization || null,
-      active: true
-    }).returning();
-    invalidateSurveyGptCache();
-    res.status(201).json({ member: inserted[0] });
+  });
+  app.delete("/api/admin/team/:id", requireRole(PRIVILEGED_ROLES), async (req, res) => {
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id) || id <= 0) {
+        res.status(400).json({ error: "Invalid team member ID." });
+        return;
+      }
+      const deleted = await db.delete(teamMembers).where(eq6(teamMembers.id, id)).returning({ id: teamMembers.id });
+      if (deleted.length === 0) {
+        res.status(404).json({ error: "Team member not found." });
+        return;
+      }
+      invalidateSurveyGptCache();
+      res.json({ ok: true, id, message: "Updated Successfully" });
+    } catch (err) {
+      console.error("Admin team delete error:", err);
+      res.status(500).json({ error: "Failed to delete team member." });
+    }
   });
   app.get("/api/projects/:id/map", requireSession, async (req, res) => {
     const id = Number(req.params.id);
@@ -4581,7 +4957,7 @@ function registerOperationsRoutes(app) {
       phone: String(b.phone || "+91 99757 65600").slice(0, 40),
       email: String(b.email || "srassociatesdaund@gmail.com").slice(0, 160),
       directEmail: typeof b.directEmail === "string" ? b.directEmail.slice(0, 160) : "amirmulani82@gmail.com",
-      address: String(b.address || "Daund, Pune 413801").slice(0, 300),
+      address: String(b.address || "Ganesh Peth, Pune, Maharashtra, 411002").slice(0, 300),
       serviceArea: typeof b.serviceArea === "string" ? b.serviceArea.slice(0, 240) : null,
       workingHours: String(b.workingHours || "Mon-Sun 9:00 AM - 6:00 PM").slice(0, 160),
       disclaimer: String(b.disclaimer || "").slice(0, 800),
@@ -4594,7 +4970,7 @@ function registerOperationsRoutes(app) {
         ownerName: String(b.ownerName || "Amir Mulani").slice(0, 100),
         phone: String(b.phone || "+91 99757 65600").slice(0, 40),
         email: String(b.email || "srassociatesdaund@gmail.com").slice(0, 160),
-        address: String(b.address || "Daund, Pune 413801").slice(0, 300),
+        address: String(b.address || "Ganesh Peth, Pune, Maharashtra, 411002").slice(0, 300),
         workingHours: String(b.workingHours || "Mon-Sun 9:00 AM - 6:00 PM").slice(0, 160),
         disclaimer: String(b.disclaimer || "").slice(0, 800),
         updatedByUid: req.sqlUser.uid,
@@ -4846,6 +5222,1693 @@ function registerOperationsRoutes(app) {
   });
 }
 
+// src/server/routes-cms.ts
+import crypto5 from "node:crypto";
+import express from "express";
+import { asc, desc as desc4, eq as eq7 } from "drizzle-orm";
+var DEFAULT_CMS_SITE_CONFIG = {
+  heroEyebrow: "GANESH PETH, PUNE \xB7 MAHARASHTRA \xB7 PRIVATE LAND SURVEYORS",
+  heroHeadline: "Precision Land Surveying. From Field to Verified Drawing.",
+  heroSubheadline: "Boundary demarcation, contour mapping, layout marking, road & canal levelling, and GIS deliverables executed with Trimble GPS R12i GNSS/RTK and Leica Total Station 16.",
+  heroPrimaryCta: "Get a Free Quote",
+  heroSecondaryCta: "Explore Our Work",
+  heroMetaNote: "Amir Mulani & Team \xB7 Ganesh Peth, Pune, Maharashtra, 411002 \xB7 Mon\u2013Sun 9 AM \u2013 6 PM",
+  heroImage: "/assets/aistudio/ts10_1f19a925.jpg",
+  heroSecondaryImage: "/assets/aistudio/rover_0f531264.jpg",
+  galleryTitle: "Explore Our Surveying Work",
+  gallerySubtitle: "Discover how precision, technology, and expertise come together in every surveying project.",
+  processTitle: "How Our Surveying Process Works",
+  processSubtitle: "Every survey follows a disciplined five-step engineering sequence from document verification to signed CAD/GIS delivery.",
+  gisTitle: "Interactive Survey Map Explorer",
+  gisSubtitle: "Search villages, talukas, or landmarks across Maharashtra, place precise site location pins, read WGS84 coordinates, and inspect GeoJSON, KML, KMZ, CSV, or XLSX surveying files.",
+  surveyGptTitle: "SurveyX AI \u2014 Specialist Surveying AI & Site Document Analyzer",
+  surveyGptEnabled: true,
+  primaryAccent: "#168BFF",
+  secondaryAccent: "#00C8FF",
+  whatsappVisible: true,
+  whatsappNumber: "919975765600",
+  whatsappLabel: "Chat with us",
+  whatsappPrefill: "Hello S.R. Associates, I need a land survey. My location is: ",
+  navVisibility: {
+    portal: true,
+    gis: true,
+    surveyGpt: true,
+    services: true,
+    instrumentLab: true,
+    tools: true,
+    projects: true,
+    about: true,
+    contact: true
+  },
+  navLabels: {}
+};
+var SEED_GALLERY_CATEGORIES = [
+  {
+    slug: "total-station-survey",
+    title: "Total Station Survey",
+    description: "High-precision optical angular and distance measurement for boundary traversing, prism observations, and pinpoint stakeout.",
+    sortOrder: 1
+  },
+  {
+    slug: "gnss-gps-survey",
+    title: "GNSS / GPS Survey",
+    description: "Centimeter-accurate Trimble R12i GNSS/RTK and DGPS satellite positioning, control network setup, and rapid terrain capture.",
+    sortOrder: 2
+  },
+  {
+    slug: "topographic-survey",
+    title: "Topographic Survey",
+    description: "Detailed elevation spot levels, contour generation, drainage slopes, and natural or built-feature terrain mapping.",
+    sortOrder: 3
+  },
+  {
+    slug: "boundary-survey",
+    title: "Land and Boundary Survey",
+    description: "Verified acre, guntha, and hectare land measurement, corner pegging, plot demarcation, and 7/12 layout checks.",
+    sortOrder: 4
+  },
+  {
+    slug: "construction-survey",
+    title: "Construction Survey",
+    description: "Column centerline marking, plinth level transfer, structural grid alignment, and road or canal earthwork levels.",
+    sortOrder: 5
+  },
+  {
+    slug: "field-operations",
+    title: "Field Survey Operations",
+    description: "On-site S.R. Associates field crew deployments, instrument stationing, quality verification, and signed CAD/GIS delivery.",
+    sortOrder: 6
+  }
+];
+var ALLOWED_SECTION_PLACEMENTS = /* @__PURE__ */ new Set([
+  "homepage",
+  "about",
+  "projects",
+  "team",
+  "gallery",
+  "working_process",
+  "field_operations"
+]);
+function parseAssignedSections(raw) {
+  if (!raw) return ["gallery"];
+  try {
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      const cleaned = parsed.map((v) => String(v)).filter((v) => ALLOWED_SECTION_PLACEMENTS.has(v));
+      return cleaned.length > 0 ? Array.from(new Set(cleaned)) : [];
+    }
+  } catch {
+  }
+  return ["gallery"];
+}
+function normalizeAssignedSectionsInput(input) {
+  if (!Array.isArray(input)) return ["gallery"];
+  const cleaned = input.map((v) => String(v)).filter((v) => ALLOWED_SECTION_PLACEMENTS.has(v));
+  return Array.from(new Set(cleaned));
+}
+var SEED_PROCESS_STEPS = [
+  {
+    stepNumber: 1,
+    title: "Initial Consultation",
+    subtitle: "Scope, 7/12 Extract & Project Briefing",
+    caption: "Review parcel documents, purpose (boundary, contour, layout, or stakeout), and site access.",
+    detail: "Clients share village/taluka details, existing 7/12 Satbara or property cards, and required deliverables. S.R. Associates confirms the appropriate survey method and schedule.",
+    imageUrl: "/images/step-1-site-visit.jpg",
+    sortOrder: 1
+  },
+  {
+    stepNumber: 2,
+    title: "Site Inspection & Planning",
+    subtitle: "Reconnaissance & Control Network Setup",
+    caption: "Identify stable control benchmarks, sky visibility for GNSS/RTK, and prism sightlines.",
+    detail: "Field surveyors inspect site terrain, boundary witnesses, and vegetation density to select between Trimble GPS R12i GNSS/RTK base-rover control and Leica Total Station 16 traversing.",
+    imageUrl: "/images/step-2-setup.jpg",
+    sortOrder: 2
+  },
+  {
+    stepNumber: 3,
+    title: "Field Survey & Data Collection",
+    subtitle: "High-Precision Total Station & GNSS/RTK Observations",
+    caption: "Record boundary corners, spot elevations, road alignments, and existing structures.",
+    detail: "Surveyors capture coordinated N/E/Z points using calibrated optical EDM prisms and tilt-compensated RTK receivers with strict station backsight checks.",
+    imageUrl: "/images/step-3-measurement.jpg",
+    sortOrder: 3
+  },
+  {
+    stepNumber: 4,
+    title: "Data Processing & Analysis",
+    subtitle: "Traverse Adjustment, Contour Generation & Area Verification",
+    caption: "Clean raw field observations, verify closure accuracy, and draft CAD/GIS layers.",
+    detail: "Observed coordinates are downloaded, checked for closure tolerance, surfaced into 0.25m\u20131.0m contour intervals where applicable, and verified against reference extracts.",
+    imageUrl: "/images/step-4-processing.jpg",
+    sortOrder: 4
+  },
+  {
+    stepNumber: 5,
+    title: "Final Report & Delivery",
+    subtitle: "Verified Drawings, Area Statements & Client Walkthrough",
+    caption: "Deliver signed PDF plans, AutoCAD DXF/DWG, GeoJSON/KML layers, and portal archive.",
+    detail: "All completed drawings, coordinate tables, and summary reports undergo senior surveyor review before release via the Client Portal, email, and printed sheets.",
+    imageUrl: "/images/step-5-final-drawing.jpg",
+    sortOrder: 5
+  }
+];
+var SEED_SECTIONS = [
+  {
+    slug: "hero",
+    eyebrow: DEFAULT_CMS_SITE_CONFIG.heroEyebrow,
+    title: DEFAULT_CMS_SITE_CONFIG.heroHeadline,
+    subtitle: DEFAULT_CMS_SITE_CONFIG.heroSubheadline,
+    body: DEFAULT_CMS_SITE_CONFIG.heroMetaNote,
+    sectionType: "hero",
+    navLabel: "Overview",
+    showInNav: false,
+    visible: true,
+    status: "published",
+    sortOrder: 1
+  },
+  {
+    slug: "work-gallery",
+    eyebrow: "PORTFOLIO & FIELD WORK",
+    title: DEFAULT_CMS_SITE_CONFIG.galleryTitle,
+    subtitle: DEFAULT_CMS_SITE_CONFIG.gallerySubtitle,
+    body: "Browse surveying categories across boundary, topographical, contour, GNSS/RTK, Total Station, and GIS workflows.",
+    sectionType: "gallery",
+    navLabel: "Work Gallery",
+    showInNav: true,
+    visible: true,
+    status: "published",
+    sortOrder: 2
+  },
+  {
+    slug: "surveying-process",
+    eyebrow: "FIELD METHODOLOGY",
+    title: DEFAULT_CMS_SITE_CONFIG.processTitle,
+    subtitle: DEFAULT_CMS_SITE_CONFIG.processSubtitle,
+    body: "",
+    sectionType: "process",
+    navLabel: "Process",
+    showInNav: false,
+    visible: true,
+    status: "published",
+    sortOrder: 3
+  },
+  {
+    slug: "digital-platform",
+    eyebrow: "DIGITAL SURVEYING PLATFORM",
+    title: "From site request to verified GIS drawing \u2014 online.",
+    subtitle: "SurveyX AI, Client Portal, GIS Map Explorer, and Human-Verified Technical Reports.",
+    body: "",
+    sectionType: "platform",
+    navLabel: "Platform",
+    showInNav: false,
+    visible: true,
+    status: "published",
+    sortOrder: 4
+  },
+  {
+    slug: "capabilities",
+    eyebrow: "CORE CAPABILITIES",
+    title: "Survey Services, Instrument Lab & Area Tools",
+    subtitle: "Dedicated engineering workflows for landowners, builders, architects, and developers.",
+    body: "",
+    sectionType: "cards",
+    navLabel: "Capabilities",
+    showInNav: false,
+    visible: true,
+    status: "published",
+    sortOrder: 5
+  },
+  {
+    slug: "fleet-office",
+    eyebrow: "FIELD FLEET & DIRECT SUPPORT",
+    title: "Calibrated Instruments & Daund Field Crew",
+    subtitle: "Trimble GPS R12i, Leica Total Station 16, Digital Auto Level, and direct engineering consultation.",
+    body: "",
+    sectionType: "contact",
+    navLabel: "Office",
+    showInNav: false,
+    visible: true,
+    status: "published",
+    sortOrder: 6
+  }
+];
+var seedPromise = null;
+async function ensureCmsSeeded() {
+  if (!seedPromise) {
+    seedPromise = (async () => {
+      try {
+        const existingConfigs = await db.select().from(cmsSiteConfig).limit(2);
+        const existingKeys = new Set(existingConfigs.map((c) => c.configKey));
+        if (!existingKeys.has("published")) {
+          await db.insert(cmsSiteConfig).values({
+            configKey: "published",
+            payloadJson: JSON.stringify(DEFAULT_CMS_SITE_CONFIG),
+            updatedByUid: "system"
+          }).onConflictDoNothing({ target: cmsSiteConfig.configKey });
+        }
+        if (!existingKeys.has("draft")) {
+          await db.insert(cmsSiteConfig).values({
+            configKey: "draft",
+            payloadJson: JSON.stringify(DEFAULT_CMS_SITE_CONFIG),
+            updatedByUid: "system"
+          }).onConflictDoNothing({ target: cmsSiteConfig.configKey });
+        }
+        const existingSections = await db.select().from(cmsSections).limit(1);
+        if (existingSections.length === 0) {
+          await db.insert(cmsSections).values(SEED_SECTIONS);
+        }
+        const existingCats = await db.select().from(galleryCategories);
+        const existingBySlug = new Map(existingCats.map((c) => [c.slug, c]));
+        const missingCats = SEED_GALLERY_CATEGORIES.filter((c) => !existingBySlug.has(c.slug));
+        if (missingCats.length > 0) {
+          await db.insert(galleryCategories).values(missingCats);
+        }
+        for (const cat of SEED_GALLERY_CATEGORIES) {
+          const cur = existingBySlug.get(cat.slug);
+          if (cur && (cur.title !== cat.title || cur.description !== cat.description || cur.sortOrder !== cat.sortOrder || !cur.visible)) {
+            await db.update(galleryCategories).set({ title: cat.title, description: cat.description, sortOrder: cat.sortOrder, visible: true }).where(eq7(galleryCategories.id, cur.id));
+          }
+        }
+        const legacySlugs = [
+          "land-measurement",
+          "completed-projects",
+          "gis-mapping",
+          "topographical-survey",
+          "gps-dgps-survey",
+          "construction-site-survey",
+          "field-team-operations",
+          "contour-survey"
+        ];
+        for (const legacySlug of legacySlugs) {
+          const legacyRow = existingBySlug.get(legacySlug);
+          if (legacyRow && legacyRow.visible) {
+            const imgsInLegacy = await db.select({ id: galleryImages.id }).from(galleryImages).where(eq7(galleryImages.categoryId, legacyRow.id)).limit(1);
+            if (imgsInLegacy.length === 0) {
+              await db.update(galleryCategories).set({ visible: false }).where(eq7(galleryCategories.id, legacyRow.id));
+            }
+          }
+        }
+        await db.delete(galleryImages).where(eq7(galleryImages.isDemo, true));
+        const existingSteps = await db.select().from(processSteps).limit(1);
+        if (existingSteps.length === 0) {
+          await db.insert(processSteps).values(
+            SEED_PROCESS_STEPS.map((st) => ({
+              ...st,
+              mimeType: "image/jpeg",
+              isDemo: true,
+              visible: true
+            }))
+          );
+        }
+      } catch (err) {
+        console.error("CMS seed warning:", err);
+        seedPromise = null;
+      }
+    })();
+  }
+  return seedPromise;
+}
+var PRIMARY_GALLERY_SLUG_ORDER = {
+  "total-station-survey": 1,
+  "gnss-gps-survey": 2,
+  "topographic-survey": 3,
+  "boundary-survey": 4,
+  "construction-survey": 5,
+  "field-operations": 6
+};
+var LEGACY_GALLERY_SLUG_ALIAS = {
+  "topographical-survey": "topographic-survey",
+  "gps-dgps-survey": "gnss-gps-survey",
+  "construction-site-survey": "construction-survey",
+  "field-team-operations": "field-operations",
+  "contour-survey": "topographic-survey"
+};
+function dedupeAndOrderGalleryCategories(cats) {
+  const seenSlugs = /* @__PURE__ */ new Set();
+  return cats.map((row) => {
+    const canonical = LEGACY_GALLERY_SLUG_ALIAS[row.slug] || row.slug;
+    const isCanonical = row.slug === canonical;
+    return {
+      row,
+      canonicalSlug: canonical,
+      isCanonical,
+      order: PRIMARY_GALLERY_SLUG_ORDER[canonical] ?? 100 + row.sortOrder
+    };
+  }).sort((a, b) => {
+    if (a.order !== b.order) return a.order - b.order;
+    return a.isCanonical === b.isCanonical ? 0 : a.isCanonical ? -1 : 1;
+  }).filter((item) => {
+    if (seenSlugs.has(item.canonicalSlug)) return false;
+    seenSlugs.add(item.canonicalSlug);
+    return true;
+  }).map((item) => item.row);
+}
+function normalizeBrandCopy(text2) {
+  if (!text2) return "";
+  return text2.replace(/SurveyGPT(?:\s+AI)?/gi, "SurveyX AI");
+}
+function parseConfigJson(raw) {
+  if (!raw) return DEFAULT_CMS_SITE_CONFIG;
+  try {
+    const parsed = JSON.parse(raw);
+    const normalizedSurveyXTitle = parsed.surveyGptTitle ? normalizeBrandCopy(parsed.surveyGptTitle) : DEFAULT_CMS_SITE_CONFIG.surveyGptTitle;
+    return {
+      ...DEFAULT_CMS_SITE_CONFIG,
+      ...parsed,
+      surveyGptTitle: normalizedSurveyXTitle,
+      navVisibility: {
+        ...DEFAULT_CMS_SITE_CONFIG.navVisibility,
+        ...parsed.navVisibility || {}
+      },
+      navLabels: {
+        ...DEFAULT_CMS_SITE_CONFIG.navLabels,
+        ...parsed.navLabels || {}
+      }
+    };
+  } catch {
+    return DEFAULT_CMS_SITE_CONFIG;
+  }
+}
+function validateUploadedImageBuffer(base64Input, declaredMime) {
+  const cleanB64 = base64Input.replace(/^data:[^;]+;base64,/, "").trim();
+  if (!cleanB64) {
+    return { ok: false, error: "Empty image payload." };
+  }
+  let buf;
+  try {
+    buf = Buffer.from(cleanB64, "base64");
+  } catch {
+    return { ok: false, error: "Invalid base64 image encoding." };
+  }
+  if (buf.length < 16 || buf.length > 8 * 1024 * 1024) {
+    return { ok: false, error: "Image size must be between 16 bytes and 8 MB." };
+  }
+  const isJpeg = buf[0] === 255 && buf[1] === 216 && buf[2] === 255;
+  const isPng = buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71 && buf[4] === 13 && buf[5] === 10 && buf[6] === 26 && buf[7] === 10;
+  const isWebp = buf.subarray(0, 4).toString("ascii") === "RIFF" && buf.subarray(8, 12).toString("ascii") === "WEBP";
+  if (isJpeg) return { ok: true, buffer: buf, mimeType: "image/jpeg" };
+  if (isPng) return { ok: true, buffer: buf, mimeType: "image/png" };
+  if (isWebp) return { ok: true, buffer: buf, mimeType: "image/webp" };
+  return {
+    ok: false,
+    error: `Unsupported or unrecognized file signature (${declaredMime || "unknown"}). Upload valid JPG, PNG, or WebP images only.`
+  };
+}
+function validateSurveyDocumentBuffer(base64Input) {
+  const cleanB64 = base64Input.replace(/^data:[^;]+;base64,/, "").trim();
+  if (!cleanB64) {
+    return { ok: false, error: "No file content provided." };
+  }
+  let buf;
+  try {
+    buf = Buffer.from(cleanB64, "base64");
+  } catch {
+    return { ok: false, error: "Invalid file encoding." };
+  }
+  if (buf.length < 16 || buf.length > 10 * 1024 * 1024) {
+    return { ok: false, error: "Document size must be under 10 MB." };
+  }
+  const isJpeg = buf[0] === 255 && buf[1] === 216 && buf[2] === 255;
+  const isPng = buf[0] === 137 && buf[1] === 80 && buf[2] === 78 && buf[3] === 71 && buf[4] === 13 && buf[5] === 10 && buf[6] === 26 && buf[7] === 10;
+  const isPdf = buf.subarray(0, 5).toString("ascii") === "%PDF-";
+  if (isJpeg) return { ok: true, buffer: buf, mimeType: "image/jpeg" };
+  if (isPng) return { ok: true, buffer: buf, mimeType: "image/png" };
+  if (isPdf) return { ok: true, buffer: buf, mimeType: "application/pdf" };
+  return {
+    ok: false,
+    error: "Invalid file format. Please upload a genuine JPG, PNG, or PDF file."
+  };
+}
+async function saveRevisionSnapshot(actorUid, actorEmail, action, summary) {
+  try {
+    const [draftCfg, sectionsList, stepsList] = await Promise.all([
+      db.select().from(cmsSiteConfig).where(eq7(cmsSiteConfig.configKey, "draft")).limit(1),
+      db.select().from(cmsSections).orderBy(asc(cmsSections.sortOrder)),
+      db.select({
+        id: processSteps.id,
+        stepNumber: processSteps.stepNumber,
+        title: processSteps.title,
+        subtitle: processSteps.subtitle,
+        caption: processSteps.caption,
+        detail: processSteps.detail,
+        imageUrl: processSteps.imageUrl,
+        visible: processSteps.visible,
+        sortOrder: processSteps.sortOrder
+      }).from(processSteps).orderBy(asc(processSteps.sortOrder))
+    ]);
+    await db.insert(cmsRevisions).values({
+      actorUid,
+      actorEmail,
+      action,
+      summary,
+      snapshotJson: JSON.stringify({
+        config: parseConfigJson(draftCfg[0]?.payloadJson),
+        sections: sectionsList,
+        processSteps: stepsList
+      })
+    });
+  } catch (err) {
+    console.warn("CMS revision log skipped:", err);
+  }
+}
+function registerCmsRoutes(app, checkRateLimit2) {
+  app.get("/api/cms/public", async (req, res) => {
+    try {
+      await ensureCmsSeeded();
+      let wantDraft = false;
+      if (req.query.preview === "draft") {
+        const caller = await resolveUserFromRequest(req).catch(() => null);
+        if (caller && ADMIN_ROLES.has(caller.role)) {
+          wantDraft = true;
+        }
+      }
+      const [cfgRows, secRows] = await Promise.all([
+        db.select().from(cmsSiteConfig).where(eq7(cmsSiteConfig.configKey, wantDraft ? "draft" : "published")).limit(1),
+        db.select().from(cmsSections).orderBy(asc(cmsSections.sortOrder), asc(cmsSections.id))
+      ]);
+      const siteConfig = parseConfigJson(cfgRows[0]?.payloadJson);
+      const visibleSections = secRows.filter((s) => wantDraft ? s.visible : s.visible && s.status === "published").map((s) => ({
+        ...s,
+        subtitle: normalizeBrandCopy(s.subtitle)
+      }));
+      res.json({
+        previewMode: wantDraft ? "draft" : "published",
+        siteConfig,
+        sections: visibleSections
+      });
+    } catch (err) {
+      console.error("Public CMS load failed:", err);
+      res.json({
+        previewMode: "fallback",
+        siteConfig: DEFAULT_CMS_SITE_CONFIG,
+        sections: []
+      });
+    }
+  });
+  app.get("/api/gallery/public", async (req, res) => {
+    try {
+      await ensureCmsSeeded();
+      let wantDraft = false;
+      if (req.query.preview === "draft") {
+        const caller = await resolveUserFromRequest(req).catch(() => null);
+        if (caller && ADMIN_ROLES.has(caller.role)) wantDraft = true;
+      }
+      const [cats, imgs] = await Promise.all([
+        db.select().from(galleryCategories).where(eq7(galleryCategories.visible, true)).orderBy(asc(galleryCategories.sortOrder), asc(galleryCategories.id)),
+        db.select({
+          id: galleryImages.id,
+          categoryId: galleryImages.categoryId,
+          projectTitle: galleryImages.projectTitle,
+          projectName: galleryImages.projectName,
+          caption: galleryImages.caption,
+          location: galleryImages.location,
+          surveyType: galleryImages.surveyType,
+          dateOfWork: galleryImages.dateOfWork,
+          equipmentUsed: galleryImages.equipmentUsed,
+          additionalInfo: galleryImages.additionalInfo,
+          focalPosition: galleryImages.focalPosition,
+          assignedSections: galleryImages.assignedSections,
+          mimeType: galleryImages.mimeType,
+          sizeBytes: galleryImages.sizeBytes,
+          width: galleryImages.width,
+          height: galleryImages.height,
+          imageUrl: galleryImages.imageUrl,
+          hasBinary: galleryImages.dataBase64,
+          isCover: galleryImages.isCover,
+          isDemo: galleryImages.isDemo,
+          visible: galleryImages.visible,
+          status: galleryImages.status,
+          sortOrder: galleryImages.sortOrder,
+          createdAt: galleryImages.createdAt
+        }).from(galleryImages).orderBy(asc(galleryImages.sortOrder), asc(galleryImages.id))
+      ]);
+      const filteredImages = imgs.filter((img) => wantDraft ? img.visible : img.visible && img.status === "published").map((img) => ({
+        id: img.id,
+        categoryId: img.categoryId,
+        projectTitle: img.projectTitle,
+        projectName: img.projectName || "",
+        caption: img.caption,
+        location: img.location,
+        surveyType: img.surveyType || "",
+        dateOfWork: img.dateOfWork || "",
+        equipmentUsed: img.equipmentUsed || "",
+        additionalInfo: img.additionalInfo || "",
+        focalPosition: img.focalPosition || "center",
+        assignedSections: parseAssignedSections(img.assignedSections),
+        mimeType: img.mimeType,
+        sizeBytes: img.sizeBytes,
+        width: img.width,
+        height: img.height,
+        imageUrl: img.hasBinary ? `/api/media/gallery/${img.id}` : img.imageUrl || "/assets/aistudio/image_3_c3acd1b2.png",
+        isCover: img.isCover,
+        isDemo: img.isDemo,
+        visible: img.visible,
+        status: img.status,
+        sortOrder: img.sortOrder,
+        createdAt: img.createdAt
+      }));
+      const orderedCats = dedupeAndOrderGalleryCategories(cats);
+      res.setHeader("Cache-Control", wantDraft ? "no-store" : "public, max-age=15, stale-while-revalidate=60");
+      res.json({ categories: orderedCats, images: filteredImages });
+    } catch (err) {
+      console.error("Public gallery load failed:", err);
+      res.status(500).json({ error: "Could not load gallery." });
+    }
+  });
+  app.get("/api/process/public", async (_req, res) => {
+    try {
+      await ensureCmsSeeded();
+      const rows = await db.select({
+        id: processSteps.id,
+        stepNumber: processSteps.stepNumber,
+        title: processSteps.title,
+        subtitle: processSteps.subtitle,
+        caption: processSteps.caption,
+        detail: processSteps.detail,
+        imageUrl: processSteps.imageUrl,
+        hasBinary: processSteps.dataBase64,
+        isDemo: processSteps.isDemo,
+        visible: processSteps.visible,
+        sortOrder: processSteps.sortOrder
+      }).from(processSteps).where(eq7(processSteps.visible, true)).orderBy(asc(processSteps.sortOrder), asc(processSteps.stepNumber));
+      res.json({
+        steps: rows.map((s) => ({
+          id: s.id,
+          stepNumber: s.stepNumber,
+          title: s.title,
+          subtitle: s.subtitle,
+          caption: s.caption,
+          detail: s.detail,
+          imageUrl: s.hasBinary ? `/api/media/process/${s.id}` : s.imageUrl || `/images/step-${Math.min(5, Math.max(1, s.stepNumber))}-site-visit.jpg`,
+          isDemo: s.isDemo,
+          visible: s.visible,
+          sortOrder: s.sortOrder
+        }))
+      });
+    } catch (err) {
+      console.error("Process steps load failed:", err);
+      res.status(500).json({ error: "Could not load surveying process steps." });
+    }
+  });
+  app.get("/api/media/gallery/:id", async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      res.status(404).end();
+      return;
+    }
+    try {
+      const rows = await db.select({
+        dataBase64: galleryImages.dataBase64,
+        mimeType: galleryImages.mimeType,
+        imageUrl: galleryImages.imageUrl
+      }).from(galleryImages).where(eq7(galleryImages.id, id)).limit(1);
+      const item = rows[0];
+      if (!item) {
+        res.status(404).end();
+        return;
+      }
+      if (!item.dataBase64 && item.imageUrl) {
+        res.redirect(item.imageUrl);
+        return;
+      }
+      if (!item.dataBase64) {
+        res.status(404).end();
+        return;
+      }
+      const buf = Buffer.from(item.dataBase64, "base64");
+      const etag = `"gal-${id}-${crypto5.createHash("sha1").update(buf).digest("hex").slice(0, 16)}"`;
+      res.setHeader("ETag", etag);
+      res.setHeader("Cache-Control", "public, max-age=604800, stale-while-revalidate=86400");
+      if (req.headers["if-none-match"] === etag) {
+        res.status(304).end();
+        return;
+      }
+      res.setHeader("Content-Type", item.mimeType || "image/webp");
+      res.send(buf);
+    } catch {
+      res.status(500).end();
+    }
+  });
+  app.get("/api/media/process/:id", async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      res.status(404).end();
+      return;
+    }
+    try {
+      const rows = await db.select({
+        dataBase64: processSteps.dataBase64,
+        mimeType: processSteps.mimeType,
+        imageUrl: processSteps.imageUrl
+      }).from(processSteps).where(eq7(processSteps.id, id)).limit(1);
+      const item = rows[0];
+      if (!item) {
+        res.status(404).end();
+        return;
+      }
+      if (!item.dataBase64 && item.imageUrl) {
+        res.redirect(item.imageUrl);
+        return;
+      }
+      if (!item.dataBase64) {
+        res.status(404).end();
+        return;
+      }
+      const buf = Buffer.from(item.dataBase64, "base64");
+      const etag = `"proc-${id}-${crypto5.createHash("sha1").update(buf).digest("hex").slice(0, 16)}"`;
+      res.setHeader("ETag", etag);
+      res.setHeader("Cache-Control", "public, max-age=604800, stale-while-revalidate=86400");
+      if (req.headers["if-none-match"] === etag) {
+        res.status(304).end();
+        return;
+      }
+      res.setHeader("Content-Type", item.mimeType || "image/webp");
+      res.send(buf);
+    } catch {
+      res.status(500).end();
+    }
+  });
+  app.get("/api/admin/cms", requireRole(ADMIN_ROLES), async (_req, res) => {
+    try {
+      await ensureCmsSeeded();
+      const [configs, sections, cats, imgs, steps, revs] = await Promise.all([
+        db.select().from(cmsSiteConfig),
+        db.select().from(cmsSections).orderBy(asc(cmsSections.sortOrder), asc(cmsSections.id)),
+        db.select().from(galleryCategories).orderBy(asc(galleryCategories.sortOrder), asc(galleryCategories.id)),
+        db.select({
+          id: galleryImages.id,
+          categoryId: galleryImages.categoryId,
+          projectTitle: galleryImages.projectTitle,
+          projectName: galleryImages.projectName,
+          caption: galleryImages.caption,
+          location: galleryImages.location,
+          surveyType: galleryImages.surveyType,
+          dateOfWork: galleryImages.dateOfWork,
+          equipmentUsed: galleryImages.equipmentUsed,
+          additionalInfo: galleryImages.additionalInfo,
+          focalPosition: galleryImages.focalPosition,
+          assignedSections: galleryImages.assignedSections,
+          mimeType: galleryImages.mimeType,
+          sizeBytes: galleryImages.sizeBytes,
+          width: galleryImages.width,
+          height: galleryImages.height,
+          imageUrl: galleryImages.imageUrl,
+          hasBinary: galleryImages.dataBase64,
+          isCover: galleryImages.isCover,
+          isDemo: galleryImages.isDemo,
+          visible: galleryImages.visible,
+          status: galleryImages.status,
+          sortOrder: galleryImages.sortOrder,
+          createdAt: galleryImages.createdAt
+        }).from(galleryImages).orderBy(asc(galleryImages.sortOrder), asc(galleryImages.id)),
+        db.select({
+          id: processSteps.id,
+          stepNumber: processSteps.stepNumber,
+          title: processSteps.title,
+          subtitle: processSteps.subtitle,
+          caption: processSteps.caption,
+          detail: processSteps.detail,
+          imageUrl: processSteps.imageUrl,
+          hasBinary: processSteps.dataBase64,
+          isDemo: processSteps.isDemo,
+          visible: processSteps.visible,
+          sortOrder: processSteps.sortOrder,
+          updatedAt: processSteps.updatedAt
+        }).from(processSteps).orderBy(asc(processSteps.sortOrder), asc(processSteps.stepNumber)),
+        db.select({
+          id: cmsRevisions.id,
+          actorUid: cmsRevisions.actorUid,
+          actorEmail: cmsRevisions.actorEmail,
+          action: cmsRevisions.action,
+          summary: cmsRevisions.summary,
+          createdAt: cmsRevisions.createdAt
+        }).from(cmsRevisions).orderBy(desc4(cmsRevisions.id)).limit(20)
+      ]);
+      const draftRow = configs.find((c) => c.configKey === "draft");
+      const pubRow = configs.find((c) => c.configKey === "published");
+      res.json({
+        draftConfig: parseConfigJson(draftRow?.payloadJson),
+        publishedConfig: parseConfigJson(pubRow?.payloadJson),
+        sections: sections.map((s) => ({ ...s, subtitle: normalizeBrandCopy(s.subtitle) })),
+        categories: dedupeAndOrderGalleryCategories(cats),
+        images: imgs.map((img) => ({
+          ...img,
+          hasBinary: void 0,
+          assignedSections: parseAssignedSections(img.assignedSections),
+          imageUrl: img.hasBinary ? `/api/media/gallery/${img.id}` : img.imageUrl || "/assets/aistudio/image_3_c3acd1b2.png"
+        })),
+        processSteps: steps.map((s) => ({
+          ...s,
+          hasBinary: void 0,
+          imageUrl: s.hasBinary ? `/api/media/process/${s.id}` : s.imageUrl || `/images/step-${Math.min(5, Math.max(1, s.stepNumber))}-site-visit.jpg`
+        })),
+        revisions: revs
+      });
+    } catch (err) {
+      console.error("Admin CMS load error:", err);
+      res.status(500).json({ error: "Could not load Admin CMS state." });
+    }
+  });
+  app.patch("/api/admin/cms/config", requireRole(ADMIN_ROLES), async (req, res) => {
+    try {
+      await ensureCmsSeeded();
+      const body = req.body;
+      const existingDraft = await db.select().from(cmsSiteConfig).where(eq7(cmsSiteConfig.configKey, "draft")).limit(1);
+      const merged = {
+        ...parseConfigJson(existingDraft[0]?.payloadJson),
+        ...body.config || {},
+        navVisibility: {
+          ...parseConfigJson(existingDraft[0]?.payloadJson).navVisibility,
+          ...body.config?.navVisibility || {}
+        },
+        navLabels: {
+          ...parseConfigJson(existingDraft[0]?.payloadJson).navLabels,
+          ...body.config?.navLabels || {}
+        }
+      };
+      const payloadJson = JSON.stringify(merged);
+      await saveRevisionSnapshot(
+        req.sqlUser.uid,
+        req.sqlUser.email,
+        body.publishNow ? "CMS_CONFIG_PUBLISH" : "CMS_CONFIG_DRAFT",
+        body.publishNow ? "Saved & published website CMS config" : "Saved website CMS draft config"
+      );
+      await db.update(cmsSiteConfig).set({ payloadJson, updatedByUid: req.sqlUser.uid, updatedAt: /* @__PURE__ */ new Date() }).where(eq7(cmsSiteConfig.configKey, "draft"));
+      if (body.publishNow) {
+        await db.update(cmsSiteConfig).set({ payloadJson, updatedByUid: req.sqlUser.uid, updatedAt: /* @__PURE__ */ new Date() }).where(eq7(cmsSiteConfig.configKey, "published"));
+        emitRealtimeEvent("cms:updated", { scope: "config", status: "published" });
+      }
+      await db.insert(adminActionLogs).values({
+        adminUid: req.sqlUser.uid,
+        adminEmail: req.sqlUser.email,
+        action: body.publishNow ? "CMS_PUBLISH_CONFIG" : "CMS_SAVE_DRAFT",
+        targetType: "cms_site_config",
+        targetId: body.publishNow ? "published" : "draft",
+        payloadSummary: `Hero: ${merged.heroHeadline.slice(0, 60)}`
+      });
+      res.json({ ok: true, config: merged, published: Boolean(body.publishNow) });
+    } catch (err) {
+      console.error("Save CMS config error:", err);
+      res.status(500).json({ error: "Could not save CMS configuration." });
+    }
+  });
+  app.post("/api/admin/cms/publish", requireRole(ADMIN_ROLES), async (req, res) => {
+    try {
+      await ensureCmsSeeded();
+      const draftRows = await db.select().from(cmsSiteConfig).where(eq7(cmsSiteConfig.configKey, "draft")).limit(1);
+      const draftJson = draftRows[0]?.payloadJson || JSON.stringify(DEFAULT_CMS_SITE_CONFIG);
+      await saveRevisionSnapshot(req.sqlUser.uid, req.sqlUser.email, "CMS_PUBLISH_ALL", "Published all draft changes live");
+      await db.update(cmsSiteConfig).set({ payloadJson: draftJson, updatedByUid: req.sqlUser.uid, updatedAt: /* @__PURE__ */ new Date() }).where(eq7(cmsSiteConfig.configKey, "published"));
+      await db.update(cmsSections).set({ status: "published", updatedAt: /* @__PURE__ */ new Date() }).where(eq7(cmsSections.status, "draft"));
+      await db.update(galleryImages).set({ status: "published" }).where(eq7(galleryImages.status, "draft"));
+      await db.insert(adminActionLogs).values({
+        adminUid: req.sqlUser.uid,
+        adminEmail: req.sqlUser.email,
+        action: "CMS_PUBLISH_ALL",
+        targetType: "cms",
+        targetId: "published",
+        payloadSummary: "Published draft sections, gallery & site settings"
+      });
+      emitRealtimeEvent("cms:updated", { scope: "all", status: "published" });
+      res.json({ ok: true });
+    } catch (err) {
+      console.error("Publish CMS failed:", err);
+      res.status(500).json({ error: "Failed to publish website changes." });
+    }
+  });
+  app.post("/api/admin/cms/undo", requireRole(ADMIN_ROLES), async (req, res) => {
+    try {
+      const revs = await db.select().from(cmsRevisions).orderBy(desc4(cmsRevisions.id)).limit(1);
+      if (revs.length === 0) {
+        res.status(404).json({ error: "No previous revision available to undo." });
+        return;
+      }
+      const latest = revs[0];
+      const snap = JSON.parse(latest.snapshotJson);
+      if (snap.config) {
+        await db.update(cmsSiteConfig).set({
+          payloadJson: JSON.stringify(snap.config),
+          updatedByUid: req.sqlUser.uid,
+          updatedAt: /* @__PURE__ */ new Date()
+        }).where(eq7(cmsSiteConfig.configKey, "draft"));
+      }
+      await db.delete(cmsRevisions).where(eq7(cmsRevisions.id, latest.id));
+      res.json({ ok: true, restoredSummary: latest.summary, config: snap.config || DEFAULT_CMS_SITE_CONFIG });
+    } catch (err) {
+      console.error("Undo CMS failed:", err);
+      res.status(500).json({ error: "Could not undo last CMS change." });
+    }
+  });
+  app.post("/api/admin/cms/sections", requireRole(ADMIN_ROLES), async (req, res) => {
+    try {
+      const b = req.body;
+      const title = String(b.title || "").trim().slice(0, 160);
+      if (!title) {
+        res.status(400).json({ error: "Section title is required." });
+        return;
+      }
+      const slug = String(b.slug || title).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || `section-${Date.now()}`;
+      const existing = await db.select({ id: cmsSections.id }).from(cmsSections);
+      const inserted = await db.insert(cmsSections).values({
+        slug,
+        eyebrow: String(b.eyebrow || "").slice(0, 120),
+        title,
+        subtitle: String(b.subtitle || "").slice(0, 400),
+        body: String(b.body || "").slice(0, 4e3),
+        sectionType: String(b.sectionType || "custom").slice(0, 30),
+        navLabel: String(b.navLabel || "").slice(0, 40),
+        showInNav: Boolean(b.showInNav),
+        visible: b.visible !== false,
+        status: b.status === "draft" ? "draft" : "published",
+        sortOrder: typeof b.sortOrder === "number" ? b.sortOrder : existing.length + 1
+      }).returning();
+      emitRealtimeEvent("cms:updated", { scope: "sections" });
+      res.status(201).json({ section: inserted[0] });
+    } catch (err) {
+      console.error("Create section error:", err);
+      res.status(500).json({ error: "Failed to create section." });
+    }
+  });
+  app.patch("/api/admin/cms/sections/:id", requireRole(ADMIN_ROLES), async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      res.status(400).json({ error: "Invalid section ID." });
+      return;
+    }
+    try {
+      const b = req.body;
+      const patch = { updatedAt: /* @__PURE__ */ new Date() };
+      if (typeof b.eyebrow === "string") patch.eyebrow = b.eyebrow.slice(0, 120);
+      if (typeof b.title === "string" && b.title.trim()) patch.title = b.title.trim().slice(0, 160);
+      if (typeof b.subtitle === "string") patch.subtitle = b.subtitle.slice(0, 400);
+      if (typeof b.body === "string") patch.body = b.body.slice(0, 4e3);
+      if (typeof b.navLabel === "string") patch.navLabel = b.navLabel.slice(0, 40);
+      if (typeof b.showInNav === "boolean") patch.showInNav = b.showInNav;
+      if (typeof b.visible === "boolean") patch.visible = b.visible;
+      if (b.status === "draft" || b.status === "published") patch.status = b.status;
+      if (typeof b.sortOrder === "number") patch.sortOrder = b.sortOrder;
+      const updated = await db.update(cmsSections).set(patch).where(eq7(cmsSections.id, id)).returning();
+      if (!updated.length) {
+        res.status(404).json({ error: "Section not found." });
+        return;
+      }
+      emitRealtimeEvent("cms:updated", { scope: "sections" });
+      res.json({ section: updated[0] });
+    } catch (err) {
+      console.error("Update section error:", err);
+      res.status(500).json({ error: "Could not update section." });
+    }
+  });
+  app.delete("/api/admin/cms/sections/:id", requireRole(ADMIN_ROLES), async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      res.status(400).json({ error: "Invalid section ID." });
+      return;
+    }
+    try {
+      await db.delete(cmsSections).where(eq7(cmsSections.id, id));
+      emitRealtimeEvent("cms:updated", { scope: "sections" });
+      res.json({ ok: true });
+    } catch (err) {
+      console.error("Delete section error:", err);
+      res.status(500).json({ error: "Could not delete section." });
+    }
+  });
+  app.post("/api/admin/cms/sections/reorder", requireRole(ADMIN_ROLES), async (req, res) => {
+    const body = req.body;
+    if (!Array.isArray(body.orderedIds)) {
+      res.status(400).json({ error: "orderedIds array is required." });
+      return;
+    }
+    try {
+      await Promise.all(
+        body.orderedIds.map(
+          (secId, index2) => db.update(cmsSections).set({ sortOrder: index2 + 1, updatedAt: /* @__PURE__ */ new Date() }).where(eq7(cmsSections.id, Number(secId)))
+        )
+      );
+      emitRealtimeEvent("cms:updated", { scope: "sections" });
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: "Failed to reorder sections." });
+    }
+  });
+  app.post("/api/admin/gallery/categories", requireRole(ADMIN_ROLES), async (req, res) => {
+    const b = req.body;
+    const title = String(b.title || "").trim().slice(0, 80);
+    if (!title) {
+      res.status(400).json({ error: "Category title is required." });
+      return;
+    }
+    const slug = String(b.slug || title).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60) || `cat-${Date.now()}`;
+    try {
+      const existing = await db.select({ id: galleryCategories.id }).from(galleryCategories);
+      const inserted = await db.insert(galleryCategories).values({
+        slug,
+        title,
+        description: String(b.description || "").slice(0, 300),
+        visible: b.visible !== false,
+        sortOrder: existing.length + 1
+      }).returning();
+      emitRealtimeEvent("cms:updated", { scope: "gallery" });
+      res.status(201).json({ category: inserted[0] });
+    } catch (err) {
+      console.error("Create gallery category error:", err);
+      res.status(500).json({ error: "Could not create gallery category." });
+    }
+  });
+  app.patch("/api/admin/gallery/categories/:id", requireRole(ADMIN_ROLES), async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      res.status(400).json({ error: "Invalid category ID." });
+      return;
+    }
+    const b = req.body;
+    const patch = {};
+    if (typeof b.title === "string" && b.title.trim()) patch.title = b.title.trim().slice(0, 80);
+    if (typeof b.description === "string") patch.description = b.description.slice(0, 300);
+    if (typeof b.visible === "boolean") patch.visible = b.visible;
+    if (typeof b.sortOrder === "number") patch.sortOrder = b.sortOrder;
+    try {
+      const updated = await db.update(galleryCategories).set(patch).where(eq7(galleryCategories.id, id)).returning();
+      emitRealtimeEvent("cms:updated", { scope: "gallery" });
+      res.json({ category: updated[0] });
+    } catch {
+      res.status(500).json({ error: "Could not update category." });
+    }
+  });
+  app.delete("/api/admin/gallery/categories/:id", requireRole(ADMIN_ROLES), async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      res.status(400).json({ error: "Invalid category ID." });
+      return;
+    }
+    try {
+      await db.delete(galleryCategories).where(eq7(galleryCategories.id, id));
+      emitRealtimeEvent("cms:updated", { scope: "gallery" });
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: "Could not delete category." });
+    }
+  });
+  const handleGalleryUpload = async (req, res) => {
+    try {
+      const b = req.body;
+      const categoryId = Number(b.categoryId);
+      const projectTitle = String(b.projectTitle || "").trim().slice(0, 140);
+      if (!Number.isFinite(categoryId) || !projectTitle || !b.imageBase64) {
+        res.status(400).json({ error: "categoryId, projectTitle, and imageBase64 are required." });
+        return;
+      }
+      const validation = validateUploadedImageBuffer(b.imageBase64, b.mimeType);
+      if (!validation.ok) {
+        res.status(400).json({ error: validation.error });
+        return;
+      }
+      if (b.isCover) {
+        await db.update(galleryImages).set({ isCover: false }).where(eq7(galleryImages.categoryId, categoryId));
+      }
+      const existing = await db.select({ id: galleryImages.id }).from(galleryImages).where(eq7(galleryImages.categoryId, categoryId));
+      const sectionsList = normalizeAssignedSectionsInput(b.assignedSections);
+      const cleanBase64 = validation.buffer.toString("base64");
+      const inserted = await db.insert(galleryImages).values({
+        categoryId,
+        projectTitle,
+        projectName: String(b.projectName || "").trim().slice(0, 140),
+        caption: String(b.caption || "").slice(0, 800),
+        location: String(b.location || "Ganesh Peth, Pune").slice(0, 140),
+        surveyType: String(b.surveyType || "").slice(0, 120),
+        dateOfWork: String(b.dateOfWork || "").slice(0, 80),
+        equipmentUsed: String(b.equipmentUsed || "").slice(0, 160),
+        additionalInfo: String(b.additionalInfo || "").slice(0, 1e3),
+        focalPosition: String(b.focalPosition || "center").slice(0, 40),
+        assignedSections: JSON.stringify(sectionsList),
+        mimeType: validation.mimeType,
+        sizeBytes: validation.buffer.length,
+        width: typeof b.width === "number" ? b.width : null,
+        height: typeof b.height === "number" ? b.height : null,
+        dataBase64: cleanBase64,
+        imageUrl: null,
+        isCover: Boolean(b.isCover),
+        isDemo: false,
+        visible: true,
+        status: b.status === "draft" ? "draft" : "published",
+        sortOrder: existing.length + 1
+      }).returning({
+        id: galleryImages.id,
+        categoryId: galleryImages.categoryId,
+        projectTitle: galleryImages.projectTitle,
+        projectName: galleryImages.projectName,
+        caption: galleryImages.caption,
+        location: galleryImages.location,
+        surveyType: galleryImages.surveyType,
+        dateOfWork: galleryImages.dateOfWork,
+        equipmentUsed: galleryImages.equipmentUsed,
+        additionalInfo: galleryImages.additionalInfo,
+        focalPosition: galleryImages.focalPosition,
+        assignedSections: galleryImages.assignedSections,
+        mimeType: galleryImages.mimeType,
+        sizeBytes: galleryImages.sizeBytes,
+        width: galleryImages.width,
+        height: galleryImages.height,
+        isCover: galleryImages.isCover,
+        isDemo: galleryImages.isDemo,
+        visible: galleryImages.visible,
+        status: galleryImages.status,
+        sortOrder: galleryImages.sortOrder,
+        createdAt: galleryImages.createdAt
+      });
+      await db.insert(adminActionLogs).values({
+        adminUid: req.sqlUser.uid,
+        adminEmail: req.sqlUser.email,
+        action: "GALLERY_UPLOAD",
+        targetType: "gallery_images",
+        targetId: String(inserted[0].id),
+        payloadSummary: `${projectTitle} (${validation.mimeType}, ${Math.round(validation.buffer.length / 1024)} KB)`
+      });
+      emitRealtimeEvent("cms:updated", { scope: "gallery" });
+      res.status(201).json({
+        image: {
+          ...inserted[0],
+          assignedSections: parseAssignedSections(inserted[0].assignedSections),
+          imageUrl: `/api/media/gallery/${inserted[0].id}`
+        }
+      });
+    } catch (err) {
+      console.error("Gallery upload failed:", err);
+      res.status(500).json({ error: "Image upload failed." });
+    }
+  };
+  app.post("/api/admin/gallery/upload", requireRole(ADMIN_ROLES), handleGalleryUpload);
+  app.post("/api/admin/gallery/images", requireRole(ADMIN_ROLES), handleGalleryUpload);
+  app.patch("/api/admin/gallery/images/:id", requireRole(ADMIN_ROLES), async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      res.status(400).json({ error: "Invalid image ID." });
+      return;
+    }
+    try {
+      const existing = await db.select().from(galleryImages).where(eq7(galleryImages.id, id)).limit(1);
+      if (!existing.length) {
+        res.status(404).json({ error: "Image not found." });
+        return;
+      }
+      const b = req.body;
+      const patch = {};
+      if (typeof b.categoryId === "number" && Number.isFinite(b.categoryId)) patch.categoryId = b.categoryId;
+      if (typeof b.projectTitle === "string" && b.projectTitle.trim()) patch.projectTitle = b.projectTitle.trim().slice(0, 140);
+      if (typeof b.projectName === "string") patch.projectName = b.projectName.trim().slice(0, 140);
+      if (typeof b.caption === "string") patch.caption = b.caption.slice(0, 800);
+      if (typeof b.location === "string") patch.location = b.location.slice(0, 140);
+      if (typeof b.surveyType === "string") patch.surveyType = b.surveyType.slice(0, 120);
+      if (typeof b.dateOfWork === "string") patch.dateOfWork = b.dateOfWork.slice(0, 80);
+      if (typeof b.equipmentUsed === "string") patch.equipmentUsed = b.equipmentUsed.slice(0, 160);
+      if (typeof b.additionalInfo === "string") patch.additionalInfo = b.additionalInfo.slice(0, 1e3);
+      if (typeof b.focalPosition === "string") patch.focalPosition = b.focalPosition.slice(0, 40);
+      if (Array.isArray(b.assignedSections)) {
+        patch.assignedSections = JSON.stringify(normalizeAssignedSectionsInput(b.assignedSections));
+      }
+      if (typeof b.visible === "boolean") patch.visible = b.visible;
+      if (typeof b.isDemo === "boolean") patch.isDemo = b.isDemo;
+      if (b.status === "draft" || b.status === "published") patch.status = b.status;
+      if (typeof b.sortOrder === "number") patch.sortOrder = b.sortOrder;
+      if (typeof b.isCover === "boolean") {
+        if (b.isCover) {
+          const catId = typeof b.categoryId === "number" ? b.categoryId : existing[0].categoryId;
+          await db.update(galleryImages).set({ isCover: false }).where(eq7(galleryImages.categoryId, catId));
+        }
+        patch.isCover = b.isCover;
+      }
+      if (typeof b.imageBase64 === "string" && b.imageBase64.trim()) {
+        const validation = validateUploadedImageBuffer(b.imageBase64, String(b.mimeType || ""));
+        if (!validation.ok) {
+          res.status(400).json({ error: validation.error });
+          return;
+        }
+        patch.dataBase64 = validation.buffer.toString("base64");
+        patch.mimeType = validation.mimeType;
+        patch.sizeBytes = validation.buffer.length;
+        if (typeof b.width === "number") patch.width = b.width;
+        if (typeof b.height === "number") patch.height = b.height;
+        patch.isDemo = false;
+      }
+      const updated = await db.update(galleryImages).set(patch).where(eq7(galleryImages.id, id)).returning({
+        id: galleryImages.id,
+        categoryId: galleryImages.categoryId,
+        projectTitle: galleryImages.projectTitle,
+        projectName: galleryImages.projectName,
+        caption: galleryImages.caption,
+        location: galleryImages.location,
+        surveyType: galleryImages.surveyType,
+        dateOfWork: galleryImages.dateOfWork,
+        equipmentUsed: galleryImages.equipmentUsed,
+        additionalInfo: galleryImages.additionalInfo,
+        focalPosition: galleryImages.focalPosition,
+        assignedSections: galleryImages.assignedSections,
+        mimeType: galleryImages.mimeType,
+        sizeBytes: galleryImages.sizeBytes,
+        width: galleryImages.width,
+        height: galleryImages.height,
+        imageUrl: galleryImages.imageUrl,
+        dataBase64: galleryImages.dataBase64,
+        isCover: galleryImages.isCover,
+        isDemo: galleryImages.isDemo,
+        visible: galleryImages.visible,
+        status: galleryImages.status,
+        sortOrder: galleryImages.sortOrder,
+        createdAt: galleryImages.createdAt
+      });
+      emitRealtimeEvent("cms:updated", { scope: "gallery" });
+      const row = updated[0];
+      res.json({
+        image: {
+          ...row,
+          dataBase64: void 0,
+          assignedSections: parseAssignedSections(row.assignedSections),
+          imageUrl: row.dataBase64 ? `/api/media/gallery/${row.id}` : row.imageUrl
+        }
+      });
+    } catch (err) {
+      console.error("Update gallery image failed:", err);
+      res.status(500).json({ error: "Could not update image." });
+    }
+  });
+  app.delete("/api/admin/gallery/images/:id", requireRole(ADMIN_ROLES), async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      res.status(400).json({ error: "Invalid image ID." });
+      return;
+    }
+    try {
+      await db.delete(galleryImages).where(eq7(galleryImages.id, id));
+      emitRealtimeEvent("cms:updated", { scope: "gallery" });
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: "Could not delete gallery image." });
+    }
+  });
+  app.post("/api/admin/gallery/images/reorder", requireRole(ADMIN_ROLES), async (req, res) => {
+    const body = req.body;
+    if (!Array.isArray(body.orderedIds)) {
+      res.status(400).json({ error: "orderedIds array is required." });
+      return;
+    }
+    try {
+      await Promise.all(
+        body.orderedIds.map(
+          (imgId, idx) => db.update(galleryImages).set({ sortOrder: idx + 1 }).where(eq7(galleryImages.id, Number(imgId)))
+        )
+      );
+      emitRealtimeEvent("cms:updated", { scope: "gallery" });
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: "Failed to reorder gallery items." });
+    }
+  });
+  app.patch("/api/admin/process-steps/:id", requireRole(ADMIN_ROLES), async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) {
+      res.status(400).json({ error: "Invalid step ID." });
+      return;
+    }
+    try {
+      const b = req.body;
+      const patch = { updatedAt: /* @__PURE__ */ new Date() };
+      if (typeof b.stepNumber === "number") patch.stepNumber = b.stepNumber;
+      if (typeof b.title === "string" && b.title.trim()) patch.title = b.title.trim().slice(0, 120);
+      if (typeof b.subtitle === "string") patch.subtitle = b.subtitle.slice(0, 200);
+      if (typeof b.caption === "string") patch.caption = b.caption.slice(0, 400);
+      if (typeof b.detail === "string") patch.detail = b.detail.slice(0, 1500);
+      if (typeof b.visible === "boolean") patch.visible = b.visible;
+      if (typeof b.sortOrder === "number") patch.sortOrder = b.sortOrder;
+      if (typeof b.imageBase64 === "string" && b.imageBase64.trim()) {
+        const validation = validateUploadedImageBuffer(b.imageBase64, String(b.mimeType || ""));
+        if (!validation.ok) {
+          res.status(400).json({ error: validation.error });
+          return;
+        }
+        patch.dataBase64 = validation.buffer.toString("base64");
+        patch.mimeType = validation.mimeType;
+        patch.isDemo = false;
+      }
+      const updated = await db.update(processSteps).set(patch).where(eq7(processSteps.id, id)).returning();
+      if (!updated.length) {
+        res.status(404).json({ error: "Process step not found." });
+        return;
+      }
+      emitRealtimeEvent("cms:updated", { scope: "process" });
+      const row = updated[0];
+      res.json({
+        step: {
+          ...row,
+          dataBase64: void 0,
+          imageUrl: row.dataBase64 ? `/api/media/process/${row.id}` : row.imageUrl
+        }
+      });
+    } catch (err) {
+      console.error("Update process step failed:", err);
+      res.status(500).json({ error: "Could not update process step." });
+    }
+  });
+  app.post("/api/admin/process-steps/reorder", requireRole(ADMIN_ROLES), async (req, res) => {
+    const body = req.body;
+    if (!Array.isArray(body.orderedIds)) {
+      res.status(400).json({ error: "orderedIds array is required." });
+      return;
+    }
+    try {
+      await Promise.all(
+        body.orderedIds.map(
+          (stepId, idx) => db.update(processSteps).set({ sortOrder: idx + 1, stepNumber: idx + 1, updatedAt: /* @__PURE__ */ new Date() }).where(eq7(processSteps.id, Number(stepId)))
+        )
+      );
+      emitRealtimeEvent("cms:updated", { scope: "process" });
+      res.json({ ok: true });
+    } catch {
+      res.status(500).json({ error: "Failed to reorder process steps." });
+    }
+  });
+  app.get("/api/gis/geocode", checkRateLimit2, async (req, res) => {
+    const address = String(req.query.address || "").trim().slice(0, 240);
+    if (!address) {
+      res.status(400).json({ error: "Search query (address) is required." });
+      return;
+    }
+    const apiKey = process.env.VITE_GOOGLE_MAPS_API_KEY?.trim();
+    if (!apiKey) {
+      res.status(503).json({ error: "Google Maps API key is not configured on the server." });
+      return;
+    }
+    try {
+      const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
+      url.searchParams.set("address", address);
+      url.searchParams.set("region", "in");
+      url.searchParams.set("key", apiKey);
+      const upstream = await fetch(url.toString(), { signal: AbortSignal.timeout(8e3) });
+      const data = await upstream.json();
+      if (data.status === "OVER_QUERY_LIMIT") {
+        res.status(429).json({ error: "Google Maps quota exceeded temporarily.", status: data.status });
+        return;
+      }
+      if (data.status === "REQUEST_DENIED") {
+        res.status(502).json({
+          error: data.error_message || "Google Geocoding API request denied.",
+          status: data.status
+        });
+        return;
+      }
+      const results = (data.results || []).filter((r) => r.geometry?.location).slice(0, 6).map((r) => ({
+        formattedAddress: r.formatted_address,
+        placeId: r.place_id,
+        lat: r.geometry.location.lat,
+        lng: r.geometry.location.lng,
+        types: r.types || []
+      }));
+      res.json({ status: data.status || "OK", results });
+    } catch (err) {
+      console.error("Geocode proxy error:", err);
+      res.status(502).json({ error: "Could not reach Google Geocoding service." });
+    }
+  });
+  app.get("/api/gis/reverse-geocode", checkRateLimit2, async (req, res) => {
+    const lat = Number(req.query.lat);
+    const lng = Number(req.query.lng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      res.status(400).json({ error: "Valid lat and lng coordinates are required." });
+      return;
+    }
+    const apiKey = process.env.VITE_GOOGLE_MAPS_API_KEY?.trim();
+    if (!apiKey) {
+      res.status(503).json({ error: "Google Maps API key is not configured on the server." });
+      return;
+    }
+    try {
+      const url = new URL("https://maps.googleapis.com/maps/api/geocode/json");
+      url.searchParams.set("latlng", `${lat},${lng}`);
+      url.searchParams.set("key", apiKey);
+      const upstream = await fetch(url.toString(), { signal: AbortSignal.timeout(8e3) });
+      const data = await upstream.json();
+      res.json({
+        status: data.status || "OK",
+        formattedAddress: data.results?.[0]?.formatted_address || `${lat.toFixed(6)}, ${lng.toFixed(6)}`,
+        placeId: data.results?.[0]?.place_id || null
+      });
+    } catch {
+      res.status(502).json({ error: "Reverse geocoding failed." });
+    }
+  });
+  app.post("/api/ai/analyze-document", checkRateLimit2, async (req, res) => {
+    const b = req.body;
+    const fileName = String(b.fileName || "uploaded-document").trim().slice(0, 140);
+    if (!b.fileBase64) {
+      res.status(400).json({ error: "Please upload a JPG, PNG, or PDF document." });
+      return;
+    }
+    const validation = validateSurveyDocumentBuffer(b.fileBase64);
+    if (!validation.ok) {
+      res.status(400).json({ error: validation.error });
+      return;
+    }
+    const ai = getSharedGeminiClient();
+    if (!ai) {
+      res.status(503).json({ error: "AI service requires GEMINI_API_KEY on the server." });
+      return;
+    }
+    const caller = await resolveUserFromRequest(req).catch(() => null);
+    const cleanB64 = validation.buffer.toString("base64");
+    const lang = b.language === "mr" ? "Marathi (\u092E\u0930\u093E\u0920\u0940)" : b.language === "hi" ? "Hindi (\u0939\u093F\u0928\u094D\u0926\u0940)" : "English";
+    const mediaPart = validation.mimeType === "application/pdf" ? { type: "document", mime_type: "application/pdf", data: cleanB64 } : { type: "image", mime_type: validation.mimeType, data: cleanB64 };
+    const userPrompt = [
+      `Analyze this uploaded land surveying / site document ("${fileName}").`,
+      b.notes ? `Client context note: ${String(b.notes).slice(0, 500)}` : "",
+      `Respond in clear plain ${lang} with NO raw markdown symbols (no **, no ##, no code ticks).`,
+      "Examine carefully: what type of document it appears to be (e.g. 7/12 extract, village map / gut map, site layout drawing, CAD/PDF blueprint, or site photograph), visible survey numbers / parcel shapes / dimensions / road access / landmarks, missing measurements or scale/north arrow/datum notes, and practical next steps for S.R. Associates field survey.",
+      "STRICT HONESTY: If text, numbers, scale, or boundary lines are blurry, cut off, or absent, state explicitly that they are not clearly visible rather than guessing."
+    ].filter(Boolean).join("\n");
+    const disclaimer = "Preliminary AI observation only. Accurate legal demarcation, area certification, and site layout require physical Total Station or GNSS/RTK field surveying and authorized verification by S.R. Associates.";
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 35e3);
+      const interaction = await Promise.race([
+        ai.interactions.create({
+          model: "gemini-3.5-flash-lite",
+          store: false,
+          generation_config: { thinking_level: "minimal" },
+          system_instruction: "You are the Document & Site Analysis Specialist for S.R. Associates Land Surveyors (Daund, Pune). Extract only genuinely observable facts from the uploaded document/image/PDF and highlight missing engineering details. Do NOT use markdown syntax like ** or ## in field values. Never fabricate illegible numbers or claim legal boundary certainty.",
+          input: [mediaPart, { type: "text", text: userPrompt }],
+          response_format: {
+            type: "text",
+            mime_type: "application/json",
+            schema: {
+              type: "object",
+              properties: {
+                documentOverview: { type: "string" },
+                visibleBoundaryConditions: { type: "array", items: { type: "string" } },
+                identifiedFeatures: { type: "array", items: { type: "string" } },
+                possibleObservations: { type: "array", items: { type: "string" } },
+                missingInformation: { type: "array", items: { type: "string" } },
+                recommendedNextSteps: { type: "array", items: { type: "string" } }
+              },
+              required: [
+                "documentOverview",
+                "visibleBoundaryConditions",
+                "identifiedFeatures",
+                "possibleObservations",
+                "missingInformation",
+                "recommendedNextSteps"
+              ]
+            }
+          }
+        }),
+        new Promise(
+          (_, reject) => controller.signal.addEventListener("abort", () => reject(new Error("DOCUMENT_ANALYSIS_TIMEOUT")))
+        )
+      ]).finally(() => clearTimeout(timeout));
+      const rawText = (interaction.output_text || "{}").trim();
+      const parsed = JSON.parse(rawText);
+      const analysis = {
+        fileName,
+        mimeType: validation.mimeType,
+        sizeBytes: validation.buffer.length,
+        documentOverview: parsed.documentOverview || "Uploaded document reviewed for preliminary survey context.",
+        visibleBoundaryConditions: Array.isArray(parsed.visibleBoundaryConditions) ? parsed.visibleBoundaryConditions : [],
+        identifiedFeatures: Array.isArray(parsed.identifiedFeatures) ? parsed.identifiedFeatures : [],
+        possibleObservations: Array.isArray(parsed.possibleObservations) ? parsed.possibleObservations : [],
+        missingInformation: Array.isArray(parsed.missingInformation) ? parsed.missingInformation : [],
+        recommendedNextSteps: Array.isArray(parsed.recommendedNextSteps) ? parsed.recommendedNextSteps : ["Share physical access details and schedule an S.R. Associates Total Station or GNSS/RTK field visit."],
+        disclaimer
+      };
+      const saved = await db.insert(surveyDocumentAnalyses).values({
+        userId: caller?.id ?? null,
+        uploadedByUid: caller?.uid || `guest_${crypto5.randomBytes(4).toString("hex")}`,
+        fileName: analysis.fileName,
+        mimeType: analysis.mimeType,
+        sizeBytes: analysis.sizeBytes,
+        overviewJson: JSON.stringify(analysis.documentOverview),
+        boundaryConditionsJson: JSON.stringify(analysis.visibleBoundaryConditions),
+        featuresJson: JSON.stringify(analysis.identifiedFeatures),
+        observationsJson: JSON.stringify(analysis.possibleObservations),
+        missingInfoJson: JSON.stringify(analysis.missingInformation),
+        nextStepsJson: JSON.stringify(analysis.recommendedNextSteps),
+        disclaimer
+      }).returning({ id: surveyDocumentAnalyses.id, createdAt: surveyDocumentAnalyses.createdAt });
+      res.json({
+        analysis: {
+          id: saved[0]?.id,
+          createdAt: saved[0]?.createdAt,
+          ...analysis
+        }
+      });
+    } catch (err) {
+      console.error("Document analysis error:", err);
+      const isTimeout = err instanceof Error && err.message.includes("TIMEOUT");
+      res.status(isTimeout ? 504 : 502).json({
+        error: isTimeout ? "Document analysis timed out. Please try a clearer or smaller PDF/image." : "Could not analyze uploaded document right now."
+      });
+    }
+  });
+  app.get("/api/ai/document-analyses", async (req, res) => {
+    const caller = await resolveUserFromRequest(req).catch(() => null);
+    if (!caller) {
+      res.json({ analyses: [] });
+      return;
+    }
+    try {
+      const rows = await db.select().from(surveyDocumentAnalyses).where(eq7(surveyDocumentAnalyses.uploadedByUid, caller.uid)).orderBy(desc4(surveyDocumentAnalyses.id)).limit(12);
+      res.json({
+        analyses: rows.map((r) => ({
+          id: r.id,
+          fileName: r.fileName,
+          mimeType: r.mimeType,
+          sizeBytes: r.sizeBytes,
+          documentOverview: JSON.parse(r.overviewJson),
+          visibleBoundaryConditions: JSON.parse(r.boundaryConditionsJson),
+          identifiedFeatures: JSON.parse(r.featuresJson),
+          possibleObservations: JSON.parse(r.observationsJson),
+          missingInformation: JSON.parse(r.missingInfoJson),
+          recommendedNextSteps: JSON.parse(r.nextStepsJson),
+          disclaimer: r.disclaimer,
+          createdAt: r.createdAt
+        }))
+      });
+    } catch {
+      res.status(500).json({ error: "Could not load document analysis history." });
+    }
+  });
+  const MAX_MODEL_BYTES = 16 * 1024 * 1024;
+  function parseInstrumentParam(raw) {
+    const val = String(raw || "").toLowerCase();
+    if (val === "sokkia" || val === "leica" || val === "trimble") return val;
+    return null;
+  }
+  function sanitizeModelFilename(raw, instrument, ext) {
+    const base = raw.replace(/[/\\]/g, "").replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
+    if (!base) return `${instrument}-model.${ext}`;
+    const lower = base.toLowerCase();
+    if (lower.endsWith(`.${ext}`)) return base;
+    return `${base.replace(/\.(glb|gltf)$/i, "")}.${ext}`;
+  }
+  app.get("/api/equipment/models", async (_req, res) => {
+    try {
+      const rows = await db.select({
+        instrument: equipmentModels.instrument,
+        filename: equipmentModels.filename,
+        format: equipmentModels.format,
+        mimeType: equipmentModels.mimeType,
+        sizeBytes: equipmentModels.sizeBytes,
+        updatedAt: equipmentModels.updatedAt
+      }).from(equipmentModels);
+      res.setHeader("Cache-Control", "no-store");
+      res.json({
+        models: rows.map((row) => ({
+          instrument: row.instrument,
+          filename: row.filename,
+          format: row.format,
+          mimeType: row.mimeType,
+          sizeBytes: row.sizeBytes,
+          updatedAt: row.updatedAt,
+          url: `/api/equipment/models/${row.instrument}?v=${new Date(row.updatedAt).getTime()}`
+        }))
+      });
+    } catch (err) {
+      console.error("List 3D models error:", err);
+      res.status(500).json({ error: "Could not load 3D model records." });
+    }
+  });
+  app.post(
+    "/api/admin/equipment/model/:instrument",
+    requireRole(ADMIN_ROLES),
+    express.raw({
+      type: () => true,
+      limit: "16mb"
+    }),
+    async (req, res) => {
+      const instrument = parseInstrumentParam(req.params.instrument);
+      if (!instrument) {
+        res.status(400).json({ error: "Invalid instrument identifier. Use sokkia, leica, or trimble." });
+        return;
+      }
+      const buf = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+      if (buf.length < 16) {
+        res.status(400).json({ error: "Uploaded file is empty or too small to be a valid 3D model." });
+        return;
+      }
+      if (buf.length > MAX_MODEL_BYTES) {
+        res.status(400).json({ error: "3D model must be 16 MB or smaller." });
+        return;
+      }
+      const origHeader = String(req.headers["x-model-filename"] || "");
+      let decodedHeader = origHeader;
+      try {
+        decodedHeader = decodeURIComponent(origHeader);
+      } catch {
+        decodedHeader = origHeader;
+      }
+      const origLower = decodedHeader.toLowerCase();
+      const contentTypeHeader = String(req.headers["content-type"] || "").toLowerCase();
+      const isGlbMagic = buf.subarray(0, 4).toString("ascii") === "glTF";
+      let ext = null;
+      if (isGlbMagic) {
+        ext = "glb";
+      } else if (origLower.endsWith(".gltf") || contentTypeHeader.includes("gltf+json") || contentTypeHeader.includes("json")) {
+        try {
+          const parsed = JSON.parse(buf.toString("utf8"));
+          if (parsed && typeof parsed === "object" && typeof parsed.asset?.version === "string") {
+            ext = "gltf";
+          }
+        } catch {
+          ext = null;
+        }
+      }
+      if (!ext) {
+        res.status(400).json({
+          error: "Invalid 3D model file. Please upload a genuine binary .glb or valid JSON .gltf file."
+        });
+        return;
+      }
+      const filename = sanitizeModelFilename(decodedHeader, instrument, ext);
+      const mimeType = ext === "glb" ? "model/gltf-binary" : "model/gltf+json";
+      const now = /* @__PURE__ */ new Date();
+      const dataBase64 = buf.toString("base64");
+      try {
+        await db.insert(equipmentModels).values({
+          instrument,
+          filename,
+          format: ext,
+          mimeType,
+          sizeBytes: buf.length,
+          dataBase64,
+          uploadedByUid: req.sqlUser?.uid || null,
+          updatedAt: now
+        }).onConflictDoUpdate({
+          target: equipmentModels.instrument,
+          set: {
+            filename,
+            format: ext,
+            mimeType,
+            sizeBytes: buf.length,
+            dataBase64,
+            uploadedByUid: req.sqlUser?.uid || null,
+            updatedAt: now
+          }
+        });
+        const url = `/api/equipment/models/${instrument}?v=${now.getTime()}`;
+        await db.insert(adminActionLogs).values({
+          adminUid: req.sqlUser.uid,
+          adminEmail: req.sqlUser.email,
+          action: "UPLOAD_EQUIPMENT_MODEL",
+          targetType: "equipment_model",
+          targetId: instrument,
+          payloadSummary: `${filename} (${Math.round(buf.length / 1024)} KB, persisted in DB)`
+        });
+        emitRealtimeEvent("cms:updated", { scope: "equipment", instrument });
+        res.json({
+          ok: true,
+          url,
+          filename,
+          sizeBytes: buf.length,
+          format: ext,
+          mimeType,
+          updatedAt: now.toISOString(),
+          instrument
+        });
+      } catch (err) {
+        console.error("Upload 3D model error:", err);
+        res.status(500).json({ error: "Could not persist uploaded 3D model to database." });
+      }
+    }
+  );
+  app.delete(
+    "/api/admin/equipment/model/:instrument",
+    requireRole(ADMIN_ROLES),
+    async (req, res) => {
+      const instrument = parseInstrumentParam(req.params.instrument);
+      if (!instrument) {
+        res.status(400).json({ error: "Invalid instrument identifier." });
+        return;
+      }
+      try {
+        await db.delete(equipmentModels).where(eq7(equipmentModels.instrument, instrument));
+        await db.insert(adminActionLogs).values({
+          adminUid: req.sqlUser.uid,
+          adminEmail: req.sqlUser.email,
+          action: "DELETE_EQUIPMENT_MODEL",
+          targetType: "equipment_model",
+          targetId: instrument,
+          payloadSummary: `Deleted persisted 3D model for ${instrument}`
+        });
+        emitRealtimeEvent("cms:updated", { scope: "equipment", instrument });
+        res.json({ ok: true });
+      } catch (err) {
+        console.error("Delete 3D model error:", err);
+        res.status(500).json({ error: "Could not remove 3D model." });
+      }
+    }
+  );
+  app.get("/api/equipment/models/:name", async (req, res) => {
+    const rawName = String(req.params.name || "").trim().toLowerCase();
+    let instrument = null;
+    if (rawName === "sokkia" || rawName.startsWith("sokkia-")) instrument = "sokkia";
+    else if (rawName === "leica" || rawName.startsWith("leica-")) instrument = "leica";
+    else if (rawName === "trimble" || rawName.startsWith("trimble-")) instrument = "trimble";
+    if (!instrument) {
+      res.status(404).json({ error: "Model not found." });
+      return;
+    }
+    try {
+      const rows = await db.select({
+        filename: equipmentModels.filename,
+        mimeType: equipmentModels.mimeType,
+        format: equipmentModels.format,
+        dataBase64: equipmentModels.dataBase64,
+        updatedAt: equipmentModels.updatedAt
+      }).from(equipmentModels).where(eq7(equipmentModels.instrument, instrument)).limit(1);
+      const row = rows[0];
+      if (!row || !row.dataBase64) {
+        res.status(404).json({ error: "No 3D model uploaded yet for this instrument." });
+        return;
+      }
+      const buf = Buffer.from(row.dataBase64, "base64");
+      const etag = `"model-${instrument}-${new Date(row.updatedAt).getTime()}"`;
+      res.setHeader("ETag", etag);
+      res.setHeader("Cache-Control", "public, max-age=3600, must-revalidate");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      res.setHeader(
+        "Content-Type",
+        row.mimeType || (row.format === "glb" ? "model/gltf-binary" : "model/gltf+json")
+      );
+      if (req.headers["if-none-match"] === etag) {
+        res.status(304).end();
+        return;
+      }
+      res.send(buf);
+    } catch (err) {
+      console.error("Serve 3D model error:", err);
+      res.status(500).json({ error: "Failed to retrieve 3D model." });
+    }
+  });
+}
+
 // server.ts
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path.dirname(__filename);
@@ -4895,9 +6958,16 @@ function cacheSet(key, value) {
   translationCache.set(key, value);
 }
 async function createApp() {
-  const app = express();
+  const app = express2();
   app.set("trust proxy", 1);
-  app.use(express.json({ limit: "4mb" }));
+  const jsonParser = express2.json({ limit: "16mb" });
+  app.use((req, res, next) => {
+    if (req.path.startsWith("/api/admin/equipment/model/")) {
+      next();
+      return;
+    }
+    jsonParser(req, res, next);
+  });
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
@@ -4910,6 +6980,7 @@ async function createApp() {
       service: "sr-associates-platform",
       aiConfigured: Boolean(process.env.GEMINI_API_KEY?.trim()),
       dbConfigured: Boolean(process.env.SQL_HOST),
+      mapsConfigured: Boolean(process.env.VITE_GOOGLE_MAPS_API_KEY?.trim()),
       pushConfigured: Boolean(process.env.VAPID_PUBLIC_KEY?.trim() && process.env.VAPID_PRIVATE_KEY?.trim()),
       timestamp: (/* @__PURE__ */ new Date()).toISOString()
     });
@@ -4917,6 +6988,7 @@ async function createApp() {
   registerAuthAndProfileRoutes(app);
   registerOperationsRoutes(app);
   registerRealtimeRoutes(app);
+  registerCmsRoutes(app, checkRateLimit);
   app.post("/api/public/enquiries", checkRateLimit, async (req, res) => {
     try {
       const b = req.body;
@@ -4936,10 +7008,10 @@ async function createApp() {
       const sessionUser = await resolveUserFromRequest(req).catch(() => null);
       let targetUserId = sessionUser?.id ?? null;
       if (!targetUserId) {
-        const cleanDigits = phone.replace(/\D/g, "").slice(-10) || crypto5.randomBytes(4).toString("hex");
+        const cleanDigits = phone.replace(/\D/g, "").slice(-10) || crypto6.randomBytes(4).toString("hex");
         const guestUid = `guest_${cleanDigits}`;
         const guestEmail = email || `${guestUid}@guest.srassociates.local`;
-        const existing = await db.select().from(users).where(eq7(users.uid, guestUid)).limit(1);
+        const existing = await db.select().from(users).where(eq8(users.uid, guestUid)).limit(1);
         if (existing.length > 0) {
           targetUserId = existing[0].id;
         } else {
@@ -4955,7 +7027,7 @@ async function createApp() {
           if (insertedUser.length > 0) {
             targetUserId = insertedUser[0].id;
           } else {
-            const byUid = await db.select().from(users).where(eq7(users.uid, guestUid)).limit(1);
+            const byUid = await db.select().from(users).where(eq8(users.uid, guestUid)).limit(1);
             targetUserId = byUid[0]?.id ?? null;
           }
         }
@@ -4964,7 +7036,7 @@ async function createApp() {
         res.status(500).json({ error: "Could not associate guest client record." });
         return;
       }
-      const referenceId = `SR-${Date.now().toString(36).toUpperCase().slice(-5)}-${crypto5.randomBytes(1).toString("hex").toUpperCase()}`;
+      const referenceId = `SR-${Date.now().toString(36).toUpperCase().slice(-5)}-${crypto6.randomBytes(1).toString("hex").toUpperCase()}`;
       const created = await db.insert(surveyRequests).values({
         referenceId,
         userId: targetUserId,
@@ -5005,7 +7077,7 @@ async function createApp() {
   });
   app.get("/api/ai/conversations", requireSession, async (req, res) => {
     try {
-      const list = await db.select().from(aiConversations).where(eq7(aiConversations.ownerUid, req.sqlUser.uid)).orderBy(desc4(aiConversations.updatedAt)).limit(40);
+      const list = await db.select().from(aiConversations).where(eq8(aiConversations.ownerUid, req.sqlUser.uid)).orderBy(desc5(aiConversations.updatedAt)).limit(40);
       res.json({ conversations: list });
     } catch (err) {
       console.error("Load AI conversations error:", err);
@@ -5033,12 +7105,12 @@ async function createApp() {
       res.status(400).json({ error: "Invalid conversation ID." });
       return;
     }
-    const conv = await db.select().from(aiConversations).where(and5(eq7(aiConversations.id, convId), eq7(aiConversations.ownerUid, req.sqlUser.uid))).limit(1);
+    const conv = await db.select().from(aiConversations).where(and5(eq8(aiConversations.id, convId), eq8(aiConversations.ownerUid, req.sqlUser.uid))).limit(1);
     if (conv.length === 0) {
       res.status(404).json({ error: "Conversation not found." });
       return;
     }
-    const msgs = await db.select().from(aiMessages).where(eq7(aiMessages.conversationId, convId)).orderBy(aiMessages.id);
+    const msgs = await db.select().from(aiMessages).where(eq8(aiMessages.conversationId, convId)).orderBy(aiMessages.id);
     res.json({ conversation: conv[0], messages: msgs });
   });
   registerSurveyGptRoutes(app, checkRateLimit);
@@ -5050,17 +7122,17 @@ async function createApp() {
       res.status(400).json({ error: "Valid text and targetLang (en, hi, mr) are required." });
       return;
     }
-    const hashKey = crypto5.createHash("sha256").update(`${targetLang}::${text2}`).digest("hex");
+    const hashKey = crypto6.createHash("sha256").update(`${targetLang}::${text2}`).digest("hex");
     const cached = cacheGet(hashKey);
     if (cached) {
       res.json({ translatedText: cached, cached: true, source: "memory", targetLang });
       return;
     }
     try {
-      const dbHit = await db.select().from(aiTranslationCache).where(eq7(aiTranslationCache.hashKey, hashKey)).limit(1);
+      const dbHit = await db.select().from(aiTranslationCache).where(eq8(aiTranslationCache.hashKey, hashKey)).limit(1);
       if (dbHit.length > 0) {
         cacheSet(hashKey, dbHit[0].translatedText);
-        void db.update(aiTranslationCache).set({ hitCount: sql`${aiTranslationCache.hitCount} + 1`, updatedAt: /* @__PURE__ */ new Date() }).where(eq7(aiTranslationCache.id, dbHit[0].id)).catch(() => void 0);
+        void db.update(aiTranslationCache).set({ hitCount: sql`${aiTranslationCache.hitCount} + 1`, updatedAt: /* @__PURE__ */ new Date() }).where(eq8(aiTranslationCache.id, dbHit[0].id)).catch(() => void 0);
         res.json({ translatedText: dbHit[0].translatedText, cached: true, source: "database", targetLang });
         return;
       }
@@ -5106,7 +7178,7 @@ async function createApp() {
       const translatedText = await pending;
       if (typeof body.messageId === "number") {
         const fieldPatch = targetLang === "hi" ? { translationHi: translatedText } : targetLang === "mr" ? { translationMr: translatedText } : { translationEn: translatedText };
-        void db.update(aiMessages).set(fieldPatch).where(eq7(aiMessages.id, body.messageId)).catch(() => void 0);
+        void db.update(aiMessages).set(fieldPatch).where(eq8(aiMessages.id, body.messageId)).catch(() => void 0);
       }
       res.json({ translatedText, cached: false, targetLang });
     } catch (err) {
@@ -5212,7 +7284,7 @@ async function createApp() {
         res.status(400).json({ error: "clientName, phone, surveyType, and location are required." });
         return;
       }
-      const referenceId = typeof body.referenceId === "string" && body.referenceId.trim() ? body.referenceId.trim().slice(0, 40) : `SR-${Date.now().toString(36).toUpperCase()}-${crypto5.randomBytes(2).toString("hex").toUpperCase()}`;
+      const referenceId = typeof body.referenceId === "string" && body.referenceId.trim() ? body.referenceId.trim().slice(0, 40) : `SR-${Date.now().toString(36).toUpperCase()}-${crypto6.randomBytes(2).toString("hex").toUpperCase()}`;
       const record = await createSurveyRequestRecord({
         referenceId,
         userId: user.id,
@@ -5311,7 +7383,18 @@ export { ErrorOverlay, createHotContext, injectQuery, removeStyle, updateStyle }
     if (!fs.existsSync(indexHtmlPath)) {
       throw new Error(`Production build not found at ${indexHtmlPath}. Run "npm run build" first.`);
     }
-    app.use(express.static(staticRoot));
+    app.use(
+      express2.static(staticRoot, {
+        setHeaders: (res, filePath) => {
+          if (filePath.endsWith(".webmanifest")) {
+            res.setHeader("Content-Type", "application/manifest+json; charset=utf-8");
+            res.setHeader("Cache-Control", "no-cache");
+          } else if (path.basename(filePath) === "sw.js") {
+            res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+          }
+        }
+      })
+    );
     app.use((req, res, next) => {
       if (req.method !== "GET" && req.method !== "HEAD") {
         next();
