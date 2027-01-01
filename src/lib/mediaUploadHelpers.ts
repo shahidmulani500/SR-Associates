@@ -2,12 +2,14 @@ import type { EditedImageResult } from '../components/admin/ImageEditorModal';
 import {
   isFirebaseStorageConfigured,
   uploadMediaToFirebaseStorage,
+  deleteMediaFromFirebaseStorage,
   type MediaCategory,
   type UploadProgressInfo,
 } from './firebaseStorage';
 import {
   createGalleryMediaDoc,
-  type GalleryPortfolioCategory,
+  fetchAllFirestoreMediaForAdmin,
+  updateGalleryMediaDoc,
   type GallerySectionPlacement,
 } from './galleryFirebase';
 import { apiFetch } from './api';
@@ -72,7 +74,7 @@ export interface UploadControlAssetInput {
   caption?: string;
   altText?: string;
   focalPosition?: string;
-  portfolioCategory: GalleryPortfolioCategory;
+  portfolioCategory?: string;
   section: GallerySectionPlacement;
   location?: string;
   dateOfWork?: string;
@@ -110,6 +112,7 @@ export async function uploadAndRegisterMediaAsset(
       const uploaded = await uploadMediaToFirebaseStorage({
         category: resolvedCategory,
         file: input.file,
+        maxRetries: 0,
         onProgress: input.onProgress,
       });
       await createGalleryMediaDoc(mediaId, {
@@ -117,9 +120,9 @@ export async function uploadAndRegisterMediaAsset(
         caption: (input.caption || '').trim(),
         altText: (input.altText || input.title || 'Survey Asset').trim(),
         focalPosition: input.focalPosition || 'center',
-        category: input.portfolioCategory,
+        category: (input.portfolioCategory || '').trim(),
         section: input.section,
-        location: (input.location || 'Pune, Maharashtra').trim(),
+        location: (input.location || '').trim(),
         dateOfWork: input.dateOfWork || new Date().toISOString().slice(0, 10),
         downloadUrl: uploaded.downloadUrl,
         storagePath: uploaded.storagePath,
@@ -159,10 +162,10 @@ export async function uploadAndRegisterMediaAsset(
       method: 'POST',
       body: JSON.stringify({
         projectTitle: input.title.trim() || (isVideo ? 'Survey Video' : 'Survey Asset'),
-        projectName: input.title.trim() || (isVideo ? 'Survey Video' : 'Survey Asset'),
-        location: input.location || 'Pune, Maharashtra',
-        caption: input.caption || '',
-        surveyType: input.portfolioCategory,
+        projectName: '',
+        location: (input.location || '').trim(),
+        caption: (input.caption || '').trim(),
+        surveyType: (input.portfolioCategory || '').trim(),
         sortOrder: input.sortOrder ?? 100,
         imageBase64: base64,
         mimeType: resolvedContentType,
@@ -187,9 +190,9 @@ export async function uploadAndRegisterMediaAsset(
     caption: (input.caption || '').trim(),
     altText: (input.altText || input.title || 'Survey Asset').trim(),
     focalPosition: input.focalPosition || 'center',
-    category: input.portfolioCategory,
+    category: (input.portfolioCategory || '').trim(),
     section: input.section,
-    location: (input.location || 'Pune, Maharashtra').trim(),
+    location: (input.location || '').trim(),
     dateOfWork: input.dateOfWork || new Date().toISOString().slice(0, 10),
     downloadUrl: url,
     storagePath: '',
@@ -207,4 +210,160 @@ export async function uploadAndRegisterMediaAsset(
     mediaId,
     source: 'server_fallback',
   };
+}
+
+export interface ReplaceMediaFileInput {
+  file: File;
+  storageCategory: MediaCategory;
+  title: string;
+  caption?: string;
+  location?: string;
+  portfolioCategory?: string;
+  section: GallerySectionPlacement;
+  oldUrl?: string;
+  oldStoragePath?: string;
+  existingMediaId?: string;
+  onProgress?: (p: UploadProgressInfo) => void;
+}
+
+export interface ReplaceMediaFileOutput {
+  url: string;
+  storagePath: string;
+  contentType: string;
+  sizeBytes: number;
+  mediaId?: string;
+  source: 'firebase' | 'server_fallback';
+}
+
+/**
+ * Uploads a permanent replacement image WITHOUT creating duplicate gallery_media records.
+ * If an existing Firestore gallery_media document matches existingMediaId, oldStoragePath, or oldUrl,
+ * updates that document's file fields in place (preserving title, category, description, location, sortOrder).
+ */
+export async function replaceMediaFileInPlace(
+  input: ReplaceMediaFileInput
+): Promise<ReplaceMediaFileOutput> {
+  const resolvedContentType = input.file.type || 'image/jpeg';
+  let result: ReplaceMediaFileOutput | null = null;
+
+  if (isFirebaseStorageConfigured()) {
+    try {
+      const uploaded = await uploadMediaToFirebaseStorage({
+        category: input.storageCategory,
+        file: input.file,
+        maxRetries: 0,
+        onProgress: input.onProgress,
+      });
+      result = {
+        url: uploaded.downloadUrl,
+        storagePath: uploaded.storagePath,
+        contentType: uploaded.contentType,
+        sizeBytes: uploaded.sizeBytes,
+        source: 'firebase',
+      };
+    } catch {
+      // Fall through to SQL server upload endpoint
+    }
+  }
+
+  if (!result) {
+    if (input.file.size > 20 * 1024 * 1024) {
+      throw new Error('File exceeds 20 MB upload limit.');
+    }
+    input.onProgress?.({ percent: 25, bytesTransferred: 0, totalBytes: input.file.size, state: 'running' });
+    const buf = await input.file.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let binary = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.byteLength; i += chunk) {
+      binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    const base64 = btoa(binary);
+    const res = await apiFetch<{ image?: { imageUrl?: string; mimeType?: string; sizeBytes?: number } }>(
+      '/api/admin/gallery/upload',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          projectTitle: input.title.trim() || 'Fieldwork Photograph',
+          projectName: '',
+          location: (input.location || '').trim(),
+          caption: (input.caption || '').trim(),
+          surveyType: (input.portfolioCategory || '').trim(),
+          imageBase64: base64,
+          mimeType: resolvedContentType,
+          status: 'published',
+          assignedSections:
+            input.section === 'field_operations'
+              ? ['field_operations']
+              : input.section === 'both'
+              ? ['gallery', 'field_operations']
+              : ['gallery'],
+        }),
+      }
+    );
+    const url = res.image?.imageUrl;
+    if (!url) {
+      throw new Error('Replacement upload did not return a valid image URL.');
+    }
+    input.onProgress?.({ percent: 85, bytesTransferred: input.file.size, totalBytes: input.file.size, state: 'running' });
+    result = {
+      url,
+      storagePath: '',
+      contentType: res.image?.mimeType || resolvedContentType,
+      sizeBytes: res.image?.sizeBytes || input.file.size,
+      source: 'server_fallback',
+    };
+  }
+
+  // Update matching existing Firestore gallery_media document in place (never create a duplicate)
+  try {
+    let targetDocId = input.existingMediaId;
+    if (!targetDocId && (input.oldStoragePath || input.oldUrl)) {
+      const allDocs = await fetchAllFirestoreMediaForAdmin();
+      const matched = allDocs.find(
+        (d) =>
+          (input.oldStoragePath && d.storagePath && d.storagePath === input.oldStoragePath) ||
+          (input.oldUrl && d.downloadUrl === input.oldUrl)
+      );
+      if (matched) targetDocId = matched.id;
+    }
+    if (targetDocId) {
+      await updateGalleryMediaDoc(targetDocId, {
+        downloadUrl: result.url,
+        storagePath: result.storagePath,
+        contentType: result.contentType,
+        sizeBytes: result.sizeBytes,
+      });
+      result.mediaId = targetDocId;
+    }
+  } catch {
+    // Non-blocking: primary fieldwork/CMS record is still updated with the new permanent URL
+  }
+
+  input.onProgress?.({ percent: 100, bytesTransferred: input.file.size, totalBytes: input.file.size, state: 'success' });
+  return result;
+}
+
+/**
+ * Deletes an old Firebase Storage file ONLY after the replacement is saved and ONLY
+ * if no other record references that storagePath.
+ */
+export async function safeDeleteOldStorageIfUnshared(
+  oldStoragePath: string | undefined,
+  newStoragePath: string | undefined,
+  otherReferencedPaths: Array<string | undefined>
+): Promise<void> {
+  const cleanOld = (oldStoragePath || '').trim();
+  if (!cleanOld) return;
+  if (cleanOld === (newStoragePath || '').trim()) return;
+  const isReferencedByOther = otherReferencedPaths.some((p) => (p || '').trim() === cleanOld);
+  if (isReferencedByOther) return;
+  try {
+    const allDocs = await fetchAllFirestoreMediaForAdmin();
+    if (allDocs.some((d) => (d.storagePath || '').trim() === cleanOld)) return;
+  } catch {
+    // If check fails, skip deletion rather than risk deleting a shared file
+    return;
+  }
+  await deleteMediaFromFirebaseStorage(cleanOld).catch(() => undefined);
 }

@@ -51,7 +51,7 @@ import {
 } from '../team/TeamMemberProfileModal';
 import { FullscreenImageViewer } from '../gallery/FullscreenImageViewer';
 import type { PublicSurveyProject } from '../../pages/SurveyProjectsPage';
-import type { GalleryCategoryItem, GalleryImageItem } from '../../types/platform';
+import type { GalleryImageItem } from '../../types/platform';
 import type { LocaleCode } from '../../content';
 
 type AppTab = 'home' | 'services' | 'projects' | 'gallery' | 'ai';
@@ -135,7 +135,6 @@ export const MobileAppShell: React.FC = () => {
   const [projectsLoading, setProjectsLoading] = useState(true);
   const [selectedProject, setSelectedProject] = useState<PublicSurveyProject | null>(null);
 
-  const [categories, setCategories] = useState<GalleryCategoryItem[]>([]);
   const [apiImages, setApiImages] = useState<GalleryImageItem[]>([]);
   const [fbMedia, setFbMedia] = useState<FirebaseGalleryMediaItem[]>([]);
   const [galleryLoading, setGalleryLoading] = useState(true);
@@ -152,7 +151,6 @@ export const MobileAppShell: React.FC = () => {
       ]);
       if (teamRes.status === 'fulfilled') setTeam(teamRes.value.team || []);
       if (galRes.status === 'fulfilled') {
-        setCategories(galRes.value.categories || []);
         setApiImages(galRes.value.images || []);
       }
       if (fbRes.status === 'fulfilled') setFbMedia(fbRes.value || []);
@@ -177,8 +175,6 @@ export const MobileAppShell: React.FC = () => {
     };
   }, [moreOpen, selectedProject]);
 
-  const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c.title])), [categories]);
-
   // Exact same live Gallery + Videos + Admin Sort Order as main website (strictly Gallery uploads)
   const syncedGallery = useMemo<UnifiedAppMedia[]>(() => {
     const out: UnifiedAppMedia[] = [];
@@ -190,13 +186,17 @@ export const MobileAppShell: React.FC = () => {
       if (item.section !== 'gallery' && item.section !== 'both') continue;
       if (seen.has(item.downloadUrl)) continue;
       seen.add(item.downloadUrl);
+      const cleanTitle = (item.title || '').trim();
+      const rawCaption = (item.caption || '').trim();
+      const cleanCaption =
+        rawCaption && rawCaption.toLowerCase() !== cleanTitle.toLowerCase() ? rawCaption : undefined;
       out.push({
         id: `fb-${item.id}`,
         url: item.downloadUrl,
-        title: item.title,
-        category: item.category,
+        title: cleanTitle || item.title,
+        category: normalizeCategoryLabel(item.category),
         location: item.location || undefined,
-        caption: item.caption || undefined,
+        caption: cleanCaption,
         date: item.dateOfWork || undefined,
         isVideo: isVideoContentType(item.contentType, item.downloadUrl),
         sortOrder: item.sortOrder,
@@ -216,13 +216,17 @@ export const MobileAppShell: React.FC = () => {
       if (!placements.includes('gallery')) continue;
       if (!img.imageUrl || seen.has(img.imageUrl)) continue;
       seen.add(img.imageUrl);
+      const cleanTitle = (img.projectTitle || '').trim();
+      const rawCaption = (img.caption || '').trim();
+      const cleanCaption =
+        rawCaption && rawCaption.toLowerCase() !== cleanTitle.toLowerCase() ? rawCaption : undefined;
       out.push({
         id: `api-${img.id}`,
         url: img.imageUrl,
-        title: img.projectTitle,
-        category: normalizeCategoryLabel(catMap.get(img.categoryId) || img.surveyType),
+        title: cleanTitle || img.projectTitle,
+        category: normalizeCategoryLabel(img.surveyType),
         location: img.location || undefined,
-        caption: img.caption || img.projectName || undefined,
+        caption: cleanCaption,
         date: img.dateOfWork || undefined,
         isVideo: isVideoContentType(img.mimeType, img.imageUrl),
         sortOrder: 10000 + (typeof img.sortOrder === 'number' ? img.sortOrder : img.id),
@@ -230,7 +234,7 @@ export const MobileAppShell: React.FC = () => {
     }
 
     return out.sort((a, b) => a.sortOrder - b.sortOrder);
-  }, [apiImages, catMap, fbMedia]);
+  }, [apiImages, fbMedia]);
 
   const syncedPhotos = useMemo(() => syncedGallery.filter((m) => !m.isVideo), [syncedGallery]);
   const syncedVideos = useMemo(() => syncedGallery.filter((m) => m.isVideo), [syncedGallery]);
@@ -286,7 +290,8 @@ export const MobileAppShell: React.FC = () => {
       ...AI_STARTER_PROMPTS,
     ];
     syncedGallery.forEach((m) => {
-      arr.push(m.title, m.category);
+      arr.push(m.title);
+      if (m.category) arr.push(m.category);
       if (m.caption) arr.push(m.caption);
       if (m.location) arr.push(m.location);
     });
@@ -585,10 +590,11 @@ export const MobileAppShell: React.FC = () => {
                         />
                       )}
                       <div className="p-3.5 space-y-1">
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#0284C7] dark:text-[#38BDF8]">
-                          {tr(p.projectType || 'Other Survey Operations')}
-                          {p.status ? ` · ${tr(p.status)}` : ''}
-                        </p>
+                        {(p.projectType || p.status) && (
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#0284C7] dark:text-[#38BDF8]">
+                            {[p.projectType ? tr(p.projectType) : '', p.status ? tr(p.status) : ''].filter(Boolean).join(' · ')}
+                          </p>
+                        )}
                         <h2 className="font-display text-sm font-bold">{tr(p.title)}</h2>
                         {p.description && (
                           <p className="text-xs text-[#64748B] dark:text-[#94A3B8] line-clamp-2">
@@ -686,13 +692,29 @@ export const MobileAppShell: React.FC = () => {
                           src={img.url}
                           alt={tr(img.title)}
                           initialAspect={idx % 3 === 0 ? '4 / 5' : '4 / 3'}
-                          maxHeightPx={260}
+                          naturalFlow
+                          maxHeightPx={280}
                         />
                         <div className="px-2.5 py-2 space-y-0.5">
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#0284C7] dark:text-[#38BDF8] truncate">
-                            {tr(img.category)}
-                          </p>
-                          <p className="text-[11px] font-semibold line-clamp-1">{tr(img.title)}</p>
+                          <p className="text-[11px] font-semibold leading-snug">{tr(img.title)}</p>
+                          {img.caption &&
+                            img.caption.trim() &&
+                            img.caption.trim().toLowerCase() !== img.title.trim().toLowerCase() && (
+                              <p className="text-[10px] text-[#64748B] dark:text-[#94A3B8] line-clamp-2">
+                                {tr(img.caption)}
+                              </p>
+                            )}
+                          {img.category && img.category.trim() && (
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-[#0284C7] dark:text-[#38BDF8] truncate">
+                              {tr(img.category)}
+                            </p>
+                          )}
+                          {img.location && img.location.trim() && (
+                            <p className="inline-flex items-center gap-0.5 text-[10px] text-[#64748B] dark:text-[#94A3B8] truncate">
+                              <MapPin className="w-2.5 h-2.5 shrink-0" />
+                              <span className="truncate">{tr(img.location)}</span>
+                            </p>
+                          )}
                         </div>
                       </button>
                     ))}
@@ -701,7 +723,7 @@ export const MobileAppShell: React.FC = () => {
 
                 {showVideos && syncedVideos.length > 0 && (
                   <div className="space-y-3">
-                    {syncedVideos.map((vid) => (
+                    {syncedVideos.map((vid, vIdx) => (
                       <article
                         key={vid.id}
                         className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#0F172A] overflow-hidden shadow-sm"
@@ -710,19 +732,29 @@ export const MobileAppShell: React.FC = () => {
                           <video
                             src={vid.url}
                             controls
-                            preload="metadata"
+                            preload={vIdx < 2 ? 'metadata' : 'none'}
                             playsInline
                             className="h-full w-full object-contain"
                           />
                         </div>
-                        <div className="p-3 space-y-0.5">
-                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#0284C7] dark:text-[#38BDF8]">
-                            {tr(vid.category)}
-                          </p>
+                        <div className="p-3 space-y-1">
                           <h2 className="font-display text-xs font-bold">{tr(vid.title)}</h2>
-                          {vid.caption && (
-                            <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] line-clamp-2">
-                              {tr(vid.caption)}
+                          {vid.caption &&
+                            vid.caption.trim() &&
+                            vid.caption.trim().toLowerCase() !== vid.title.trim().toLowerCase() && (
+                              <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] line-clamp-2">
+                                {tr(vid.caption)}
+                              </p>
+                            )}
+                          {vid.category && vid.category.trim() && (
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-[#0284C7] dark:text-[#38BDF8] truncate">
+                              {tr(vid.category)}
+                            </p>
+                          )}
+                          {vid.location && vid.location.trim() && (
+                            <p className="inline-flex items-center gap-0.5 text-[10px] text-[#64748B] dark:text-[#94A3B8] truncate">
+                              <MapPin className="w-2.5 h-2.5 shrink-0" />
+                              <span className="truncate">{tr(vid.location)}</span>
                             </p>
                           )}
                         </div>

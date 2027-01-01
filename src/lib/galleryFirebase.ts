@@ -13,7 +13,6 @@ import {
 import { auth, db } from './firebase';
 
 export const GALLERY_PORTFOLIO_CATEGORIES = [
-  'Total Station Survey',
   'DGPS/GNSS Survey',
   'Land Survey',
   'Topographical Survey',
@@ -22,7 +21,7 @@ export const GALLERY_PORTFOLIO_CATEGORIES = [
   'Brand & UI',
 ] as const;
 
-export type GalleryPortfolioCategory = (typeof GALLERY_PORTFOLIO_CATEGORIES)[number];
+export type GalleryPortfolioCategory = (typeof GALLERY_PORTFOLIO_CATEGORIES)[number] | '';
 export type GallerySectionPlacement =
   | 'gallery'
   | 'field_operations'
@@ -39,7 +38,7 @@ export interface FirebaseGalleryMediaItem {
   caption: string;
   altText?: string;
   focalPosition?: string;
-  category: GalleryPortfolioCategory;
+  category: string;
   section: GallerySectionPlacement;
   location: string;
   dateOfWork: string;
@@ -67,10 +66,21 @@ export function invalidateFirestoreMediaCache(): void {
   }
 }
 
-export function normalizeCategoryLabel(raw?: string | null): GalleryPortfolioCategory {
-  const s = (raw || '').toLowerCase();
-  if (s.includes('brand') || s.includes('logo') || s.includes('ui')) return 'Brand & UI';
-  if (s.includes('total')) return 'Total Station Survey';
+export function normalizeCategoryLabel(raw?: string | null): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  const s = trimmed.toLowerCase();
+  if (
+    s === 'none' ||
+    s === 'uncategorized' ||
+    s === 'no category' ||
+    s === 'general' ||
+    s === 'general gallery' ||
+    s.includes('total station')
+  ) {
+    return '';
+  }
+  if (s.includes('brand') || s.includes('logo') || s === 'ui') return 'Brand & UI';
   if (s.includes('gnss') || s.includes('dgps') || s.includes('gps')) return 'DGPS/GNSS Survey';
   if (s.includes('topo') || s.includes('contour')) return 'Topographical Survey';
   if (s.includes('equip') || s.includes('instrument') || s.includes('leica') || s.includes('trimble') || s.includes('sokkia')) {
@@ -79,7 +89,8 @@ export function normalizeCategoryLabel(raw?: string | null): GalleryPortfolioCat
   if (s.includes('field') || s.includes('operation') || s.includes('process') || s.includes('construction')) {
     return 'Field Operations';
   }
-  return 'Land Survey';
+  if (s.includes('land survey')) return 'Land Survey';
+  return trimmed;
 }
 
 function mapDocToMediaItem(id: string, data: Record<string, unknown>): FirebaseGalleryMediaItem {

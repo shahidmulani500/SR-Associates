@@ -43,7 +43,7 @@ interface UnifiedAsset extends SelectedMediaAsset {
 export const MediaPickerModal: React.FC<MediaPickerModalProps> = ({
   open,
   title = 'Select from Media Library or Upload New Image',
-  defaultCategory = 'Field Operations',
+  defaultCategory = '',
   defaultSection = 'media_library',
   onClose,
   onSelect,

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Expand, MapPin } from 'lucide-react';
 import { fetchPublicGalleryCached, subscribeGalleryCache } from '../../lib/galleryCache';
-import { fetchPublishedFirestoreMedia } from '../../lib/galleryFirebase';
+import { fetchPublishedFirestoreMedia, normalizeCategoryLabel } from '../../lib/galleryFirebase';
 import { type FieldworkStudioSettings } from '../../lib/siteCustomization';
 import {
   DEFAULT_PER_IMAGE_STYLE,
@@ -15,7 +15,7 @@ import type { RealFieldworkFullConfig, RealFieldworkItem } from '../../types/cms
 import { FullscreenImageViewer } from '../gallery/FullscreenImageViewer';
 import { AdaptiveImage } from '../ui/AdaptiveImage';
 import type { FieldworkCardItem } from '../gallery/FieldworkImageCard';
-import type { GalleryCategoryItem, GalleryImageItem } from '../../types/platform';
+import type { GalleryImageItem } from '../../types/platform';
 
 interface RealFieldworkSectionProps {
   previewSettings?: FieldworkStudioSettings;
@@ -45,7 +45,6 @@ export const RealFieldworkSection: React.FC<RealFieldworkSectionProps> = ({
   const [fullConfig, setFullConfig] = useState<RealFieldworkFullConfig>(
     () => previewFullConfig || getModuleSync('fieldwork', mode) || DEFAULT_REAL_FIELDWORK_FULL_CONFIG
   );
-  const [apiCats, setApiCats] = useState<GalleryCategoryItem[]>([]);
   const [apiImages, setApiImages] = useState<GalleryImageItem[]>([]);
   const [fsItems, setFsItems] = useState<RenderedFieldworkCard[]>([]);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
@@ -79,7 +78,6 @@ export const RealFieldworkSection: React.FC<RealFieldworkSectionProps> = ({
           ? Promise.resolve(previewFullConfig)
           : fetchControlModule('fieldwork', { mode, force }),
       ]);
-      setApiCats(apiRes.categories);
       setApiImages(apiRes.images);
       setFsItems(
         fbRes
@@ -104,7 +102,6 @@ export const RealFieldworkSection: React.FC<RealFieldworkSectionProps> = ({
   useEffect(() => {
     void loadData(false);
     const unsubCache = subscribeGalleryCache((payload) => {
-      setApiCats(payload.categories);
       setApiImages(payload.images);
     });
     const unsubControl = subscribeControlUpdates((key) => {
@@ -114,13 +111,15 @@ export const RealFieldworkSection: React.FC<RealFieldworkSectionProps> = ({
         });
       }
     });
+    const onRealtime = () => void loadData(true);
+    window.addEventListener('sr:realtime', onRealtime);
     return () => {
       unsubCache();
       unsubControl();
+      window.removeEventListener('sr:realtime', onRealtime);
     };
   }, [loadData, mode, previewFullConfig]);
 
-  const catMap = useMemo(() => new Map(apiCats.map((c) => [c.id, c.title])), [apiCats]);
 
   const fieldworkItems = useMemo<RenderedFieldworkCard[]>(() => {
     // 1. All items configured inside Real Fieldwork Manager (archived or unpublished URLs act as explicit exclusions too)
@@ -129,34 +128,46 @@ export const RealFieldworkSection: React.FC<RealFieldworkSectionProps> = ({
 
     const activeManaged: RenderedFieldworkCard[] = managedAll
       .filter((i) => !i.archived && i.published !== false)
-      .map((i) => ({
-        id: i.id,
-        url: i.url,
-        title: i.title,
-        category: i.category,
-        location: i.location || undefined,
-        caption: i.caption || undefined,
-        date: i.date || undefined,
-        focalPosition: i.focalPosition || 'center',
-        altText: i.altText || i.title,
-        style: i.style || DEFAULT_PER_IMAGE_STYLE,
-      }));
+      .map((i) => {
+        const cleanTitle = (i.title || '').trim();
+        const rawCaption = (i.caption || '').trim();
+        const cleanCaption =
+          rawCaption && rawCaption.toLowerCase() !== cleanTitle.toLowerCase() ? rawCaption : undefined;
+        return {
+          id: i.id,
+          url: i.url,
+          title: cleanTitle || i.title,
+          category: normalizeCategoryLabel(i.category),
+          location: i.location || undefined,
+          caption: cleanCaption,
+          date: i.date || undefined,
+          focalPosition: i.focalPosition || 'center',
+          altText: i.altText || i.title,
+          style: i.style || DEFAULT_PER_IMAGE_STYLE,
+        };
+      });
 
     // 2. Append any dynamic Firestore/API field_operations uploads that aren't already in managedAll
     const fromApi: RenderedFieldworkCard[] = apiImages
       .filter((img) => (img.assignedSections || []).includes('field_operations'))
-      .map((img) => ({
-        id: `api-${img.id}`,
-        url: img.imageUrl,
-        title: img.projectTitle,
-        category: catMap.get(img.categoryId) || img.surveyType || 'Field Operations',
-        location: img.location || undefined,
-        caption: img.caption || img.projectName || undefined,
-        date: img.dateOfWork || undefined,
-        focalPosition: img.focalPosition || 'center',
-        altText: img.projectTitle,
-        style: { ...DEFAULT_PER_IMAGE_STYLE },
-      }));
+      .map((img) => {
+        const cleanTitle = (img.projectTitle || '').trim();
+        const rawCaption = (img.caption || '').trim();
+        const cleanCaption =
+          rawCaption && rawCaption.toLowerCase() !== cleanTitle.toLowerCase() ? rawCaption : undefined;
+        return {
+          id: `api-${img.id}`,
+          url: img.imageUrl,
+          title: cleanTitle || img.projectTitle,
+          category: normalizeCategoryLabel(img.surveyType),
+          location: img.location || undefined,
+          caption: cleanCaption,
+          date: img.dateOfWork || undefined,
+          focalPosition: img.focalPosition || 'center',
+          altText: img.projectTitle,
+          style: { ...DEFAULT_PER_IMAGE_STYLE },
+        };
+      });
 
     const seen = new Set<string>(managedAll.map((i) => i.url));
     const extras: RenderedFieldworkCard[] = [];
@@ -167,7 +178,7 @@ export const RealFieldworkSection: React.FC<RealFieldworkSectionProps> = ({
     }
 
     return [...activeManaged, ...extras];
-  }, [activeConfig.items, apiImages, catMap, fsItems]);
+  }, [activeConfig.items, apiImages, fsItems]);
 
   if (activeConfig.visible === false && !previewFullConfig) {
     return null;
@@ -268,7 +279,7 @@ export const RealFieldworkSection: React.FC<RealFieldworkSectionProps> = ({
           </span>
         </div>
 
-        {/* Clean stacked title, description & category strictly BELOW the photograph */}
+        {/* Clean stacked title, description, optional category & optional location strictly BELOW the photograph */}
         {st.showCaption !== false && (
           <div
             className="px-4 py-4 sm:px-5 flex flex-col gap-1.5 border-t"
@@ -280,32 +291,34 @@ export const RealFieldworkSection: React.FC<RealFieldworkSectionProps> = ({
             >
               {item.title}
             </h3>
-            {activeConfig.showCaptions && item.caption && (
+            {activeConfig.showCaptions &&
+              item.caption &&
+              item.caption.trim() &&
+              item.caption.trim().toLowerCase() !== item.title.trim().toLowerCase() && (
+                <p
+                  className="text-xs sm:text-sm leading-relaxed"
+                  style={{ color: pal.descriptionColor }}
+                >
+                  {item.caption}
+                </p>
+              )}
+            {item.category && item.category.trim() && (
               <p
-                className="text-xs sm:text-sm leading-relaxed"
-                style={{ color: pal.descriptionColor }}
+                className="text-[10px] font-semibold uppercase tracking-wider pt-0.5"
+                style={{ color: pal.eyebrowColor }}
               >
-                {item.caption}
+                {item.category}
               </p>
             )}
-            <div
-              className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-1 text-[11px] font-medium"
-              style={{ color: pal.eyebrowColor }}
-            >
-              <span className="uppercase tracking-wider">{item.category}</span>
-              {activeConfig.showLocations && item.location && (
-                <>
-                  <span aria-hidden="true" style={{ color: pal.descriptionColor }}>·</span>
-                  <span
-                    className="inline-flex items-center gap-1"
-                    style={{ color: pal.descriptionColor }}
-                  >
-                    <MapPin className="w-3 h-3 shrink-0" />
-                    <span>{item.location}</span>
-                  </span>
-                </>
-              )}
-            </div>
+            {activeConfig.showLocations && item.location && item.location.trim() && (
+              <p
+                className="inline-flex items-center gap-1 text-[11px] font-medium pt-0.5"
+                style={{ color: pal.descriptionColor }}
+              >
+                <MapPin className="w-3 h-3 shrink-0" style={{ color: pal.eyebrowColor }} />
+                <span>{item.location}</span>
+              </p>
+            )}
           </div>
         )}
       </article>

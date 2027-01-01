@@ -124,15 +124,13 @@ export const FieldworkImageCard: React.FC<FieldworkImageCardProps> = memo(({
         {/* Overlay Scrim Mode: Crisp edge-to-edge full image with anchored bottom caption */}
         {isOverlay && showCaption && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent p-4 sm:p-5 pt-14 flex flex-col justify-end gap-1 text-white">
-            <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider uppercase text-amber-300 dark:text-sky-300 truncate">
-              <span>{item.category}</span>
-              {item.date && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-white/75 tabular-nums">{item.date}</span>
-                </>
-              )}
-            </div>
+            {(item.category?.trim() || item.date) && (
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wider uppercase text-amber-300 dark:text-sky-300 truncate">
+                {item.category?.trim() && <span>{item.category}</span>}
+                {item.category?.trim() && item.date && <span aria-hidden="true">·</span>}
+                {item.date && <span className="text-white/75 tabular-nums">{item.date}</span>}
+              </div>
+            )}
             <h3
               className={`font-display font-bold leading-snug line-clamp-2 ${
                 featured ? 'text-lg sm:text-2xl' : 'text-sm sm:text-base'
@@ -140,11 +138,13 @@ export const FieldworkImageCard: React.FC<FieldworkImageCardProps> = memo(({
             >
               {item.title}
             </h3>
-            {item.caption && (
-              <p className="text-xs text-white/85 line-clamp-2 leading-relaxed">
-                {item.caption}
-              </p>
-            )}
+            {item.caption &&
+              item.caption.trim() &&
+              item.caption.trim().toLowerCase() !== item.title.trim().toLowerCase() && (
+                <p className="text-xs text-white/85 line-clamp-2 leading-relaxed">
+                  {item.caption}
+                </p>
+              )}
             {item.location && (
               <p className="inline-flex items-center gap-1 text-[11px] text-white/75 pt-0.5 truncate">
                 <MapPin className="w-3 h-3 shrink-0" />
@@ -175,30 +175,32 @@ export const FieldworkImageCard: React.FC<FieldworkImageCardProps> = memo(({
             >
               {item.title}
             </h3>
-            {item.caption && (
-              <p className="text-xs sm:text-[13px] text-[#5B4B3D] dark:text-[#94A3B8] leading-relaxed">
-                {item.caption}
-              </p>
-            )}
-            <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#8C6521] dark:text-[#38BDF8] truncate pt-0.5">
-              <span>{item.category}</span>
-              {item.date && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="text-[#6E5A49] dark:text-[#94A3B8] tabular-nums">{item.date}</span>
-                </>
+            {item.caption &&
+              item.caption.trim() &&
+              item.caption.trim().toLowerCase() !== item.title.trim().toLowerCase() && (
+                <p className="text-xs sm:text-[13px] text-[#5B4B3D] dark:text-[#94A3B8] leading-relaxed">
+                  {item.caption}
+                </p>
               )}
-            </div>
+            {(item.category?.trim() || item.date) && (
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#8C6521] dark:text-[#38BDF8] truncate pt-0.5">
+                {item.category?.trim() && <span>{item.category}</span>}
+                {item.category?.trim() && item.date && <span aria-hidden="true">·</span>}
+                {item.date && (
+                  <span className="text-[#6E5A49] dark:text-[#94A3B8] tabular-nums">{item.date}</span>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="flex items-center justify-between gap-2 pt-2 text-[11px] text-[#6E5A49] dark:text-[#94A3B8]">
-            {item.location ? (
+            {item.location && item.location.trim() ? (
               <span className="inline-flex items-center gap-1 min-w-0 truncate">
                 <MapPin className="w-3 h-3 shrink-0" />
                 <span className="truncate">{item.location}</span>
               </span>
             ) : (
-              <span>Original resolution</span>
+              <span />
             )}
             <span className="font-semibold text-[#181411] dark:text-[#E2E8F0] whitespace-nowrap shrink-0">
               View

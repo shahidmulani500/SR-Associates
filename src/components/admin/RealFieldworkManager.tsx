@@ -28,11 +28,12 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import {
   GALLERY_PORTFOLIO_CATEGORIES,
-  type GalleryPortfolioCategory,
 } from '../../lib/galleryFirebase';
 import {
   editedResultToFile,
   optimizeRawImageFile,
+  replaceMediaFileInPlace,
+  safeDeleteOldStorageIfUnshared,
   uploadAndRegisterMediaAsset,
 } from '../../lib/mediaUploadHelpers';
 import {
@@ -90,13 +91,36 @@ export const RealFieldworkManager: React.FC = () => {
     file: File;
   } | null>(null);
   const [uploadingImage, setUploadingImage] = useState(false);
+  const [replaceProgress, setReplaceProgress] = useState<number | null>(null);
+  const [replaceError, setReplaceError] = useState<string | null>(null);
   const [bulkStatus, setBulkStatus] = useState<string | null>(null);
+  const [pendingInlineFile, setPendingInlineFile] = useState<{
+    itemId: string;
+    file: File;
+    previewUrl: string;
+  } | null>(null);
+  const inlineReplaceInputRef = useRef<HTMLInputElement | null>(null);
 
   // Media Picker target ('new' or specific itemId)
   const [pickerTarget, setPickerTarget] = useState<null | 'new' | string>(null);
 
   // Item Detail + Per-Image Styling Drawer
   const [editingItem, setEditingItem] = useState<RealFieldworkItem | null>(null);
+
+  const clearPendingInlineFile = useCallback(() => {
+    setPendingInlineFile((prev) => {
+      if (prev) {
+        try {
+          URL.revokeObjectURL(prev.previewUrl);
+        } catch {
+          // ignore revoke failure
+        }
+      }
+      return null;
+    });
+    setReplaceError(null);
+    setReplaceProgress(null);
+  }, []);
 
   const loadConfig = useCallback(async () => {
     setLoading(true);
@@ -185,19 +209,102 @@ export const RealFieldworkManager: React.FC = () => {
     setDragItemId(null);
   };
 
+  const commitInPlaceReplacement = async (
+    itemId: string,
+    file: File,
+    onDone?: () => void
+  ) => {
+    const existing = draft.items.find((i) => i.id === itemId);
+    if (!existing) return;
+    const oldStoragePath = existing.storagePath;
+    const oldUrl = existing.url;
+
+    setUploadingImage(true);
+    setReplaceProgress(8);
+    setReplaceError(null);
+    try {
+      let uploadFile = file;
+      if (uploadFile.size > 1.5 * 1024 * 1024) {
+        try {
+          const opt = await optimizeRawImageFile(uploadFile, 1800, 0.85);
+          uploadFile = opt.file;
+        } catch {
+          // Proceed with original file if browser optimization fails
+        }
+      }
+
+      const replaced = await replaceMediaFileInPlace({
+        file: uploadFile,
+        storageCategory: 'gallery',
+        title: existing.title || 'Fieldwork Photograph',
+        caption: existing.caption || '',
+        location: existing.location || '',
+        portfolioCategory: existing.category || '',
+        section: 'field_operations',
+        oldUrl,
+        oldStoragePath,
+        existingMediaId: existing.mediaId,
+        onProgress: (p) => setReplaceProgress(Math.max(10, Math.min(95, p.percent))),
+      });
+
+      const updatedItem: RealFieldworkItem = {
+        ...existing,
+        url: replaced.url,
+        storagePath: replaced.storagePath,
+        mediaId: replaced.mediaId || existing.mediaId,
+        origin: 'uploaded',
+      };
+
+      const nextConfig: RealFieldworkFullConfig = {
+        ...draft,
+        items: draft.items.map((it) => (it.id === itemId ? updatedItem : it)),
+      };
+
+      await publishControlModule(
+        'fieldwork',
+        nextConfig,
+        `Replaced image for "${existing.title || itemId}"`
+      );
+
+      setDraft(nextConfig);
+      setSavedConfig(nextConfig);
+      if (editingItem && editingItem.id === itemId) {
+        setEditingItem(updatedItem);
+      }
+
+      // Safely delete old storage file ONLY after replacement upload & DB publish succeed
+      const otherPaths = nextConfig.items
+        .filter((it) => it.id !== itemId)
+        .map((it) => it.storagePath);
+      void safeDeleteOldStorageIfUnshared(oldStoragePath, replaced.storagePath, otherPaths);
+
+      setReplaceProgress(100);
+      onDone?.();
+      pushToast('Image replaced and published live!', 'success');
+    } catch (err) {
+      const msg = (err as Error).message || 'Upload failed — previous image kept unchanged.';
+      setReplaceError(msg);
+      pushToast(msg, 'error');
+    } finally {
+      setUploadingImage(false);
+    }
+  };
+
   const handleCropConfirm = async (result: EditedImageResult) => {
     const target = cropTarget;
     setCropTarget(null);
     if (!target) return;
 
+    const optimized = editedResultToFile(result);
+
+    if (target.mode === 'replace' && target.itemId) {
+      await commitInPlaceReplacement(target.itemId, optimized);
+      return;
+    }
+
     setUploadingImage(true);
     try {
-      const optimized = editedResultToFile(result);
-      const existing = target.itemId
-        ? draft.items.find((i) => i.id === target.itemId)
-        : undefined;
       const cleanTitle =
-        existing?.title ||
         result.fileName.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() ||
         'Field Survey Operation';
 
@@ -205,52 +312,39 @@ export const RealFieldworkManager: React.FC = () => {
         file: optimized,
         storageCategory: 'gallery',
         title: cleanTitle,
-        caption: existing?.caption || '',
-        altText: existing?.altText || cleanTitle,
-        focalPosition: existing?.focalPosition || 'center',
-        portfolioCategory: (existing?.category as GalleryPortfolioCategory) || 'Field Operations',
+        caption: '',
+        altText: cleanTitle,
+        focalPosition: 'center',
+        portfolioCategory: '',
         section: 'field_operations',
-        location: existing?.location || 'Pune, Maharashtra',
+        location: '',
         published: true,
       });
 
-      if (target.mode === 'replace' && target.itemId) {
-        updateItemById(target.itemId, {
-          url: uploaded.url,
-          storagePath: uploaded.storagePath,
-          origin: 'uploaded',
-        });
-        if (editingItem && editingItem.id === target.itemId) {
-          setEditingItem((prev) =>
-            prev ? { ...prev, url: uploaded.url, storagePath: uploaded.storagePath } : null
-          );
-        }
-        pushToast('Card image replaced in draft — click Publish Live to apply to visitors.', 'success');
-      } else {
-        const newItem: RealFieldworkItem = {
-          id: `fw-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
-          url: uploaded.url,
-          storagePath: uploaded.storagePath,
-          title: cleanTitle.slice(0, 120),
-          category: 'Field Operations',
-          location: 'Pune, Maharashtra',
-          caption: 'Field engineering survey carried out by S.R. Associates.',
-          date: new Date().toISOString().slice(0, 10),
-          altText: cleanTitle.slice(0, 180),
-          focalPosition: 'center',
-          featured: false,
-          published: true,
-          archived: false,
-          sortOrder: activeItems.length + 1,
-          origin: 'uploaded',
-          style: { ...DEFAULT_PER_IMAGE_STYLE },
-        };
-        setDraft((prev) => ({
-          ...prev,
-          items: [...prev.items, newItem],
-        }));
-        pushToast('New photo added to Real Fieldwork draft.', 'success');
-      }
+      const newItem: RealFieldworkItem = {
+        id: `fw-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+        url: uploaded.url,
+        storagePath: uploaded.storagePath,
+        mediaId: uploaded.mediaId,
+        title: cleanTitle.slice(0, 120),
+        category: '',
+        location: '',
+        caption: '',
+        date: new Date().toISOString().slice(0, 10),
+        altText: cleanTitle.slice(0, 180),
+        focalPosition: 'center',
+        featured: false,
+        published: true,
+        archived: false,
+        sortOrder: activeItems.length + 1,
+        origin: 'uploaded',
+        style: { ...DEFAULT_PER_IMAGE_STYLE },
+      };
+      setDraft((prev) => ({
+        ...prev,
+        items: [...prev.items, newItem],
+      }));
+      pushToast('New photo added to Real Fieldwork draft.', 'success');
     } catch (err) {
       pushToast((err as Error).message || 'Upload failed — previous image kept unchanged.', 'error');
     } finally {
@@ -279,19 +373,20 @@ export const RealFieldworkManager: React.FC = () => {
           file: opt.file,
           storageCategory: 'gallery',
           title: cleanTitle.slice(0, 120),
-          portfolioCategory: 'Field Operations',
+          portfolioCategory: '',
           section: 'field_operations',
-          location: 'Pune, Maharashtra',
+          location: '',
           published: true,
         });
         added.push({
           id: `fw-${Date.now()}-${i}`,
           url: uploaded.url,
           storagePath: uploaded.storagePath,
+          mediaId: uploaded.mediaId,
           title: cleanTitle.slice(0, 120),
-          category: 'Field Operations',
-          location: 'Pune, Maharashtra',
-          caption: 'Field engineering survey carried out by S.R. Associates.',
+          category: '',
+          location: '',
+          caption: '',
           date: new Date().toISOString().slice(0, 10),
           altText: cleanTitle.slice(0, 180),
           focalPosition: 'center',
@@ -313,7 +408,7 @@ export const RealFieldworkManager: React.FC = () => {
     }
   };
 
-  const handlePickerSelect = (asset: SelectedMediaAsset) => {
+  const handlePickerSelect = async (asset: SelectedMediaAsset) => {
     const target = pickerTarget;
     setPickerTarget(null);
     if (!target) return;
@@ -323,11 +418,9 @@ export const RealFieldworkManager: React.FC = () => {
         url: asset.url,
         storagePath: asset.storagePath,
         title: asset.title || 'Fieldwork Operation',
-        category: (GALLERY_PORTFOLIO_CATEGORIES.includes(asset.category as GalleryPortfolioCategory)
-          ? asset.category
-          : 'Field Operations') as GalleryPortfolioCategory,
-        location: 'Pune, Maharashtra',
-        caption: asset.caption || 'Field engineering survey carried out by S.R. Associates.',
+        category: asset.category || '',
+        location: '',
+        caption: asset.caption || '',
         date: new Date().toISOString().slice(0, 10),
         altText: asset.altText || asset.title,
         focalPosition: 'center',
@@ -341,17 +434,42 @@ export const RealFieldworkManager: React.FC = () => {
       setDraft((prev) => ({ ...prev, items: [...prev.items, newItem] }));
       pushToast('Added photo from Media Library to Real Fieldwork draft.', 'info');
     } else {
-      updateItemById(target, {
+      const existing = draft.items.find((i) => i.id === target);
+      if (!existing) return;
+      const oldStoragePath = existing.storagePath;
+      const updatedItem: RealFieldworkItem = {
+        ...existing,
         url: asset.url,
         storagePath: asset.storagePath,
-        altText: asset.altText || asset.title,
-      });
-      if (editingItem && editingItem.id === target) {
-        setEditingItem((prev) =>
-          prev ? { ...prev, url: asset.url, storagePath: asset.storagePath } : null
+        altText: existing.altText || asset.altText || asset.title,
+        origin: 'uploaded',
+      };
+      const nextConfig: RealFieldworkFullConfig = {
+        ...draft,
+        items: draft.items.map((it) => (it.id === target ? updatedItem : it)),
+      };
+      setUploadingImage(true);
+      try {
+        await publishControlModule(
+          'fieldwork',
+          nextConfig,
+          `Replaced image for "${existing.title || target}" from Media Library`
         );
+        setDraft(nextConfig);
+        setSavedConfig(nextConfig);
+        if (editingItem && editingItem.id === target) {
+          setEditingItem(updatedItem);
+        }
+        const otherPaths = nextConfig.items
+          .filter((it) => it.id !== target)
+          .map((it) => it.storagePath);
+        void safeDeleteOldStorageIfUnshared(oldStoragePath, asset.storagePath, otherPaths);
+        pushToast('Image replaced from Media Library and published live!', 'success');
+      } catch (err) {
+        pushToast((err as Error).message || 'Could not publish replacement image.', 'error');
+      } finally {
+        setUploadingImage(false);
       }
-      pushToast('Replaced card image from Media Library. Click Publish Live to go live.', 'info');
     }
   };
 
@@ -620,7 +738,7 @@ export const RealFieldworkManager: React.FC = () => {
                     src={item.url}
                     alt={item.altText || item.title}
                     style={{
-                      objectFit: item.style?.objectFit || draft.objectFit || 'cover',
+                      objectFit: item.style?.objectFit || draft.objectFit || 'contain',
                       objectPosition: item.focalPosition || 'center',
                     }}
                     className="h-full w-full"
@@ -663,15 +781,17 @@ export const RealFieldworkManager: React.FC = () => {
 
                 <div className="p-4 space-y-1.5">
                   <p className="text-[11px] font-medium text-[#8C6521] dark:text-[#38BDF8]">
-                    {item.category} · {item.published ? 'Published' : 'Hidden'}
+                    {item.category ? `${item.category} · ` : ''}{item.published ? 'Published' : 'Hidden'}
                     {item.featured ? ' · Featured' : ''}
                   </p>
                   <h3 className="font-display text-sm font-bold text-[#181411] dark:text-white truncate">
                     {item.title}
                   </h3>
-                  <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] line-clamp-2">
-                    {item.caption || item.location}
-                  </p>
+                  {(item.caption || item.location) && (
+                    <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] line-clamp-2">
+                      {item.caption || item.location}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -1071,43 +1191,167 @@ export const RealFieldworkManager: React.FC = () => {
                 </h3>
                 <button
                   type="button"
-                  onClick={() => setEditingItem(null)}
-                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#EAD8C5] dark:border-[#242424]"
+                  disabled={uploadingImage}
+                  onClick={() => {
+                    clearPendingInlineFile();
+                    setEditingItem(null);
+                  }}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#EAD8C5] dark:border-[#242424] disabled:opacity-40"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
               <div className="flex-1 overflow-y-auto p-5 space-y-5 text-xs">
-                {/* Preview + Quick Replace */}
-                <div className="flex flex-wrap items-center gap-4 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] p-3">
-                  <img
-                    src={editingItem.url}
-                    alt={editingItem.altText || editingItem.title}
-                    className="h-24 w-36 rounded-lg object-cover border border-[#EAD8C5] dark:border-[#242424]"
-                  />
-                  <div className="space-y-2">
-                    <p className="font-bold text-[#181411] dark:text-white">{editingItem.title}</p>
-                    <div className="flex flex-wrap gap-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPendingReplaceId(editingItem.id);
-                          replaceInputRef.current?.click();
-                        }}
-                        className="inline-flex items-center gap-1 rounded-lg bg-[#181411] dark:bg-[#168BFF] px-3 py-1.5 text-[11px] font-bold text-white"
-                      >
-                        <Upload className="w-3 h-3" /> Upload Replacement
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setPickerTarget(editingItem.id)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] px-3 py-1.5 text-[11px] font-semibold"
-                      >
-                        <FolderOpen className="w-3 h-3" /> Pick from Media Library
-                      </button>
+                {/* Preview + Verified In-Place Replace Image Flow */}
+                <input
+                  ref={inlineReplaceInputRef}
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!f || !editingItem) return;
+                    const okType =
+                      ['image/jpeg', 'image/png', 'image/webp'].includes(f.type) ||
+                      /\.(jpe?g|png|webp)$/i.test(f.name);
+                    if (!okType) {
+                      setReplaceError('Please select a JPG, JPEG, PNG, or WebP image.');
+                      return;
+                    }
+                    if (f.size > 16 * 1024 * 1024) {
+                      setReplaceError('Image exceeds 16 MB limit.');
+                      return;
+                    }
+                    clearPendingInlineFile();
+                    setPendingInlineFile({
+                      itemId: editingItem.id,
+                      file: f,
+                      previewUrl: URL.createObjectURL(f),
+                    });
+                  }}
+                  className="hidden"
+                />
+
+                <div className="rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] p-3.5 space-y-3">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <div className="flex items-center gap-3">
+                      <div className="space-y-1">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-[#6E5A49] dark:text-[#94A3B8]">
+                          Current
+                        </p>
+                        <img
+                          src={editingItem.url}
+                          alt={editingItem.altText || editingItem.title}
+                          className="h-24 w-36 rounded-lg object-contain bg-black/5 dark:bg-black/40 border border-[#EAD8C5] dark:border-[#242424]"
+                        />
+                      </div>
+                      {pendingInlineFile && pendingInlineFile.itemId === editingItem.id && (
+                        <div className="space-y-1">
+                          <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                            New Preview
+                          </p>
+                          <img
+                            src={pendingInlineFile.previewUrl}
+                            alt="New replacement preview"
+                            className="h-24 w-36 rounded-lg object-contain bg-black/5 dark:bg-black/40 border-2 border-emerald-500"
+                          />
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex-1 min-w-[200px] space-y-2">
+                      <p className="font-bold text-[#181411] dark:text-white">{editingItem.title}</p>
+                      <div className="flex flex-wrap gap-2">
+                        {pendingInlineFile && pendingInlineFile.itemId === editingItem.id ? (
+                          <>
+                            <button
+                              type="button"
+                              disabled={uploadingImage}
+                              onClick={() =>
+                                void commitInPlaceReplacement(
+                                  pendingInlineFile.itemId,
+                                  pendingInlineFile.file,
+                                  clearPendingInlineFile
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 px-3.5 py-1.5 text-[11px] font-bold text-white disabled:opacity-60"
+                            >
+                              {uploadingImage ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Check className="w-3.5 h-3.5" />
+                              )}
+                              {uploadingImage ? 'Replacing…' : 'Replace Image'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={uploadingImage}
+                              onClick={clearPendingInlineFile}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] px-3 py-1.5 text-[11px] font-semibold disabled:opacity-50"
+                            >
+                              Cancel
+                            </button>
+                          </>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              disabled={uploadingImage}
+                              onClick={() => inlineReplaceInputRef.current?.click()}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-[#181411] dark:bg-[#168BFF] px-3 py-1.5 text-[11px] font-bold text-white disabled:opacity-60"
+                            >
+                              <Upload className="w-3 h-3" /> Choose New Image
+                            </button>
+                            <button
+                              type="button"
+                              disabled={uploadingImage}
+                              onClick={() => {
+                                setPendingReplaceId(editingItem.id);
+                                replaceInputRef.current?.click();
+                              }}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] px-3 py-1.5 text-[11px] font-semibold disabled:opacity-50"
+                            >
+                              Crop &amp; Replace
+                            </button>
+                            <button
+                              type="button"
+                              disabled={uploadingImage}
+                              onClick={() => setPickerTarget(editingItem.id)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] px-3 py-1.5 text-[11px] font-semibold disabled:opacity-50"
+                            >
+                              <FolderOpen className="w-3 h-3" /> Pick from Library
+                            </button>
+                          </>
+                        )}
+                      </div>
+                      {pendingInlineFile && pendingInlineFile.itemId === editingItem.id && (
+                        <p className="text-[11px] text-[#6E5A49] dark:text-[#94A3B8] truncate">
+                          Selected: {pendingInlineFile.file.name} ({Math.max(1, Math.round(pendingInlineFile.file.size / 1024))} KB) — click Replace Image to save &amp; publish live immediately.
+                        </p>
+                      )}
                     </div>
                   </div>
+
+                  {uploadingImage && replaceProgress !== null && (
+                    <div className="space-y-1">
+                      <div className="h-1.5 w-full rounded-full bg-[#EAD8C5]/70 dark:bg-[#1E2532] overflow-hidden">
+                        <div
+                          className="h-full bg-emerald-600 transition-all duration-200"
+                          style={{ width: `${replaceProgress}%` }}
+                        />
+                      </div>
+                      <p className="text-[11px] font-medium text-[#6E5A49] dark:text-[#94A3B8] tabular-nums">
+                        Uploading &amp; publishing replacement… {replaceProgress}%
+                      </p>
+                    </div>
+                  )}
+
+                  {replaceError && (
+                    <p className="text-[11px] font-medium text-red-600 dark:text-red-400">
+                      {replaceError}
+                    </p>
+                  )}
                 </div>
 
                 {/* Metadata Fields */}
@@ -1125,17 +1369,18 @@ export const RealFieldworkManager: React.FC = () => {
                     />
                   </label>
                   <label className="space-y-1">
-                    <span className="font-bold">Category</span>
+                    <span className="font-bold">Category (Optional)</span>
                     <select
-                      value={editingItem.category}
+                      value={editingItem.category || ''}
                       onChange={(e) => {
-                        const v = e.target.value as GalleryPortfolioCategory;
+                        const v = e.target.value;
                         setEditingItem({ ...editingItem, category: v });
                         updateItemById(editingItem.id, { category: v });
                       }}
                       className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2"
                     >
-                      {GALLERY_PORTFOLIO_CATEGORIES.map((c) => (
+                      <option value="">No category (optional)</option>
+                      {GALLERY_PORTFOLIO_CATEGORIES.filter(Boolean).map((c) => (
                         <option key={c} value={c}>
                           {c}
                         </option>
@@ -1143,9 +1388,10 @@ export const RealFieldworkManager: React.FC = () => {
                     </select>
                   </label>
                   <label className="space-y-1">
-                    <span className="font-bold">Location</span>
+                    <span className="font-bold">Location (Optional)</span>
                     <input
                       value={editingItem.location}
+                      placeholder="Leave blank if none"
                       onChange={(e) => {
                         const v = e.target.value;
                         setEditingItem({ ...editingItem, location: v });
@@ -1264,7 +1510,7 @@ export const RealFieldworkManager: React.FC = () => {
                     <label className="space-y-1">
                       <span className="font-semibold">Object Fit</span>
                       <select
-                        value={editingItem.style?.objectFit || 'cover'}
+                        value={editingItem.style?.objectFit || 'contain'}
                         onChange={(e) =>
                           updateItemStyle(editingItem.id, {
                             objectFit: e.target.value as 'cover' | 'contain',
@@ -1272,8 +1518,8 @@ export const RealFieldworkManager: React.FC = () => {
                         }
                         className="w-full rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-2.5 py-1.5"
                       >
-                        <option value="cover">Cover (Fill Frame)</option>
                         <option value="contain">Contain (Full Image)</option>
+                        <option value="cover">Cover (Fill Frame)</option>
                       </select>
                     </label>
                     <label className="space-y-1">
@@ -1368,8 +1614,12 @@ export const RealFieldworkManager: React.FC = () => {
               <div className="flex items-center justify-end gap-2 border-t border-[#EAD8C5] dark:border-[#242424] px-5 py-3.5">
                 <button
                   type="button"
-                  onClick={() => setEditingItem(null)}
-                  className="rounded-xl bg-[#181411] dark:bg-[#168BFF] px-4 py-2 text-xs font-bold text-white"
+                  disabled={uploadingImage}
+                  onClick={() => {
+                    clearPendingInlineFile();
+                    setEditingItem(null);
+                  }}
+                  className="rounded-xl bg-[#181411] dark:bg-[#168BFF] px-4 py-2 text-xs font-bold text-white disabled:opacity-60"
                 >
                   Done Editing Card
                 </button>
@@ -1390,10 +1640,9 @@ export const RealFieldworkManager: React.FC = () => {
       <MediaPickerModal
         open={Boolean(pickerTarget)}
         title="Choose Image for Real Fieldwork"
-        defaultCategory="Field Operations"
         defaultSection="field_operations"
         onClose={() => setPickerTarget(null)}
-        onSelect={handlePickerSelect}
+        onSelect={(asset) => void handlePickerSelect(asset)}
       />
 
       <RevisionHistoryModal

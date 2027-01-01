@@ -1,5 +1,3 @@
-import type { GalleryPortfolioCategory } from '../lib/galleryFirebase';
-
 export type ControlModuleKey =
   | 'header_footer'
   | 'hero_intro'
@@ -189,9 +187,10 @@ export interface RealFieldworkItem {
   id: string;
   url: string;
   storagePath?: string;
+  mediaId?: string;
   title: string;
   caption: string;
-  category: GalleryPortfolioCategory;
+  category: string;
   location: string;
   date: string;
   altText: string;

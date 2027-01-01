@@ -8,6 +8,7 @@ import {
   Film,
   Images,
   LayoutGrid,
+  MapPin,
   Rows3,
   Video,
 } from 'lucide-react';
@@ -18,7 +19,6 @@ import {
   isVideoContentType,
   normalizeCategoryLabel,
   type FirebaseGalleryMediaItem,
-  type GalleryPortfolioCategory,
 } from '../lib/galleryFirebase';
 import {
   FullscreenImageViewer,
@@ -33,7 +33,7 @@ interface UnifiedGalleryItem {
   id: string;
   url: string;
   title: string;
-  category: GalleryPortfolioCategory;
+  category: string;
   location?: string;
   caption?: string;
   date?: string;
@@ -52,7 +52,7 @@ export const GalleryPage: React.FC = () => {
   const [apiImages, setApiImages] = useState<GalleryImageItem[]>([]);
   const [fbImages, setFbImages] = useState<FirebaseGalleryMediaItem[]>([]);
   const [loading, setLoading] = useState(true);
-  const [selectedCategory, setSelectedCategory] = useState<'All Work' | GalleryPortfolioCategory>('All Work');
+  const [selectedCategory, setSelectedCategory] = useState<string>('All Work');
   const [viewMode, setViewMode] = useState<'masonry' | 'carousel'>('masonry');
   const [mediaTab, setMediaTab] = useState<'all' | 'images' | 'videos'>('all');
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
@@ -106,13 +106,17 @@ export const GalleryPage: React.FC = () => {
       if (item.section !== 'gallery' && item.section !== 'both') continue;
       if (seenUrls.has(item.downloadUrl)) continue;
       seenUrls.add(item.downloadUrl);
+      const cleanTitle = (item.title || '').trim();
+      const rawCaption = (item.caption || '').trim();
+      const cleanCaption =
+        rawCaption && rawCaption.toLowerCase() !== cleanTitle.toLowerCase() ? rawCaption : undefined;
       merged.push({
         id: `fb-${item.id}`,
         url: item.downloadUrl,
-        title: item.title,
-        category: item.category,
+        title: cleanTitle || item.title,
+        category: normalizeCategoryLabel(item.category),
         location: item.location || undefined,
-        caption: item.caption || undefined,
+        caption: cleanCaption,
         date: item.dateOfWork || undefined,
         focalPosition: item.focalPosition || undefined,
         featured: Boolean(item.featured),
@@ -135,14 +139,22 @@ export const GalleryPage: React.FC = () => {
       if (!placements.includes('gallery')) continue;
       if (!img.imageUrl || seenUrls.has(img.imageUrl)) continue;
       seenUrls.add(img.imageUrl);
-      const rawCat = catMap.get(img.categoryId)?.title || img.surveyType || '';
+      const cleanTitle = (img.projectTitle || '').trim();
+      const rawCaption = (img.caption || '').trim();
+      const cleanCaption =
+        rawCaption && rawCaption.toLowerCase() !== cleanTitle.toLowerCase() ? rawCaption : undefined;
+      const catObj = catMap.get(img.categoryId);
+      const fallbackCatTitle =
+        catObj && catObj.slug !== 'total-station-survey' && catObj.slug !== 'general-gallery'
+          ? catObj.title
+          : '';
       merged.push({
         id: `api-${img.id}`,
         url: img.imageUrl,
-        title: img.projectTitle,
-        category: normalizeCategoryLabel(rawCat),
+        title: cleanTitle || img.projectTitle,
+        category: normalizeCategoryLabel(img.surveyType || fallbackCatTitle),
         location: img.location || undefined,
-        caption: img.caption || img.projectName || undefined,
+        caption: cleanCaption,
         date: img.dateOfWork || undefined,
         focalPosition: img.focalPosition || undefined,
         isVideo: isVideoContentType(img.mimeType, img.imageUrl),
@@ -157,12 +169,14 @@ export const GalleryPage: React.FC = () => {
   const galleryImages = useMemo(() => allMedia.filter((m) => !m.isVideo), [allMedia]);
   const galleryVideos = useMemo(() => allMedia.filter((m) => m.isVideo), [allMedia]);
 
-  const filterTabs = useMemo<Array<'All Work' | GalleryPortfolioCategory>>(() => {
+  const filterTabs = useMemo<string[]>(() => {
     const source = mediaTab === 'videos' ? galleryVideos : mediaTab === 'images' ? galleryImages : allMedia;
-    const activeCats = GALLERY_PORTFOLIO_CATEGORIES.filter((cat) =>
-      source.some((m) => m.category === cat)
-    );
-    return activeCats.length > 1 ? ['All Work', ...activeCats] : ['All Work'];
+    const activeSet = new Set(source.map((m) => (m.category || '').trim()).filter(Boolean));
+    const ordered: string[] = GALLERY_PORTFOLIO_CATEGORIES.filter((cat) => activeSet.has(cat));
+    activeSet.forEach((cat) => {
+      if (!ordered.includes(cat)) ordered.push(cat);
+    });
+    return ordered.length > 0 ? ['All Work', ...ordered] : ['All Work'];
   }, [allMedia, galleryImages, galleryVideos, mediaTab]);
 
   useEffect(() => {
@@ -190,7 +204,8 @@ export const GalleryPage: React.FC = () => {
   const textsToTranslate = useMemo(() => {
     const arr: string[] = [];
     allMedia.forEach((item) => {
-      arr.push(item.title, item.category);
+      arr.push(item.title);
+      if (item.category) arr.push(item.category);
       if (item.caption) arr.push(item.caption);
       if (item.location) arr.push(item.location);
     });
@@ -204,7 +219,7 @@ export const GalleryPage: React.FC = () => {
         id: item.id,
         url: item.url,
         title: tr(item.title),
-        category: tr(item.category),
+        category: item.category ? tr(item.category) : undefined,
         location: item.location ? tr(item.location) : undefined,
         date: item.date,
         caption: item.caption ? tr(item.caption) : undefined,
@@ -268,7 +283,7 @@ export const GalleryPage: React.FC = () => {
             maxRatio={2.05}
             naturalFlow={!isCarousel}
             maxHeightPx={isCarousel ? 280 : 480}
-            loading={idx < 8 ? 'eager' : 'lazy'}
+            loading={idx < 6 ? 'eager' : 'lazy'}
             imgClassName="transition-transform duration-500 ease-out group-hover:scale-[1.025]"
           />
           <span
@@ -280,23 +295,30 @@ export const GalleryPage: React.FC = () => {
         </div>
 
         <figcaption className="px-4 py-3.5 border-t border-[#EEE4D5] dark:border-[#1A202D] space-y-1.5">
-          <div className="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#966B22] dark:text-[#38BDF8]">
-            <span className="truncate">
-              {tr(item.category)}
-              {item.location ? ` · ${tr(item.location)}` : ''}
-            </span>
-            {item.date && (
-              <span className="shrink-0 font-mono text-[10px] font-normal text-[#8E7763] dark:text-[#64748B]">
-                {item.date}
-              </span>
-            )}
-          </div>
           <h3 className="font-display text-[15px] font-bold tracking-tight text-[#181411] dark:text-white leading-snug">
             {tr(item.title)}
           </h3>
-          {item.caption && (
-            <p className="text-xs text-[#64513F] dark:text-[#94A3B8] leading-relaxed line-clamp-2">
-              {tr(item.caption)}
+          {item.caption &&
+            item.caption.trim() &&
+            item.caption.trim().toLowerCase() !== item.title.trim().toLowerCase() && (
+              <p className="text-xs text-[#64513F] dark:text-[#94A3B8] leading-relaxed">
+                {tr(item.caption)}
+              </p>
+            )}
+          {(item.category?.trim() || item.date) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#966B22] dark:text-[#38BDF8] pt-0.5">
+              {item.category?.trim() ? <span className="truncate">{tr(item.category)}</span> : <span />}
+              {item.date && (
+                <span className="shrink-0 font-mono text-[10px] font-normal text-[#8E7763] dark:text-[#64748B]">
+                  {item.date}
+                </span>
+              )}
+            </div>
+          )}
+          {item.location && item.location.trim() && (
+            <p className="inline-flex items-center gap-1 text-[11px] text-[#64513F] dark:text-[#94A3B8] pt-0.5">
+              <MapPin className="w-3 h-3 shrink-0 text-[#966B22] dark:text-[#38BDF8]" />
+              <span className="truncate">{tr(item.location)}</span>
             </p>
           )}
         </figcaption>
@@ -304,7 +326,7 @@ export const GalleryPage: React.FC = () => {
     );
   };
 
-  const renderVideoCard = (vid: UnifiedGalleryItem) => (
+  const renderVideoCard = (vid: UnifiedGalleryItem, idx: number) => (
     <article
       key={vid.id}
       className="group overflow-hidden rounded-2xl border border-[#D8CBB8] dark:border-[#1F2736] bg-[#141210] dark:bg-[#070B12] text-white shadow-[0_14px_34px_-18px_rgba(0,0,0,0.55)] hover:border-[#C5923C] dark:hover:border-[#38BDF8] transition-colors flex flex-col"
@@ -313,24 +335,31 @@ export const GalleryPage: React.FC = () => {
         <video
           src={vid.url}
           controls
-          preload="metadata"
+          preload={idx < 2 ? 'metadata' : 'none'}
           playsInline
           className="h-full w-full object-contain"
         />
       </div>
       <div className="p-4 space-y-1.5 border-t border-white/10">
-        <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#E6B85C] dark:text-[#38BDF8] flex items-center gap-1.5">
-          <Film className="w-3 h-3 shrink-0" />
-          <span className="truncate">
-            {tr(vid.category)}
-            {vid.location ? ` · ${tr(vid.location)}` : ''}
-          </span>
-        </p>
-        <h3 className="font-display text-sm sm:text-[15px] font-bold leading-snug line-clamp-1">
+        <h3 className="font-display text-sm sm:text-[15px] font-bold leading-snug">
           {tr(vid.title)}
         </h3>
-        {vid.caption && (
-          <p className="text-xs text-white/70 line-clamp-2 leading-relaxed">{tr(vid.caption)}</p>
+        {vid.caption &&
+          vid.caption.trim() &&
+          vid.caption.trim().toLowerCase() !== vid.title.trim().toLowerCase() && (
+            <p className="text-xs text-white/70 leading-relaxed">{tr(vid.caption)}</p>
+          )}
+        {vid.category?.trim() && (
+          <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#E6B85C] dark:text-[#38BDF8] flex items-center gap-1.5 pt-0.5">
+            <Film className="w-3 h-3 shrink-0" />
+            <span className="truncate">{tr(vid.category)}</span>
+          </p>
+        )}
+        {vid.location && vid.location.trim() && (
+          <p className="inline-flex items-center gap-1 text-[11px] text-white/70 pt-0.5">
+            <MapPin className="w-3 h-3 shrink-0 text-[#E6B85C] dark:text-[#38BDF8]" />
+            <span className="truncate">{tr(vid.location)}</span>
+          </p>
         )}
       </div>
     </article>
@@ -576,17 +605,19 @@ export const GalleryPage: React.FC = () => {
             {/* Field Videos — Visually Distinct Cinema Strip */}
             {showVideos && filteredVideos.length > 0 && (
               <section aria-label={t('gallery.videos')} className="space-y-5">
-                <div className="flex items-baseline justify-between border-b border-[#E4D8C6]/70 dark:border-[#1E2430] pb-2">
-                  <h2 className="font-display text-sm font-bold uppercase tracking-[0.18em] text-[#5B4B3D] dark:text-[#94A3B8] inline-flex items-center gap-2">
-                    <Video className="w-4 h-4 text-[#B88435] dark:text-[#38BDF8]" />
-                    {t('gallery.videos')}
-                  </h2>
-                  <span className="text-xs font-mono text-[#8E7763] dark:text-[#64748B]">
-                    {filteredVideos.length}
-                  </span>
-                </div>
+                {mediaTab === 'all' && filteredImages.length > 0 && (
+                  <div className="flex items-baseline justify-between border-b border-[#E4D8C6]/70 dark:border-[#1E2430] pb-2">
+                    <h2 className="font-display text-sm font-bold uppercase tracking-[0.18em] text-[#5B4B3D] dark:text-[#94A3B8] inline-flex items-center gap-2">
+                      <Video className="w-4 h-4 text-[#B88435] dark:text-[#38BDF8]" />
+                      {t('gallery.videos')}
+                    </h2>
+                    <span className="text-xs font-mono text-[#8E7763] dark:text-[#64748B]">
+                      {filteredVideos.length}
+                    </span>
+                  </div>
+                )}
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                  {filteredVideos.map(renderVideoCard)}
+                  {filteredVideos.map((vid, idx) => renderVideoCard(vid, idx))}
                 </div>
               </section>
             )}

@@ -10,6 +10,7 @@ import {
   GripVertical,
   Image as ImageIcon,
   Loader2,
+  MapPin,
   Pencil,
   Plus,
   RefreshCw,
@@ -33,7 +34,6 @@ import {
   isVideoContentType,
   updateGalleryMediaDoc,
   type FirebaseGalleryMediaItem,
-  type GalleryPortfolioCategory,
   type GallerySectionPlacement,
 } from '../../lib/galleryFirebase';
 import {
@@ -68,7 +68,8 @@ interface StagedMediaItem {
   isVideo: boolean;
   title: string;
   caption: string;
-  category: GalleryPortfolioCategory;
+  location: string;
+  category: string;
   section: GallerySectionPlacement;
 }
 
@@ -106,7 +107,7 @@ export const MediaLibraryManager: React.FC = () => {
   const [metaCaption, setMetaCaption] = useState('');
   const [metaAlt, setMetaAlt] = useState('');
   const [metaLocation, setMetaLocation] = useState('');
-  const [metaCategory, setMetaCategory] = useState<GalleryPortfolioCategory>('Field Operations');
+  const [metaCategory, setMetaCategory] = useState<string>('');
   const [metaSection, setMetaSection] = useState<GallerySectionPlacement>('gallery');
   const [metaFocal, setMetaFocal] = useState('center');
   const [savingMeta, setSavingMeta] = useState(false);
@@ -249,7 +250,7 @@ export const MediaLibraryManager: React.FC = () => {
           title: cleanTitle,
           caption: '',
           altText: cleanTitle,
-          portfolioCategory: 'Field Operations',
+          portfolioCategory: '',
           section: 'gallery',
           sortOrder: (items.length + 1) * 10,
           published: true,
@@ -350,8 +351,7 @@ export const MediaLibraryManager: React.FC = () => {
       pushToast('Select JPG, JPEG, PNG, WEBP images or MP4/WEBM videos.', 'warning');
       return;
     }
-    const defaultCat: GalleryPortfolioCategory =
-      catFilter === 'ALL' ? 'Field Operations' : (catFilter as GalleryPortfolioCategory);
+    const defaultCat = catFilter === 'ALL' ? '' : catFilter;
     const staged: StagedMediaItem[] = valid.map((file, idx) => ({
       tempId: `${Date.now()}-${idx}-${file.name}`,
       file,
@@ -359,6 +359,7 @@ export const MediaLibraryManager: React.FC = () => {
       isVideo: isVideoFile(file),
       title: file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 120) || 'Field Media',
       caption: '',
+      location: '',
       category: defaultCat,
       section: 'gallery',
     }));
@@ -382,13 +383,16 @@ export const MediaLibraryManager: React.FC = () => {
         );
         const fileToUpload = entry.isVideo
           ? entry.file
-          : (await optimizeRawImageFile(entry.file, 1800, 0.85)).file;
+          : entry.file.size > 350 * 1024
+          ? (await optimizeRawImageFile(entry.file, 1600, 0.82)).file
+          : entry.file;
         await uploadAndRegisterMediaAsset({
           file: fileToUpload,
           storageCategory: 'gallery',
           title: entry.title.trim() || (entry.isVideo ? 'Field Video' : 'Field Photo'),
           caption: entry.caption.trim(),
           altText: entry.title.trim() || 'S.R. Associates field media',
+          location: entry.location.trim(),
           portfolioCategory: entry.category,
           section: entry.section,
           sortOrder: (items.length + i + 1) * 10,
@@ -691,14 +695,26 @@ export const MediaLibraryManager: React.FC = () => {
                   </div>
                   <div className="p-4 space-y-1.5">
                     <p className="text-[11px] font-medium text-[#8C6521] dark:text-[#38BDF8]">
-                      #{idx + 1} · {item.category} · {(item.sizeBytes / 1024).toFixed(0)} KB
+                      {[`#${idx + 1}`, item.category?.trim(), `${(item.sizeBytes / 1024).toFixed(0)} KB`]
+                        .filter(Boolean)
+                        .join(' · ')}
                     </p>
                     <h3 className="font-display text-sm font-bold text-[#181411] dark:text-white truncate">
                       {item.title}
                     </h3>
-                    <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] line-clamp-2">
-                      {item.caption || item.location || 'No description added'}
-                    </p>
+                    {item.caption &&
+                      item.caption.trim() &&
+                      item.caption.trim().toLowerCase() !== item.title.trim().toLowerCase() && (
+                        <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] line-clamp-2">
+                          {item.caption}
+                        </p>
+                      )}
+                    {item.location && item.location.trim() && (
+                      <p className="inline-flex items-center gap-1 text-[11px] text-[#6E5A49] dark:text-[#A1A1AA] truncate">
+                        <MapPin className="w-3 h-3 shrink-0" />
+                        <span className="truncate">{item.location}</span>
+                      </p>
+                    )}
                     {usedIn.length > 0 && (
                       <p className="text-[11px] pt-1">
                         <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
@@ -915,6 +931,20 @@ export const MediaLibraryManager: React.FC = () => {
                         placeholder="Description / caption (optional)"
                         className="w-full rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#0A0A0A] px-3 py-1.5 text-[#181411] dark:text-white"
                       />
+                      <div className="relative">
+                        <MapPin className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[#8E7763]" />
+                        <input
+                          value={entry.location}
+                          onChange={(e) =>
+                            setStagedQueue((prev) =>
+                              prev.map((s, i) => (i === idx ? { ...s, location: e.target.value } : s))
+                            )
+                          }
+                          placeholder="Location (optional)"
+                          aria-label="Location (optional)"
+                          className="w-full rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#0A0A0A] pl-7 pr-3 py-1.5 text-[#181411] dark:text-white"
+                        />
+                      </div>
                       <div className="grid grid-cols-2 gap-2">
                         <select
                           value={entry.category}
@@ -922,14 +952,15 @@ export const MediaLibraryManager: React.FC = () => {
                             setStagedQueue((prev) =>
                               prev.map((s, i) =>
                                 i === idx
-                                  ? { ...s, category: e.target.value as GalleryPortfolioCategory }
+                                  ? { ...s, category: e.target.value }
                                   : s
                               )
                             )
                           }
                           className="rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#0A0A0A] px-2 py-1.5 text-[#181411] dark:text-white"
                         >
-                          {GALLERY_PORTFOLIO_CATEGORIES.map((c) => (
+                          <option value="">No category (optional)</option>
+                          {GALLERY_PORTFOLIO_CATEGORIES.filter(Boolean).map((c) => (
                             <option key={c} value={c}>
                               {c}
                             </option>
@@ -1027,13 +1058,14 @@ export const MediaLibraryManager: React.FC = () => {
                   />
                 </label>
                 <label className="space-y-1">
-                  <span className="font-bold text-[#181411] dark:text-white">Category</span>
+                  <span className="font-bold text-[#181411] dark:text-white">Category (Optional)</span>
                   <select
                     value={metaCategory}
-                    onChange={(e) => setMetaCategory(e.target.value as GalleryPortfolioCategory)}
+                    onChange={(e) => setMetaCategory(e.target.value)}
                     className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2 text-[#181411] dark:text-white"
                   >
-                    {GALLERY_PORTFOLIO_CATEGORIES.map((c) => (
+                    <option value="">No category (optional)</option>
+                    {GALLERY_PORTFOLIO_CATEGORIES.filter(Boolean).map((c) => (
                       <option key={c} value={c}>
                         {c}
                       </option>

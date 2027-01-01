@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import express, { type Express, type Request, type RequestHandler, type Response } from 'express';
-import { asc, desc, eq } from 'drizzle-orm';
+import { asc, desc, eq, sql } from 'drizzle-orm';
 import { db } from '../db/index.ts';
 import {
   adminActionLogs,
@@ -423,9 +423,44 @@ const LEGACY_GALLERY_SLUG_ALIAS: Record<string, string> = {
   'contour-survey': 'topographic-survey',
 };
 
+const MEDIA_CACHE_MAX_ENTRIES = 8;
+const MEDIA_CACHE_MAX_TOTAL_BYTES = 64 * 1024 * 1024;
+interface CachedMediaEntry {
+  buf: Buffer;
+  etag: string;
+  mimeType: string;
+}
+const mediaBinaryCache = new Map<string, CachedMediaEntry>();
+
+function getMediaCacheEntry(key: string): CachedMediaEntry | undefined {
+  const hit = mediaBinaryCache.get(key);
+  if (!hit) return undefined;
+  mediaBinaryCache.delete(key);
+  mediaBinaryCache.set(key, hit);
+  return hit;
+}
+
+function setMediaCacheEntry(key: string, entry: CachedMediaEntry): void {
+  if (entry.buf.length > 26 * 1024 * 1024) return;
+  if (mediaBinaryCache.has(key)) {
+    mediaBinaryCache.delete(key);
+  }
+  mediaBinaryCache.set(key, entry);
+  let totalBytes = 0;
+  for (const v of mediaBinaryCache.values()) totalBytes += v.buf.length;
+  while (mediaBinaryCache.size > MEDIA_CACHE_MAX_ENTRIES || totalBytes > MEDIA_CACHE_MAX_TOTAL_BYTES) {
+    const oldestKey = mediaBinaryCache.keys().next().value;
+    if (!oldestKey) break;
+    const removed = mediaBinaryCache.get(oldestKey);
+    mediaBinaryCache.delete(oldestKey);
+    totalBytes -= removed?.buf.length || 0;
+  }
+}
+
 function dedupeAndOrderGalleryCategories<T extends { slug: string; sortOrder: number }>(cats: T[]): T[] {
   const seenSlugs = new Set<string>();
   return cats
+    .filter((row) => row.slug !== 'general-gallery' && row.slug !== 'total-station-survey')
     .map((row) => {
       const canonical = LEGACY_GALLERY_SLUG_ALIAS[row.slug] || row.slug;
       const isCanonical = row.slug === canonical;
@@ -691,7 +726,7 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
             width: galleryImages.width,
             height: galleryImages.height,
             imageUrl: galleryImages.imageUrl,
-            hasBinary: galleryImages.dataBase64,
+            hasBinary: sql<boolean>`(${galleryImages.dataBase64} IS NOT NULL AND ${galleryImages.dataBase64} <> '')`,
             isCover: galleryImages.isCover,
             isDemo: galleryImages.isDemo,
             visible: galleryImages.visible,
@@ -753,7 +788,7 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
           caption: processSteps.caption,
           detail: processSteps.detail,
           imageUrl: processSteps.imageUrl,
-          hasBinary: processSteps.dataBase64,
+          hasBinary: sql<boolean>`(${processSteps.dataBase64} IS NOT NULL AND ${processSteps.dataBase64} <> '')`,
           isDemo: processSteps.isDemo,
           visible: processSteps.visible,
           sortOrder: processSteps.sortOrder,
@@ -790,37 +825,45 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
       res.status(404).end();
       return;
     }
+    const cacheKey = `gal:${id}`;
     try {
-      const rows = await db
-        .select({
-          dataBase64: galleryImages.dataBase64,
-          mimeType: galleryImages.mimeType,
-          imageUrl: galleryImages.imageUrl,
-        })
-        .from(galleryImages)
-        .where(eq(galleryImages.id, id))
-        .limit(1);
+      let cached = getMediaCacheEntry(cacheKey);
+      if (!cached) {
+        const rows = await db
+          .select({
+            dataBase64: galleryImages.dataBase64,
+            mimeType: galleryImages.mimeType,
+            imageUrl: galleryImages.imageUrl,
+          })
+          .from(galleryImages)
+          .where(eq(galleryImages.id, id))
+          .limit(1);
 
-      const item = rows[0];
-      if (!item) {
-        res.status(404).end();
-        return;
+        const item = rows[0];
+        if (!item) {
+          res.status(404).end();
+          return;
+        }
+        if (!item.dataBase64 && item.imageUrl) {
+          res.redirect(item.imageUrl);
+          return;
+        }
+        if (!item.dataBase64) {
+          res.status(404).end();
+          return;
+        }
+        const buf = Buffer.from(item.dataBase64, 'base64');
+        const etag = `"gal-${id}-${crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16)}"`;
+        const mimeType = item.mimeType || 'image/webp';
+        cached = { buf, etag, mimeType };
+        setMediaCacheEntry(cacheKey, cached);
       }
-      if (!item.dataBase64 && item.imageUrl) {
-        res.redirect(item.imageUrl);
-        return;
-      }
-      if (!item.dataBase64) {
-        res.status(404).end();
-        return;
-      }
-      const buf = Buffer.from(item.dataBase64, 'base64');
-      const etag = `"gal-${id}-${crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16)}"`;
+
+      const { buf, etag, mimeType } = cached;
       res.setHeader('ETag', etag);
       res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
       res.setHeader('Accept-Ranges', 'bytes');
-      const contentType = item.mimeType || 'image/webp';
-      res.setHeader('Content-Type', contentType);
+      res.setHeader('Content-Type', mimeType);
       if (req.headers['if-none-match'] === etag && !req.headers.range) {
         res.status(304).end();
         return;
@@ -853,40 +896,47 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
       res.status(404).end();
       return;
     }
+    const cacheKey = `proc:${id}`;
     try {
-      const rows = await db
-        .select({
-          dataBase64: processSteps.dataBase64,
-          mimeType: processSteps.mimeType,
-          imageUrl: processSteps.imageUrl,
-        })
-        .from(processSteps)
-        .where(eq(processSteps.id, id))
-        .limit(1);
+      let cached = getMediaCacheEntry(cacheKey);
+      if (!cached) {
+        const rows = await db
+          .select({
+            dataBase64: processSteps.dataBase64,
+            mimeType: processSteps.mimeType,
+            imageUrl: processSteps.imageUrl,
+          })
+          .from(processSteps)
+          .where(eq(processSteps.id, id))
+          .limit(1);
 
-      const item = rows[0];
-      if (!item) {
-        res.status(404).end();
-        return;
+        const item = rows[0];
+        if (!item) {
+          res.status(404).end();
+          return;
+        }
+        if (!item.dataBase64 && item.imageUrl) {
+          res.redirect(item.imageUrl);
+          return;
+        }
+        if (!item.dataBase64) {
+          res.status(404).end();
+          return;
+        }
+        const buf = Buffer.from(item.dataBase64, 'base64');
+        const etag = `"proc-${id}-${crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16)}"`;
+        cached = { buf, etag, mimeType: item.mimeType || 'image/webp' };
+        setMediaCacheEntry(cacheKey, cached);
       }
-      if (!item.dataBase64 && item.imageUrl) {
-        res.redirect(item.imageUrl);
-        return;
-      }
-      if (!item.dataBase64) {
-        res.status(404).end();
-        return;
-      }
-      const buf = Buffer.from(item.dataBase64, 'base64');
-      const etag = `"proc-${id}-${crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16)}"`;
-      res.setHeader('ETag', etag);
+
+      res.setHeader('ETag', cached.etag);
       res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
-      if (req.headers['if-none-match'] === etag) {
+      if (req.headers['if-none-match'] === cached.etag) {
         res.status(304).end();
         return;
       }
-      res.setHeader('Content-Type', item.mimeType || 'image/webp');
-      res.send(buf);
+      res.setHeader('Content-Type', cached.mimeType);
+      res.send(cached.buf);
     } catch {
       res.status(500).end();
     }
@@ -921,7 +971,7 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
             width: galleryImages.width,
             height: galleryImages.height,
             imageUrl: galleryImages.imageUrl,
-            hasBinary: galleryImages.dataBase64,
+            hasBinary: sql<boolean>`(${galleryImages.dataBase64} IS NOT NULL AND ${galleryImages.dataBase64} <> '')`,
             isCover: galleryImages.isCover,
             isDemo: galleryImages.isDemo,
             visible: galleryImages.visible,
@@ -940,7 +990,7 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
             caption: processSteps.caption,
             detail: processSteps.detail,
             imageUrl: processSteps.imageUrl,
-            hasBinary: processSteps.dataBase64,
+            hasBinary: sql<boolean>`(${processSteps.dataBase64} IS NOT NULL AND ${processSteps.dataBase64} <> '')`,
             isDemo: processSteps.isDemo,
             visible: processSteps.visible,
             sortOrder: processSteps.sortOrder,
@@ -1335,18 +1385,22 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
         return;
       }
       if (!Number.isFinite(categoryId) || categoryId <= 0) {
-        const firstCat = await db.select({ id: galleryCategories.id }).from(galleryCategories).limit(1);
-        if (firstCat.length > 0) {
-          categoryId = firstCat[0].id;
+        const generalCat = await db
+          .select({ id: galleryCategories.id })
+          .from(galleryCategories)
+          .where(eq(galleryCategories.slug, 'general-gallery'))
+          .limit(1);
+        if (generalCat.length > 0) {
+          categoryId = generalCat[0].id;
         } else {
           const createdCat = await db
             .insert(galleryCategories)
             .values({
               slug: 'general-gallery',
-              name: 'General Gallery',
+              title: 'Uncategorized',
               description: 'Company field photography and videos.',
-              visible: true,
-              sortOrder: 1,
+              visible: false,
+              sortOrder: 999,
             })
             .returning({ id: galleryCategories.id });
           categoryId = createdCat[0].id;
@@ -1380,8 +1434,8 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
           projectTitle,
           projectName: String(b.projectName || '').trim().slice(0, 140),
           caption: String(b.caption || '').slice(0, 800),
-          location: String(b.location || 'Ganesh Peth, Pune').slice(0, 140),
-          surveyType: String(b.surveyType || '').slice(0, 120),
+          location: String(b.location || '').trim().slice(0, 140),
+          surveyType: String(b.surveyType || '').trim().slice(0, 120),
           dateOfWork: String(b.dateOfWork || '').slice(0, 80),
           equipmentUsed: String(b.equipmentUsed || '').slice(0, 160),
           additionalInfo: String(b.additionalInfo || '').slice(0, 1000),
@@ -1527,7 +1581,7 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
           width: galleryImages.width,
           height: galleryImages.height,
           imageUrl: galleryImages.imageUrl,
-          dataBase64: galleryImages.dataBase64,
+          hasBinary: sql<boolean>`(${galleryImages.dataBase64} IS NOT NULL AND ${galleryImages.dataBase64} <> '')`,
           isCover: galleryImages.isCover,
           isDemo: galleryImages.isDemo,
           visible: galleryImages.visible,
@@ -1536,14 +1590,15 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
           createdAt: galleryImages.createdAt,
         });
 
+      mediaBinaryCache.delete(`gal:${id}`);
       emitRealtimeEvent('cms:updated', { scope: 'gallery' });
       const row = updated[0];
       res.json({
         image: {
           ...row,
-          dataBase64: undefined,
+          hasBinary: undefined,
           assignedSections: parseAssignedSections(row.assignedSections),
-          imageUrl: row.dataBase64 ? `/api/media/gallery/${row.id}` : row.imageUrl,
+          imageUrl: row.hasBinary ? `/api/media/gallery/${row.id}` : row.imageUrl,
         },
       });
     } catch (err) {
@@ -1560,6 +1615,7 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
     }
     try {
       await db.delete(galleryImages).where(eq(galleryImages.id, id));
+      mediaBinaryCache.delete(`gal:${id}`);
       emitRealtimeEvent('cms:updated', { scope: 'gallery' });
       res.json({ ok: true });
     } catch {
@@ -1621,19 +1677,33 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
         .update(processSteps)
         .set(patch)
         .where(eq(processSteps.id, id))
-        .returning();
+        .returning({
+          id: processSteps.id,
+          stepNumber: processSteps.stepNumber,
+          title: processSteps.title,
+          subtitle: processSteps.subtitle,
+          caption: processSteps.caption,
+          detail: processSteps.detail,
+          imageUrl: processSteps.imageUrl,
+          hasBinary: sql<boolean>`(${processSteps.dataBase64} IS NOT NULL AND ${processSteps.dataBase64} <> '')`,
+          isDemo: processSteps.isDemo,
+          visible: processSteps.visible,
+          sortOrder: processSteps.sortOrder,
+          updatedAt: processSteps.updatedAt,
+        });
 
       if (!updated.length) {
         res.status(404).json({ error: 'Process step not found.' });
         return;
       }
+      mediaBinaryCache.delete(`proc:${id}`);
       emitRealtimeEvent('cms:updated', { scope: 'process' });
       const row = updated[0];
       res.json({
         step: {
           ...row,
-          dataBase64: undefined,
-          imageUrl: row.dataBase64 ? `/api/media/process/${row.id}` : row.imageUrl,
+          hasBinary: undefined,
+          imageUrl: row.hasBinary ? `/api/media/process/${row.id}` : row.imageUrl,
         },
       });
     } catch (err) {

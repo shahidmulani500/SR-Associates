@@ -4,6 +4,7 @@ import { fetchPublicGalleryCached, subscribeGalleryCache } from '../../lib/galle
 import { useUserDisplayPreferences } from '../../hooks/useUserPreferences';
 import { FieldworkImageCard, type FieldworkCardItem } from './FieldworkImageCard';
 import { FullscreenImageViewer } from './FullscreenImageViewer';
+import { normalizeCategoryLabel } from '../../lib/galleryFirebase';
 import type {
   GalleryCategoryItem,
   GalleryImageItem,
@@ -25,12 +26,10 @@ export const AssignedSectionGallery: React.FC<AssignedSectionGalleryProps> = mem
     const { prefs } = useUserDisplayPreferences(user?.uid);
     const previewDraft = cmsPreviewMode === 'draft' && isAdmin;
 
-    const [categories, setCategories] = useState<GalleryCategoryItem[]>([]);
     const [images, setImages] = useState<GalleryImageItem[]>([]);
     const [modalIdx, setModalIdx] = useState<number | null>(null);
 
     const applyPayload = useCallback((payload: { categories: GalleryCategoryItem[]; images: GalleryImageItem[] }) => {
-      setCategories(payload.categories);
       setImages(payload.images);
     }, []);
 
@@ -52,8 +51,6 @@ export const AssignedSectionGallery: React.FC<AssignedSectionGalleryProps> = mem
       };
     }, [previewDraft, applyPayload]);
 
-    const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
-
     const targetSections = useMemo(
       () => (Array.isArray(section) ? section : [section]),
       [section]
@@ -66,17 +63,23 @@ export const AssignedSectionGallery: React.FC<AssignedSectionGalleryProps> = mem
         return targetSections.some((target) => placements.includes(target));
       });
       const sliced = typeof maxItems === 'number' ? matched.slice(0, maxItems) : matched;
-      return sliced.map((img) => ({
-        id: String(img.id),
-        url: img.imageUrl,
-        title: img.projectTitle,
-        category: catMap.get(img.categoryId)?.title || img.surveyType || 'Survey Work',
-        location: img.location || undefined,
-        caption: img.caption || img.projectName || undefined,
-        date: img.dateOfWork || undefined,
-        focalPosition: img.focalPosition || 'center',
-      }));
-    }, [images, targetSections, maxItems, catMap]);
+      return sliced.map((img) => {
+        const cleanTitle = (img.projectTitle || '').trim();
+        const rawCaption = (img.caption || '').trim();
+        const cleanCaption =
+          rawCaption && rawCaption.toLowerCase() !== cleanTitle.toLowerCase() ? rawCaption : undefined;
+        return {
+          id: String(img.id),
+          url: img.imageUrl,
+          title: cleanTitle || img.projectTitle,
+          category: normalizeCategoryLabel(img.surveyType),
+          location: img.location || undefined,
+          caption: cleanCaption,
+          date: img.dateOfWork || undefined,
+          focalPosition: img.focalPosition || 'center',
+        };
+      });
+    }, [images, targetSections, maxItems]);
 
     if (sectionItems.length === 0) {
       return null;
@@ -109,7 +112,7 @@ export const AssignedSectionGallery: React.FC<AssignedSectionGalleryProps> = mem
             </div>
           )}
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 items-stretch">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6 items-start">
             {sectionItems.map((item, idx) => (
               <FieldworkImageCard
                 key={item.id}

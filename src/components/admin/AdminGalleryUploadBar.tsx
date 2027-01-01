@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   Images,
   Loader2,
+  MapPin,
   Trash2,
   UploadCloud,
   Video,
@@ -11,7 +12,6 @@ import {
 } from 'lucide-react';
 import {
   GALLERY_PORTFOLIO_CATEGORIES,
-  type GalleryPortfolioCategory,
   type GallerySectionPlacement,
 } from '../../lib/galleryFirebase';
 import {
@@ -28,7 +28,7 @@ interface StagedGalleryFile {
   isVideo: boolean;
   title: string;
   caption: string;
-  category: GalleryPortfolioCategory;
+  category: string;
   section: GallerySectionPlacement;
   location: string;
   published: boolean;
@@ -60,7 +60,8 @@ export const AdminGalleryUploadBar: React.FC<AdminGalleryUploadBarProps> = ({
 }) => {
   const [staged, setStaged] = useState<StagedGalleryFile[]>([]);
   const [defaultSection, setDefaultSection] = useState<GallerySectionPlacement>('gallery');
-  const [defaultCategory, setDefaultCategory] = useState<GalleryPortfolioCategory>('Land Survey');
+  const [defaultCategory, setDefaultCategory] = useState<string>('');
+  const [defaultLocation, setDefaultLocation] = useState<string>('');
   const [publishing, setPublishing] = useState(false);
   const [validationErrors, setValidationErrors] = useState<string[]>([]);
 
@@ -134,7 +135,7 @@ export const AdminGalleryUploadBar: React.FC<AdminGalleryUploadBarProps> = ({
         caption: '',
         category: defaultCategory,
         section: defaultSection,
-        location: 'Pune, Maharashtra',
+        location: defaultLocation.trim(),
         published: true,
         status: 'ready',
         progress: 0,
@@ -197,9 +198,9 @@ export const AdminGalleryUploadBar: React.FC<AdminGalleryUploadBarProps> = ({
         updateItem(item.id, { status: 'uploading', progress: 8, error: undefined });
         try {
           let fileToUpload = item.file;
-          if (!item.isVideo && fileToUpload.size > 1.2 * 1024 * 1024) {
+          if (!item.isVideo && fileToUpload.size > 350 * 1024) {
             try {
-              const optimized = await optimizeRawImageFile(fileToUpload, 1800, 0.85);
+              const optimized = await optimizeRawImageFile(fileToUpload, 1600, 0.82);
               fileToUpload = optimized.file;
             } catch {
               // continue with original file if canvas decode fails
@@ -274,16 +275,28 @@ export const AdminGalleryUploadBar: React.FC<AdminGalleryUploadBarProps> = ({
 
           <select
             value={defaultCategory}
-            onChange={(e) => setDefaultCategory(e.target.value as GalleryPortfolioCategory)}
-            aria-label="Default category"
+            onChange={(e) => setDefaultCategory(e.target.value)}
+            aria-label="Default category (optional)"
             className="rounded-xl border border-[#EAD8C5] dark:border-[#2A2A2A] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2 text-xs text-[#181411] dark:text-white"
           >
-            {GALLERY_PORTFOLIO_CATEGORIES.map((c) => (
+            <option value="">No category (optional)</option>
+            {GALLERY_PORTFOLIO_CATEGORIES.filter(Boolean).map((c) => (
               <option key={c} value={c}>
                 {c}
               </option>
             ))}
           </select>
+
+          <div className="relative">
+            <MapPin className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[#8E7763]" />
+            <input
+              value={defaultLocation}
+              onChange={(e) => setDefaultLocation(e.target.value)}
+              placeholder="Location (optional)"
+              aria-label="Default location (optional)"
+              className="w-40 rounded-xl border border-[#EAD8C5] dark:border-[#2A2A2A] bg-[#FFF9F2] dark:bg-[#050505] pl-7 pr-2.5 py-2 text-xs text-[#181411] dark:text-white"
+            />
+          </div>
 
           <input
             ref={imgInputRef}
@@ -431,16 +444,30 @@ export const AdminGalleryUploadBar: React.FC<AdminGalleryUploadBarProps> = ({
                     className="w-full rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#0A0A0A] px-2.5 py-1.5 text-[#181411] dark:text-white"
                   />
 
+                  <div className="relative">
+                    <MapPin className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-[#8E7763]" />
+                    <input
+                      value={item.location}
+                      disabled={publishing}
+                      onChange={(e) => updateItem(item.id, { location: e.target.value })}
+                      placeholder="Location (optional)"
+                      aria-label="Location (optional)"
+                      className="w-full rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#0A0A0A] pl-7 pr-2.5 py-1.5 text-[#181411] dark:text-white"
+                    />
+                  </div>
+
                   <div className="flex flex-wrap items-center gap-2">
                     <select
                       value={item.category}
                       disabled={publishing}
                       onChange={(e) =>
-                        updateItem(item.id, { category: e.target.value as GalleryPortfolioCategory })
+                        updateItem(item.id, { category: e.target.value })
                       }
+                      aria-label="Category (optional)"
                       className="rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#0A0A0A] px-2 py-1 text-[11px] text-[#181411] dark:text-white"
                     >
-                      {GALLERY_PORTFOLIO_CATEGORIES.map((c) => (
+                      <option value="">No category</option>
+                      {GALLERY_PORTFOLIO_CATEGORIES.filter(Boolean).map((c) => (
                         <option key={c} value={c}>
                           {c}
                         </option>

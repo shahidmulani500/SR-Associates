@@ -6,6 +6,7 @@ import {
   ChevronRight,
   Expand,
   Gauge,
+  MapPin,
   Pause,
   Play,
 } from 'lucide-react';
@@ -33,7 +34,7 @@ import { FullscreenImageViewer } from '../gallery/FullscreenImageViewer';
 import { AdaptiveImage } from '../ui/AdaptiveImage';
 import { useAutoTranslate } from '../../lib/autoTranslate';
 import { useT } from '../../lib/i18n';
-import type { GalleryCategoryItem, GalleryImageItem } from '../../types/platform';
+import type { GalleryImageItem } from '../../types/platform';
 
 export interface GalleryDisplayItem {
   id: string;
@@ -81,7 +82,6 @@ export const WorkGallerySection: React.FC<WorkGallerySectionProps> = ({
   const [motion, setMotion] = useState<HomepageMotionSettings>(
     () => previewMotion || getHomepageMotionSync() || DEFAULT_HOMEPAGE_MOTION_SETTINGS
   );
-  const [categories, setCategories] = useState<GalleryCategoryItem[]>([]);
   const [apiImages, setApiImages] = useState<GalleryImageItem[]>([]);
   const [fsItems, setFsItems] = useState<GalleryDisplayItem[]>([]);
   const [selectedCat, setSelectedCat] = useState<string>('All');
@@ -129,7 +129,6 @@ export const WorkGallerySection: React.FC<WorkGallerySectionProps> = ({
         previewSettings ? Promise.resolve(previewSettings) : fetchGallerySettings(force),
         previewMotion ? Promise.resolve(previewMotion) : fetchHomepageMotionSettings(force),
       ]);
-      setCategories(apiRes.categories);
       setApiImages(apiRes.images);
       // STRICT: Only admin-uploaded Gallery images (exclude field_operations-only, equipment, projects, and videos)
       setFsItems(
@@ -142,18 +141,26 @@ export const WorkGallerySection: React.FC<WorkGallerySectionProps> = ({
               !isVideoContentType(item.contentType, item.downloadUrl)
           )
           .sort((a, b) => a.sortOrder - b.sortOrder)
-          .map((item) => ({
-            id: `fs-${item.id}`,
-            url: item.downloadUrl,
-            title: item.title,
-            category: item.category,
-            location: item.location || undefined,
-            caption: item.caption || undefined,
-            date: item.dateOfWork || undefined,
-            featured: Boolean(item.featured),
-            focalPosition: item.focalPosition || 'center',
-            objectFit: 'contain' as const,
-          }))
+          .map((item) => {
+            const cleanTitle = (item.title || '').trim();
+            const rawCaption = (item.caption || '').trim();
+            const cleanCaption =
+              rawCaption && rawCaption.toLowerCase() !== cleanTitle.toLowerCase()
+                ? rawCaption
+                : undefined;
+            return {
+              id: `fs-${item.id}`,
+              url: item.downloadUrl,
+              title: cleanTitle || item.title,
+              category: normalizeCategoryLabel(item.category),
+              location: item.location || undefined,
+              caption: cleanCaption,
+              date: item.dateOfWork || undefined,
+              featured: Boolean(item.featured),
+              focalPosition: item.focalPosition || 'center',
+              objectFit: 'contain' as const,
+            };
+          })
       );
       if (!previewSettings) setSettings(gSet);
       if (!previewMotion) setMotion(mSet);
@@ -164,7 +171,6 @@ export const WorkGallerySection: React.FC<WorkGallerySectionProps> = ({
   useEffect(() => {
     void loadData(false);
     const unsubCache = subscribeGalleryCache((payload) => {
-      setCategories(payload.categories);
       setApiImages(payload.images);
     });
     const unsubCustom = subscribeCustomizationUpdates((key) => {
@@ -184,7 +190,6 @@ export const WorkGallerySection: React.FC<WorkGallerySectionProps> = ({
     };
   }, [loadData, previewMotion, previewSettings]);
 
-  const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c.title])), [categories]);
 
   // STRICT: Gallery database uploads ONLY — zero AI, stock, curated, or Survey Projects images
   const allItems = useMemo<GalleryDisplayItem[]>(() => {
@@ -198,17 +203,25 @@ export const WorkGallerySection: React.FC<WorkGallerySectionProps> = ({
         return placements.includes('gallery');
       })
       .sort((a, b) => (a.sortOrder ?? a.id) - (b.sortOrder ?? b.id))
-      .map((img) => ({
-        id: `db-${img.id}`,
-        url: img.imageUrl,
-        title: img.projectTitle,
-        category: normalizeCategoryLabel(catMap.get(img.categoryId) || img.surveyType),
-        location: img.location || undefined,
-        caption: img.caption || img.projectName || undefined,
-        date: img.dateOfWork || undefined,
-        focalPosition: img.focalPosition || 'center',
-        objectFit: 'contain' as const,
-      }));
+      .map((img) => {
+        const cleanTitle = (img.projectTitle || '').trim();
+        const rawCaption = (img.caption || '').trim();
+        const cleanCaption =
+          rawCaption && rawCaption.toLowerCase() !== cleanTitle.toLowerCase()
+            ? rawCaption
+            : undefined;
+        return {
+          id: `db-${img.id}`,
+          url: img.imageUrl,
+          title: cleanTitle || img.projectTitle,
+          category: normalizeCategoryLabel(img.surveyType),
+          location: img.location || undefined,
+          caption: cleanCaption,
+          date: img.dateOfWork || undefined,
+          focalPosition: img.focalPosition || 'center',
+          objectFit: 'contain' as const,
+        };
+      });
 
     const seen = new Set<string>();
     const merged: GalleryDisplayItem[] = [];
@@ -218,10 +231,10 @@ export const WorkGallerySection: React.FC<WorkGallerySectionProps> = ({
       merged.push(item);
     }
     return merged;
-  }, [apiImages, catMap, fsItems]);
+  }, [apiImages, fsItems]);
 
   const filterOrder = useMemo(() => {
-    const present = new Set(allItems.map((i) => i.category));
+    const present = new Set(allItems.map((i) => (i.category || '').trim()).filter(Boolean));
     const ordered = activeSettings.categoryOrder.filter((c) => present.has(c));
     present.forEach((c) => {
       if (!ordered.includes(c)) ordered.push(c);
@@ -370,7 +383,8 @@ export const WorkGallerySection: React.FC<WorkGallerySectionProps> = ({
       'All Work',
     ];
     allItems.forEach((it) => {
-      arr.push(it.title, it.category);
+      arr.push(it.title);
+      if (it.category) arr.push(it.category);
       if (it.caption) arr.push(it.caption);
       if (it.location) arr.push(it.location);
     });
@@ -466,7 +480,7 @@ export const WorkGallerySection: React.FC<WorkGallerySectionProps> = ({
             maxRatio={2.0}
             naturalFlow
             maxHeightPx={maxHeightPx}
-            loading="eager"
+            loading={originalIdx < 4 ? 'eager' : 'lazy'}
             className="w-full"
             imgClassName="group-hover:scale-[var(--sr-card-zoom)] transition-transform duration-300"
           />
@@ -479,9 +493,9 @@ export const WorkGallerySection: React.FC<WorkGallerySectionProps> = ({
           </span>
         </div>
 
-        {/* Clean Title, Description & Category strictly BELOW every photograph */}
+        {/* Clean Title, Description, Optional Category & Optional Location strictly BELOW every photograph */}
         <div
-          className="px-3.5 py-3 text-left space-y-1 border-t"
+          className="px-3.5 py-3 text-left space-y-1.5 border-t"
           style={{ borderColor: palette.cardBorder }}
         >
           <h3
@@ -490,21 +504,34 @@ export const WorkGallerySection: React.FC<WorkGallerySectionProps> = ({
           >
             {tr(item.title)}
           </h3>
-          {item.caption && !compactPreview && (
+          {item.caption &&
+            item.caption.trim() &&
+            item.caption.trim().toLowerCase() !== item.title.trim().toLowerCase() &&
+            !compactPreview && (
+              <p
+                className="text-xs leading-relaxed"
+                style={{ color: palette.captionColor }}
+              >
+                {tr(item.caption)}
+              </p>
+            )}
+          {item.category && item.category.trim() && (
             <p
-              className="text-xs leading-relaxed line-clamp-2"
-              style={{ color: palette.captionColor }}
+              className="text-[10px] font-semibold tracking-wider uppercase truncate pt-0.5"
+              style={{ color: palette.accentColor }}
             >
-              {tr(item.caption)}
+              {labelFor(item.category)}
             </p>
           )}
-          <p
-            className="text-[10px] font-semibold tracking-wider uppercase truncate pt-0.5"
-            style={{ color: palette.accentColor }}
-          >
-            {labelFor(item.category)}
-            {item.location ? ` · ${tr(item.location)}` : ''}
-          </p>
+          {item.location && item.location.trim() && (
+            <p
+              className="inline-flex items-center gap-1 text-[11px] pt-0.5"
+              style={{ color: palette.captionColor }}
+            >
+              <MapPin className="w-3 h-3 shrink-0" style={{ color: palette.accentColor }} data-keep-color="true" />
+              <span className="truncate">{tr(item.location)}</span>
+            </p>
+          )}
         </div>
       </article>
     );
@@ -652,7 +679,7 @@ export const WorkGallerySection: React.FC<WorkGallerySectionProps> = ({
           </div>
         </div>
 
-        {activeSettings.showCategoryFilter && !compactPreview && (
+        {activeSettings.showCategoryFilter && filterOrder.length > 1 && !compactPreview && (
           <div
             role="tablist"
             aria-label="Filter gallery by survey category"

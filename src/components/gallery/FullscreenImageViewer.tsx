@@ -104,12 +104,8 @@ export const FullscreenImageViewer: React.FC<FullscreenImageViewerProps> = ({
         onClick={(e) => e.stopPropagation()}
       >
         <div className="min-w-0">
-          <h3 className="font-display text-base sm:text-lg font-bold text-white truncate">
-            {active.title}
-          </h3>
-          <p className="text-xs text-white/70 truncate">
-            {[active.category, active.location, active.date].filter(Boolean).join(' · ') || 'Original resolution'}
-            {items.length > 1 ? ` · ${activeIndex + 1} / ${items.length}` : ''}
+          <p className="text-xs font-semibold tabular-nums text-white/75">
+            {items.length > 1 ? `${activeIndex + 1} / ${items.length}` : ''}
           </p>
         </div>
 
@@ -208,11 +204,13 @@ export const FullscreenImageViewer: React.FC<FullscreenImageViewerProps> = ({
         <p className="font-display text-sm sm:text-base font-bold text-white">
           {active.title}
         </p>
-        {active.caption && (
-          <p className="text-xs sm:text-sm text-white/80 leading-relaxed max-h-20 overflow-y-auto">
-            {active.caption}
-          </p>
-        )}
+        {active.caption &&
+          active.caption.trim() &&
+          active.caption.trim().toLowerCase() !== active.title.trim().toLowerCase() && (
+            <p className="text-xs sm:text-sm text-white/80 leading-relaxed max-h-20 overflow-y-auto">
+              {active.caption}
+            </p>
+          )}
         {(active.category || active.location || active.date) && (
           <p className="text-[11px] text-white/60">
             {[active.category, active.location, active.date].filter(Boolean).join(' · ')}

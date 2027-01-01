@@ -46,7 +46,6 @@ import {
   normalizeCategoryLabel,
   updateGalleryMediaDoc,
   type FirebaseGalleryMediaItem,
-  type GalleryPortfolioCategory,
   type GallerySectionPlacement,
 } from '../../lib/galleryFirebase';
 import { AdminGalleryUploadBar } from './AdminGalleryUploadBar';
@@ -126,10 +125,10 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
   const [editingFbId, setEditingFbId] = useState<string | null>(null);
   const [galTitle, setGalTitle] = useState('');
   const [galProjectName, setGalProjectName] = useState('');
-  const [galLocation, setGalLocation] = useState('Ganesh Peth, Pune');
+  const [galLocation, setGalLocation] = useState('');
   const [galCaption, setGalCaption] = useState('');
   const [galCategoryId, setGalCategoryId] = useState<number>(0);
-  const [galPortfolioCat, setGalPortfolioCat] = useState<GalleryPortfolioCategory>('Total Station Survey');
+  const [galPortfolioCat, setGalPortfolioCat] = useState<string>('');
   const [galSection, setGalSection] = useState<GallerySectionPlacement>('gallery');
   const [galSortOrder, setGalSortOrder] = useState<number>(10);
   const [galPublished, setGalPublished] = useState<boolean>(true);
@@ -231,10 +230,10 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
     setEditingFbId(null);
     setGalTitle('');
     setGalProjectName('');
-    setGalLocation('Ganesh Peth, Pune');
+    setGalLocation('');
     setGalCaption('');
-    setGalCategoryId(categories[0]?.id || 0);
-    setGalPortfolioCat('Total Station Survey');
+    setGalCategoryId(0);
+    setGalPortfolioCat('');
     setGalSection('gallery');
     setGalSortOrder((images.length + fbMedia.length + 1) * 10);
     setGalPublished(true);
@@ -274,7 +273,7 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
     setGalleryModal('new');
     setEditingFbId(item.id);
     setGalTitle(item.title);
-    setGalProjectName(item.title);
+    setGalProjectName('');
     setGalLocation(item.location || '');
     setGalCaption(item.caption || '');
     setGalPortfolioCat(item.category);
@@ -374,6 +373,7 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
             const uploaded = await uploadMediaToFirebaseStorage({
               category: 'gallery',
               file: galRawFile,
+              maxRetries: 0,
               onProgress: (p) => setGalUploadProgress(p.percent),
             });
             await createGalleryMediaDoc(`media_${Date.now()}`, {
@@ -405,9 +405,9 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
           await apiFetch('/api/admin/gallery/upload', {
             method: 'POST',
             body: JSON.stringify({
-              categoryId: galCategoryId || categories[0]?.id,
+              categoryId: galCategoryId || undefined,
               projectTitle: galTitle.trim(),
-              projectName: galProjectName.trim() || galTitle.trim(),
+              projectName: galProjectName.trim(),
               location: galLocation.trim(),
               caption: galCaption.trim(),
               surveyType: galPortfolioCat,
@@ -618,9 +618,9 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
         await createGalleryMediaDoc(`media_${Date.now()}_${i}`, {
           title: cleanTitle.slice(0, 120),
           caption: '',
-          category: multiSectionTarget === 'field_operations' ? 'Field Operations' : 'Land Survey',
+          category: '',
           section: multiSectionTarget,
-          location: 'Pune, Maharashtra',
+          location: '',
           dateOfWork: new Date().toISOString().slice(0, 10),
           downloadUrl: uploaded.downloadUrl,
           storagePath: uploaded.storagePath,
@@ -939,11 +939,24 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
                             </div>
                             <div className="p-4 space-y-1">
                               <p className="text-[11px] font-medium text-[#8C6521] dark:text-[#38BDF8]">
-                                {isVid ? 'Video · ' : ''}{item.category} · {item.published ? 'Published' : 'Draft'} · #{idx + 1}
-                                {item.featured ? ' · Featured' : ''}
+                                {[
+                                  isVid ? 'Video' : 'Photo',
+                                  normalizeCategoryLabel(item.category),
+                                  item.published ? 'Published' : 'Draft',
+                                  `#${idx + 1}`,
+                                  item.featured ? 'Featured' : '',
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
                               </p>
                               <h3 className="font-display text-sm font-bold text-[#181411] dark:text-white truncate">{item.title}</h3>
-                              <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] line-clamp-2">{item.caption || item.location}</p>
+                              {(item.caption || item.location) && (
+                                <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] line-clamp-2">
+                                  {item.caption && item.caption.trim().toLowerCase() !== item.title.trim().toLowerCase()
+                                    ? item.caption
+                                    : item.location}
+                                </p>
+                              )}
                             </div>
                           </div>
                           <div className="border-t border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] p-3 flex flex-wrap items-center gap-1.5">
@@ -1065,10 +1078,23 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
                             </div>
                             <div className="p-4 space-y-1">
                               <p className="text-[11px] font-medium text-[#8C6521] dark:text-[#38BDF8]">
-                                {isVid ? 'Video · ' : 'Photo · '}#{idx + 1} · {img.status || 'published'}
+                                {[
+                                  isVid ? 'Video' : 'Photo',
+                                  normalizeCategoryLabel(img.surveyType),
+                                  `#${idx + 1}`,
+                                  img.status || 'published',
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
                               </p>
                               <h3 className="font-display text-sm font-bold text-[#181411] dark:text-white truncate">{img.projectTitle}</h3>
-                              <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] line-clamp-2">{img.caption || img.location || 'Published gallery item'}</p>
+                              {(img.caption || img.location) && (
+                                <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] line-clamp-2">
+                                  {img.caption && img.caption.trim().toLowerCase() !== img.projectTitle.trim().toLowerCase()
+                                    ? img.caption
+                                    : img.location}
+                                </p>
+                              )}
                             </div>
                           </div>
                           <div className="border-t border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] p-3 flex flex-wrap items-center gap-1.5">
@@ -1263,9 +1289,10 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="block space-y-1">
-                  <span className="font-bold text-[#181411] dark:text-white">Portfolio Category</span>
-                  <select value={galPortfolioCat} onChange={(e) => setGalPortfolioCat(e.target.value as GalleryPortfolioCategory)} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#050505] text-[#181411] dark:text-white px-3 py-2.5">
-                    {GALLERY_PORTFOLIO_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                  <span className="font-bold text-[#181411] dark:text-white">Category (Optional)</span>
+                  <select value={galPortfolioCat} onChange={(e) => setGalPortfolioCat(e.target.value)} className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#050505] text-[#181411] dark:text-white px-3 py-2.5">
+                    <option value="">No category (optional)</option>
+                    {GALLERY_PORTFOLIO_CATEGORIES.filter(Boolean).map((c) => <option key={c} value={c}>{c}</option>)}
                   </select>
                 </label>
                 <label className="block space-y-1">

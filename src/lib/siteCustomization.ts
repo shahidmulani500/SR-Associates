@@ -215,7 +215,6 @@ export const CURATED_SURVEY_PHOTOS: CuratedPhoto[] = [
 ];
 
 export const DEFAULT_GALLERY_CATEGORIES = [
-  'Total Station Survey',
   'DGPS/GNSS Survey',
   'Land Survey',
   'Topographical Survey',

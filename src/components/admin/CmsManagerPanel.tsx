@@ -317,7 +317,6 @@ export const CmsManagerPanel: React.FC = () => {
       return;
     }
 
-    const catTitle = categories.find((c) => c.id === catId)?.title || '';
     setUploadingCount(stagedFiles.length);
     let successCount = 0;
 
@@ -338,13 +337,13 @@ export const CmsManagerPanel: React.FC = () => {
               stagedFiles.length > 1 && uploadTitle.trim()
                 ? `${uploadTitle.trim()} (${i + 1})`
                 : derivedTitle,
-            projectName: uploadProjectName.trim() || derivedTitle,
-            surveyType: uploadSurveyType.trim() || catTitle,
+            projectName: uploadProjectName.trim(),
+            surveyType: uploadSurveyType.trim(),
             dateOfWork: uploadDateOfWork.trim(),
             equipmentUsed: uploadEquipmentUsed.trim(),
-            caption: uploadCaption.trim() || 'Uploaded field surveying photograph.',
+            caption: uploadCaption.trim(),
             additionalInfo: uploadAdditionalInfo.trim(),
-            location: uploadLocation.trim() || 'Daund, Pune',
+            location: uploadLocation.trim(),
             focalPosition: uploadFocalPosition || 'center',
             assignedSections:
               uploadAssignedSections.length > 0 ? uploadAssignedSections : ['gallery'],
