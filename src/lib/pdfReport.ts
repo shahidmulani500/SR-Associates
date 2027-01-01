@@ -321,7 +321,7 @@ export function exportProjectReportJpg(project: Project, updates: ProjectUpdate[
     ['Location', project.location],
     ['Progress', `${project.status.replace('_', ' ').toUpperCase()} (${project.progressPct}%)`],
     ['Surveyor', project.assignedSurveyorName || 'Assigned team'],
-    ['Equipment', project.assignedEquipment || 'Trimble GPS R12i / Leica TS16'],
+    ['Equipment', project.assignedEquipment || 'Trimble GPS R12i / Leica TS10'],
     ['Scheduled Date', project.scheduledDate || 'Confirmed via office'],
   ];
 

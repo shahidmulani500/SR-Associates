@@ -23,7 +23,7 @@ const DEFAULT_STEPS: ProcessStepItem[] = [
     title: 'Site Inspection & Planning',
     subtitle: 'Reconnaissance & Control Network Setup',
     caption: 'Inspect boundary witnesses, line-of-sight corridors, and GNSS base stations.',
-    detail: 'Select optimal Trimble GPS R12i RTK or Leica Total Station 16 control stations.',
+    detail: 'Select optimal Trimble GPS R12i RTK or Leica Total Station 10 control stations.',
     imageUrl: '/images/step-2-setup.jpg',
     isDemo: true,
     visible: true,
@@ -182,13 +182,13 @@ export const SurveyingProcessSection: React.FC<SurveyingProcessSectionProps> = (
                     )}
                   </div>
 
-                  <div className="sr-img-frame aspect-[4/3] w-full rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6] dark:bg-[#000000]">
+                  <div className="sr-img-frame aspect-[4/3] w-full rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6] dark:bg-[#000000] p-1 flex items-center justify-center">
                     <img
                       src={step.imageUrl}
                       alt={step.title}
                       loading="lazy"
                       decoding="async"
-                      className="sr-img-zoom h-full w-full object-cover"
+                      className="sr-img-zoom h-full w-full object-contain"
                     />
                   </div>
 
@@ -209,13 +209,13 @@ export const SurveyingProcessSection: React.FC<SurveyingProcessSectionProps> = (
         {/* Active Stage Highlight Strip */}
         <div className="rounded-3xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-5 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center shadow-sm dark:shadow-none">
           <div className="lg:col-span-5">
-            <div className="group sr-img-frame aspect-[4/3] w-full rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6] dark:bg-[#000000] relative">
+            <div className="group sr-img-frame aspect-[4/3] w-full rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6] dark:bg-[#000000] p-2 flex items-center justify-center relative">
               <img
                 src={current.imageUrl}
                 alt={current.title}
                 loading="lazy"
                 decoding="async"
-                className="sr-img-zoom h-full w-full object-cover"
+                className="sr-img-zoom h-full w-full object-contain"
               />
               {current.isDemo && (
                 <span className="absolute bottom-2.5 left-2.5 rounded-lg bg-black/80 border border-white/15 px-2.5 py-1 text-[10px] font-medium text-[#E4E4E7] backdrop-blur-sm">

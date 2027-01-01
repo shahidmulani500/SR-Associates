@@ -132,7 +132,7 @@ export interface CuratedPhoto {
 export const CURATED_SURVEY_PHOTOS: CuratedPhoto[] = [
   {
     id: 'curated-bridge-ts',
-    url: '/assets/aistudio/image_3_bf13371a.png',
+    url: '/assets/aistudio/image_3_bf13371a.webp',
     title: 'Precision Land Survey',
     category: 'Total Station Survey',
     location: 'Infrastructure Corridor, Maharashtra',
@@ -142,7 +142,7 @@ export const CURATED_SURVEY_PHOTOS: CuratedPhoto[] = [
   },
   {
     id: 'curated-highway-ts',
-    url: '/assets/aistudio/image_1_b74693bf.png',
+    url: '/assets/aistudio/image_1_b74693bf.webp',
     title: 'Total Station Fieldwork',
     category: 'Total Station Survey',
     location: 'Highway Interchange Traverse',
@@ -151,7 +151,7 @@ export const CURATED_SURVEY_PHOTOS: CuratedPhoto[] = [
   },
   {
     id: 'curated-gnss-rover',
-    url: '/assets/aistudio/image_2_ecc54d24.png',
+    url: '/assets/aistudio/image_2_ecc54d24.webp',
     title: 'GPS Survey Operations',
     category: 'DGPS/GNSS Survey',
     location: 'Commercial Development Site',
@@ -160,7 +160,7 @@ export const CURATED_SURVEY_PHOTOS: CuratedPhoto[] = [
   },
   {
     id: 'curated-boundary-stake',
-    url: '/assets/aistudio/image_4_d51e60df.png',
+    url: '/assets/aistudio/image_4_d51e60df.webp',
     title: 'Boundary Measurement',
     category: 'Land Survey',
     location: 'Commercial Plot Demarcation',
@@ -169,7 +169,7 @@ export const CURATED_SURVEY_PHOTOS: CuratedPhoto[] = [
   },
   {
     id: 'curated-site-grading',
-    url: '/assets/aistudio/image_5_e111a734.png',
+    url: '/assets/aistudio/image_5_e111a734.webp',
     title: 'Site Inspection & Layout',
     category: 'Field Operations',
     location: 'Civil Grading Zone',
@@ -178,7 +178,7 @@ export const CURATED_SURVEY_PHOTOS: CuratedPhoto[] = [
   },
   {
     id: 'curated-viaduct-align',
-    url: '/assets/aistudio/image_7_10bf0044.png',
+    url: '/assets/aistudio/image_7_10bf0044.webp',
     title: 'Viaduct Prism Alignment',
     category: 'Topographical Survey',
     location: 'Elevated Viaduct Deck',
@@ -187,7 +187,7 @@ export const CURATED_SURVEY_PHOTOS: CuratedPhoto[] = [
   },
   {
     id: 'curated-leica-unit',
-    url: '/assets/aistudio/image_6_9dac4462.png',
+    url: '/assets/aistudio/image_6_9dac4462.webp',
     title: 'Leica Total Station',
     category: 'Equipment',
     location: 'Calibrated Field Instrument',
@@ -196,7 +196,7 @@ export const CURATED_SURVEY_PHOTOS: CuratedPhoto[] = [
   },
   {
     id: 'curated-trimble-unit',
-    url: '/assets/aistudio/image_9_305cc216.png',
+    url: '/assets/aistudio/image_9_305cc216.webp',
     title: 'Trimble GPS / GNSS System',
     category: 'Equipment',
     location: 'Satellite Positioning Kit',
@@ -205,7 +205,7 @@ export const CURATED_SURVEY_PHOTOS: CuratedPhoto[] = [
   },
   {
     id: 'curated-sokkia-level',
-    url: '/assets/aistudio/image_8_aa8f9d34.png',
+    url: '/assets/aistudio/image_8_aa8f9d34.webp',
     title: 'SOKKIA Auto Level',
     category: 'Equipment',
     location: 'Optical Levelling Kit',

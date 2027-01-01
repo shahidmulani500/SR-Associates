@@ -2,8 +2,12 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom';
 import {
   Archive,
+  ArrowDown,
+  ArrowUp,
   CheckCircle2,
+  Film,
   FolderOpen,
+  GripVertical,
   Image as ImageIcon,
   Loader2,
   Pencil,
@@ -22,9 +26,11 @@ import {
   isFirebaseStorageConfigured,
 } from '../../lib/firebaseStorage';
 import {
+  batchUpdateGallerySortOrder,
   deleteGalleryMediaDoc,
   fetchAllFirestoreMediaForAdmin,
   GALLERY_PORTFOLIO_CATEGORIES,
+  isVideoContentType,
   updateGalleryMediaDoc,
   type FirebaseGalleryMediaItem,
   type GalleryPortfolioCategory,
@@ -32,6 +38,7 @@ import {
 } from '../../lib/galleryFirebase';
 import {
   editedResultToFile,
+  isVideoFile,
   optimizeRawImageFile,
   uploadAndRegisterMediaAsset,
 } from '../../lib/mediaUploadHelpers';
@@ -51,6 +58,20 @@ const FOCAL_OPTIONS = [
   { id: 'right', label: 'Right' },
 ];
 
+const ACCEPTED_MEDIA =
+  'image/jpeg,image/jpg,image/png,image/webp,video/mp4,video/webm';
+
+interface StagedMediaItem {
+  tempId: string;
+  file: File;
+  previewUrl: string;
+  isVideo: boolean;
+  title: string;
+  caption: string;
+  category: GalleryPortfolioCategory;
+  section: GallerySectionPlacement;
+}
+
 export const MediaLibraryManager: React.FC = () => {
   const { pushToast } = useApp();
   const [loading, setLoading] = useState(true);
@@ -58,9 +79,15 @@ export const MediaLibraryManager: React.FC = () => {
   const [usageMap, setUsageMap] = useState<Map<string, string[]>>(new Map());
   const [search, setSearch] = useState('');
   const [catFilter, setCatFilter] = useState<string>('ALL');
+  const [mediaKindFilter, setMediaKindFilter] = useState<'ALL' | 'IMAGE' | 'VIDEO'>('ALL');
   const [showArchived, setShowArchived] = useState(false);
 
-  // Single Upload / Replace Cropper
+  // Drag-and-drop sorting
+  const [dragId, setDragId] = useState<string | null>(null);
+  const [dragOverId, setDragOverId] = useState<string | null>(null);
+  const [savingOrder, setSavingOrder] = useState(false);
+
+  // Upload / Replace refs
   const singleFileRef = useRef<HTMLInputElement | null>(null);
   const batchFileRef = useRef<HTMLInputElement | null>(null);
   const replaceFileRef = useRef<HTMLInputElement | null>(null);
@@ -69,6 +96,7 @@ export const MediaLibraryManager: React.FC = () => {
     targetItem?: FirebaseGalleryMediaItem;
     file: File;
   } | null>(null);
+  const [stagedQueue, setStagedQueue] = useState<StagedMediaItem[]>([]);
   const [busyUpload, setBusyUpload] = useState(false);
   const [batchProgress, setBatchProgress] = useState<string | null>(null);
 
@@ -79,12 +107,20 @@ export const MediaLibraryManager: React.FC = () => {
   const [metaAlt, setMetaAlt] = useState('');
   const [metaLocation, setMetaLocation] = useState('');
   const [metaCategory, setMetaCategory] = useState<GalleryPortfolioCategory>('Field Operations');
-  const [metaSection, setMetaSection] = useState<GallerySectionPlacement>('media_library');
+  const [metaSection, setMetaSection] = useState<GallerySectionPlacement>('gallery');
   const [metaFocal, setMetaFocal] = useState('center');
   const [savingMeta, setSavingMeta] = useState(false);
 
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [replaceTarget, setReplaceTarget] = useState<FirebaseGalleryMediaItem | null>(null);
+
+  // Clean up object URLs on unmount
+  useEffect(() => {
+    return () => {
+      stagedQueue.forEach((s) => URL.revokeObjectURL(s.previewUrl));
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const loadLibrary = useCallback(async () => {
     setLoading(true);
@@ -125,6 +161,9 @@ export const MediaLibraryManager: React.FC = () => {
     return items.filter((item) => {
       if (Boolean(item.archived) !== showArchived) return false;
       if (catFilter !== 'ALL' && item.category !== catFilter) return false;
+      const vid = isVideoContentType(item.contentType, item.downloadUrl);
+      if (mediaKindFilter === 'IMAGE' && vid) return false;
+      if (mediaKindFilter === 'VIDEO' && !vid) return false;
       if (!q) return true;
       return (
         item.title.toLowerCase().includes(q) ||
@@ -133,7 +172,65 @@ export const MediaLibraryManager: React.FC = () => {
         item.category.toLowerCase().includes(q)
       );
     });
-  }, [items, showArchived, catFilter, search]);
+  }, [items, showArchived, catFilter, mediaKindFilter, search]);
+
+  const canReorder = !showArchived && catFilter === 'ALL' && mediaKindFilter === 'ALL' && !search.trim();
+
+  const persistOrder = useCallback(
+    async (nextActive: FirebaseGalleryMediaItem[]) => {
+      const updatedMap = new Map(nextActive.map((item, idx) => [item.id, (idx + 1) * 10]));
+      setItems((prev) =>
+        prev
+          .map((item) =>
+            updatedMap.has(item.id) ? { ...item, sortOrder: updatedMap.get(item.id)! } : item
+          )
+          .sort((a, b) => a.sortOrder - b.sortOrder)
+      );
+      setSavingOrder(true);
+      try {
+        await batchUpdateGallerySortOrder(nextActive.map((i) => i.id));
+        pushToast('Custom gallery order saved.', 'success');
+      } catch (err) {
+        pushToast((err as Error).message || 'Could not save new order.', 'error');
+        await loadLibrary();
+      } finally {
+        setSavingOrder(false);
+      }
+    },
+    [pushToast, loadLibrary]
+  );
+
+  const handleDropReorder = useCallback(
+    (targetId: string) => {
+      if (!dragId || dragId === targetId || !canReorder) {
+        setDragId(null);
+        setDragOverId(null);
+        return;
+      }
+      const fromIdx = filtered.findIndex((i) => i.id === dragId);
+      const toIdx = filtered.findIndex((i) => i.id === targetId);
+      setDragId(null);
+      setDragOverId(null);
+      if (fromIdx < 0 || toIdx < 0) return;
+      const reordered = [...filtered];
+      const [moved] = reordered.splice(fromIdx, 1);
+      reordered.splice(toIdx, 0, moved);
+      void persistOrder(reordered);
+    },
+    [dragId, canReorder, filtered, persistOrder]
+  );
+
+  const handleStepMove = useCallback(
+    (index: number, delta: -1 | 1) => {
+      const targetIdx = index + delta;
+      if (targetIdx < 0 || targetIdx >= filtered.length || !canReorder) return;
+      const reordered = [...filtered];
+      const [moved] = reordered.splice(index, 1);
+      reordered.splice(targetIdx, 0, moved);
+      void persistOrder(reordered);
+    },
+    [filtered, canReorder, persistOrder]
+  );
 
   const handleCropConfirm = async (result: EditedImageResult) => {
     const state = cropState;
@@ -153,11 +250,11 @@ export const MediaLibraryManager: React.FC = () => {
           caption: '',
           altText: cleanTitle,
           portfolioCategory: 'Field Operations',
-          section: 'media_library',
+          section: 'gallery',
           sortOrder: (items.length + 1) * 10,
           published: true,
         });
-        pushToast('Image cropped, optimized, and uploaded to Media Library.', 'success');
+        pushToast('Image cropped, optimized, and published to Gallery.', 'success');
       } else if (state.mode === 'replace' && state.targetItem) {
         const target = state.targetItem;
         const oldUrl = target.downloadUrl;
@@ -174,14 +271,12 @@ export const MediaLibraryManager: React.FC = () => {
           sortOrder: target.sortOrder,
           published: target.published,
         });
-        // Update Firestore doc with new URL while preserving ID & metadata
         await updateGalleryMediaDoc(target.id, {
           downloadUrl: uploaded.url,
           storagePath: uploaded.storagePath,
           contentType: result.mimeType,
           sizeBytes: result.sizeBytes,
         });
-        // Also propagate safe URL swap to any matching Real Fieldwork or Gallery items
         const [fw, gal] = await Promise.all([
           fetchControlModule('fieldwork', { mode: 'published', force: true }),
           fetchControlModule('gallery_items', { mode: 'published', force: true }),
@@ -203,7 +298,7 @@ export const MediaLibraryManager: React.FC = () => {
             `Propagated media replacement for ${target.title}`
           );
         }
-        pushToast('Asset replaced atomically across Media Library and live placements.', 'success');
+        pushToast('Asset replaced across Media Library and live placements.', 'success');
       }
       await loadLibrary();
     } catch (err) {
@@ -213,38 +308,99 @@ export const MediaLibraryManager: React.FC = () => {
     }
   };
 
-  const handleBatchUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []).filter((f) =>
-      ['image/jpeg', 'image/png', 'image/webp'].includes(f.type)
-    );
+  const replaceWithVideoFile = async (target: FirebaseGalleryMediaItem, file: File) => {
+    setBusyUpload(true);
+    try {
+      const uploaded = await uploadAndRegisterMediaAsset({
+        file,
+        storageCategory: 'gallery',
+        title: target.title,
+        caption: target.caption,
+        altText: target.altText || target.title,
+        portfolioCategory: target.category,
+        section: target.section,
+        location: target.location,
+        sortOrder: target.sortOrder,
+        published: target.published,
+      });
+      await updateGalleryMediaDoc(target.id, {
+        downloadUrl: uploaded.url,
+        storagePath: uploaded.storagePath,
+        contentType: file.type || 'video/mp4',
+        sizeBytes: file.size,
+      });
+      pushToast('Video replaced successfully.', 'success');
+      await loadLibrary();
+    } catch (err) {
+      pushToast((err as Error).message || 'Video replacement failed.', 'error');
+    } finally {
+      setBusyUpload(false);
+    }
+  };
+
+  const handleStageBatchFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawFiles = Array.from(e.target.files || []);
     e.target.value = '';
-    if (files.length === 0) {
-      pushToast('Select one or more JPG, PNG, or WEBP images.', 'warning');
+    const valid = rawFiles.filter((f) => {
+      const okImg = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp'].includes(f.type);
+      const okVid = isVideoFile(f);
+      return okImg || okVid;
+    });
+    if (valid.length === 0) {
+      pushToast('Select JPG, JPEG, PNG, WEBP images or MP4/WEBM videos.', 'warning');
       return;
     }
+    const defaultCat: GalleryPortfolioCategory =
+      catFilter === 'ALL' ? 'Field Operations' : (catFilter as GalleryPortfolioCategory);
+    const staged: StagedMediaItem[] = valid.map((file, idx) => ({
+      tempId: `${Date.now()}-${idx}-${file.name}`,
+      file,
+      previewUrl: URL.createObjectURL(file),
+      isVideo: isVideoFile(file),
+      title: file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 120) || 'Field Media',
+      caption: '',
+      category: defaultCat,
+      section: 'gallery',
+    }));
+    setStagedQueue(staged);
+  };
+
+  const clearStagedQueue = () => {
+    stagedQueue.forEach((s) => URL.revokeObjectURL(s.previewUrl));
+    setStagedQueue([]);
+  };
+
+  const handlePublishStaged = async () => {
+    if (stagedQueue.length === 0) return;
     setBusyUpload(true);
     let done = 0;
     try {
-      for (let i = 0; i < files.length; i += 1) {
-        setBatchProgress(`Optimizing & uploading ${i + 1} of ${files.length}…`);
-        const opt = await optimizeRawImageFile(files[i], 1800, 0.85);
-        const title =
-          files[i].name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim() || 'Survey Photo';
+      for (let i = 0; i < stagedQueue.length; i += 1) {
+        const entry = stagedQueue[i];
+        setBatchProgress(
+          `Uploading ${entry.isVideo ? 'video' : 'image'} ${i + 1} of ${stagedQueue.length}…`
+        );
+        const fileToUpload = entry.isVideo
+          ? entry.file
+          : (await optimizeRawImageFile(entry.file, 1800, 0.85)).file;
         await uploadAndRegisterMediaAsset({
-          file: opt.file,
+          file: fileToUpload,
           storageCategory: 'gallery',
-          title: title.slice(0, 120),
-          portfolioCategory: catFilter === 'ALL' ? 'Field Operations' : (catFilter as GalleryPortfolioCategory),
-          section: 'media_library',
+          title: entry.title.trim() || (entry.isVideo ? 'Field Video' : 'Field Photo'),
+          caption: entry.caption.trim(),
+          altText: entry.title.trim() || 'S.R. Associates field media',
+          portfolioCategory: entry.category,
+          section: entry.section,
           sortOrder: (items.length + i + 1) * 10,
           published: true,
         });
         done += 1;
       }
-      pushToast(`Uploaded ${done} optimized image${done === 1 ? '' : 's'}.`, 'success');
+      pushToast(`Published ${done} media item${done === 1 ? '' : 's'} to Gallery.`, 'success');
+      clearStagedQueue();
       await loadLibrary();
     } catch (err) {
-      pushToast((err as Error).message || `Uploaded ${done} images before error.`, 'error');
+      pushToast((err as Error).message || `Uploaded ${done} items before error.`, 'error');
     } finally {
       setBusyUpload(false);
       setBatchProgress(null);
@@ -277,10 +433,10 @@ export const MediaLibraryManager: React.FC = () => {
         focalPosition: metaFocal,
       });
       setEditingItem(null);
-      pushToast('Media metadata updated.', 'success');
+      pushToast('Media details updated.', 'success');
       await loadLibrary();
     } catch (err) {
-      pushToast((err as Error).message || 'Could not update metadata.', 'error');
+      pushToast((err as Error).message || 'Could not update details.', 'error');
     } finally {
       setSavingMeta(false);
     }
@@ -328,19 +484,23 @@ export const MediaLibraryManager: React.FC = () => {
         ref={batchFileRef}
         type="file"
         multiple
-        accept="image/jpeg,image/png,image/webp"
-        onChange={(e) => void handleBatchUpload(e)}
+        accept={ACCEPTED_MEDIA}
+        onChange={handleStageBatchFiles}
         className="hidden"
       />
       <input
         ref={replaceFileRef}
         type="file"
-        accept="image/jpeg,image/png,image/webp"
+        accept={ACCEPTED_MEDIA}
         onChange={(e) => {
           const f = e.target.files?.[0];
           e.target.value = '';
           if (f && replaceTarget) {
-            setCropState({ mode: 'replace', targetItem: replaceTarget, file: f });
+            if (isVideoFile(f)) {
+              void replaceWithVideoFile(replaceTarget, f);
+            } else {
+              setCropState({ mode: 'replace', targetItem: replaceTarget, file: f });
+            }
           }
           setReplaceTarget(null);
         }}
@@ -351,10 +511,10 @@ export const MediaLibraryManager: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-5 shadow-sm">
         <div>
           <h2 className="font-display text-lg font-bold text-[#181411] dark:text-white">
-            Centralized Media Library ({items.filter((i) => !i.archived).length} Active · {items.filter((i) => i.archived).length} Archived)
+            Gallery &amp; Video Manager ({items.filter((i) => !i.archived).length} Active · {items.filter((i) => i.archived).length} Archived)
           </h2>
           <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] mt-0.5">
-            Upload, crop, optimize, organize, and track where every asset is published across S.R. Associates.
+            Upload multiple photos (JPG, PNG, WEBP) or videos (MP4, WEBM), preview before publishing, and drag or use arrows to set the live gallery order.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -362,19 +522,19 @@ export const MediaLibraryManager: React.FC = () => {
             type="button"
             disabled={busyUpload}
             onClick={() => batchFileRef.current?.click()}
-            className="inline-flex items-center gap-2 rounded-xl border border-[#EAD8C5] dark:border-[#168BFF]/40 bg-[#FFF9F2] dark:bg-[#168BFF]/15 px-3.5 py-2.5 text-xs font-bold text-[#181411] dark:text-[#38BDF8] disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-xl border border-[#EAD8C5] dark:border-[#168BFF]/40 bg-[#FFF9F2] dark:bg-[#168BFF]/15 px-3.5 py-2.5 text-xs font-bold text-[#181411] dark:text-[#38BDF8] disabled:opacity-50 whitespace-nowrap"
           >
             <UploadCloud className="w-4 h-4" />
-            {batchProgress || 'Batch Upload'}
+            {batchProgress || 'Upload Images / Videos'}
           </button>
           <button
             type="button"
             disabled={busyUpload}
             onClick={() => singleFileRef.current?.click()}
-            className="inline-flex items-center gap-2 rounded-xl bg-[#181411] hover:bg-[#2C241E] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-xl bg-[#181411] hover:bg-[#2C241E] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-4 py-2.5 text-xs font-bold text-white disabled:opacity-50 whitespace-nowrap"
           >
             {busyUpload ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4 text-[#D49B2A] dark:text-white" />}
-            Upload &amp; Crop Image
+            Crop &amp; Upload Photo
           </button>
         </div>
       </div>
@@ -390,6 +550,16 @@ export const MediaLibraryManager: React.FC = () => {
             className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] pl-9 pr-3 py-2 text-xs text-[#181411] dark:text-white"
           />
         </div>
+        <select
+          value={mediaKindFilter}
+          onChange={(e) => setMediaKindFilter(e.target.value as 'ALL' | 'IMAGE' | 'VIDEO')}
+          aria-label="Filter media type"
+          className="rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2 text-xs text-[#181411] dark:text-white"
+        >
+          <option value="ALL">All Media</option>
+          <option value="IMAGE">Photos Only</option>
+          <option value="VIDEO">Videos Only</option>
+        </select>
         <select
           value={catFilter}
           onChange={(e) => setCatFilter(e.target.value)}
@@ -408,9 +578,7 @@ export const MediaLibraryManager: React.FC = () => {
             type="button"
             onClick={() => setShowArchived(false)}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
-              !showArchived
-                ? 'bg-[#181411] dark:bg-[#168BFF] text-white'
-                : 'text-[#6E5A49] dark:text-[#A1A1AA]'
+              !showArchived ? 'bg-[#181411] dark:bg-[#168BFF] text-white' : 'text-[#6E5A49] dark:text-[#A1A1AA]'
             }`}
           >
             Active
@@ -419,9 +587,7 @@ export const MediaLibraryManager: React.FC = () => {
             type="button"
             onClick={() => setShowArchived(true)}
             className={`rounded-lg px-3 py-1.5 text-xs font-semibold ${
-              showArchived
-                ? 'bg-[#181411] dark:bg-[#168BFF] text-white'
-                : 'text-[#6E5A49] dark:text-[#A1A1AA]'
+              showArchived ? 'bg-[#181411] dark:bg-[#168BFF] text-white' : 'text-[#6E5A49] dark:text-[#A1A1AA]'
             }`}
           >
             Archived
@@ -437,70 +603,142 @@ export const MediaLibraryManager: React.FC = () => {
         </button>
       </div>
 
-      {/* Cloud Uploaded Grid */}
+      {canReorder && filtered.length > 1 && (
+        <div className="flex items-center justify-between gap-2 text-xs text-[#6E5A49] dark:text-[#A1A1AA] px-1">
+          <span>Drag cards or tap the Up/Down arrows to reorder how items appear on the public gallery.</span>
+          {savingOrder && (
+            <span className="inline-flex items-center gap-1 text-[#0E7490] dark:text-[#38BDF8] font-semibold">
+              <Loader2 className="w-3.5 h-3.5 animate-spin" /> Saving order…
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Uploaded Media Grid */}
       {loading ? (
         <div className="flex items-center justify-center py-14 gap-2 text-xs text-[#6E5A49]">
-          <Loader2 className="w-4 h-4 animate-spin" /> Loading centralized media…
+          <Loader2 className="w-4 h-4 animate-spin" /> Loading media library…
         </div>
       ) : filtered.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-10 text-center space-y-2">
           <FolderOpen className="w-7 h-7 mx-auto text-[#B47B1B] dark:text-[#38BDF8]" />
           <p className="text-sm font-bold text-[#181411] dark:text-white">
-            {showArchived ? 'No archived media assets' : 'No matching uploaded media in Firebase Library'}
+            {showArchived ? 'No archived media assets' : 'No matching uploaded media yet'}
           </p>
           <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA]">
-            Use &ldquo;Upload &amp; Crop Image&rdquo; or &ldquo;Batch Upload&rdquo; above to add assets cleanly to Cloud Storage.
+            Use &ldquo;Upload Images / Videos&rdquo; above to add photos or MP4/WEBM videos.
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filtered.map((item) => {
+          {filtered.map((item, idx) => {
             const usedIn = usageMap.get(item.downloadUrl) || [];
+            const isVideo = isVideoContentType(item.contentType, item.downloadUrl);
+            const isDragTarget = dragOverId === item.id && dragId !== item.id;
             return (
               <article
                 key={item.id}
-                className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] overflow-hidden shadow-sm flex flex-col justify-between"
+                draggable={canReorder}
+                onDragStart={() => canReorder && setDragId(item.id)}
+                onDragOver={(e) => {
+                  if (!canReorder) return;
+                  e.preventDefault();
+                  setDragOverId(item.id);
+                }}
+                onDragLeave={() => setDragOverId((prev) => (prev === item.id ? null : prev))}
+                onDrop={() => handleDropReorder(item.id)}
+                onDragEnd={() => {
+                  setDragId(null);
+                  setDragOverId(null);
+                }}
+                className={`rounded-2xl border bg-white dark:bg-[#0A0A0A] overflow-hidden shadow-sm flex flex-col justify-between transition-all ${
+                  isDragTarget
+                    ? 'border-[#168BFF] ring-2 ring-[#168BFF]/40 scale-[1.01]'
+                    : 'border-[#EAD8C5] dark:border-[#242424]'
+                } ${dragId === item.id ? 'opacity-60' : ''}`}
               >
                 <div>
-                  <div className="relative aspect-[4/3] w-full bg-[#F5EFE6] dark:bg-[#050505] overflow-hidden">
-                    <img
-                      src={item.downloadUrl}
-                      alt={item.altText || item.title}
-                      style={{ objectPosition: item.focalPosition || 'center' }}
-                      className="h-full w-full object-cover"
-                      loading="lazy"
-                    />
+                  <div className="relative aspect-[4/3] w-full bg-[#F5EFE6] dark:bg-[#050505] overflow-hidden flex items-center justify-center p-2">
+                    {isVideo ? (
+                      <video
+                        src={item.downloadUrl}
+                        controls
+                        preload="metadata"
+                        className="h-full w-full object-contain rounded-lg bg-black"
+                      />
+                    ) : (
+                      <img
+                        src={item.downloadUrl}
+                        alt={item.altText || item.title}
+                        referrerPolicy="no-referrer"
+                        className="h-full w-full object-contain rounded-lg"
+                        loading="lazy"
+                      />
+                    )}
+                    {canReorder && (
+                      <span
+                        title="Drag to reorder"
+                        className="absolute top-3 left-3 inline-flex h-7 w-7 cursor-grab items-center justify-center rounded-lg bg-black/65 text-white"
+                      >
+                        <GripVertical className="w-3.5 h-3.5" />
+                      </span>
+                    )}
+                    {isVideo && (
+                      <span className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-md bg-black/75 px-2 py-0.5 text-[10px] font-bold text-white">
+                        <Film className="w-3 h-3" /> Video
+                      </span>
+                    )}
                   </div>
                   <div className="p-4 space-y-1.5">
                     <p className="text-[11px] font-medium text-[#8C6521] dark:text-[#38BDF8]">
-                      {item.category} · {(item.sizeBytes / 1024).toFixed(0)} KB
+                      #{idx + 1} · {item.category} · {(item.sizeBytes / 1024).toFixed(0)} KB
                     </p>
                     <h3 className="font-display text-sm font-bold text-[#181411] dark:text-white truncate">
                       {item.title}
                     </h3>
                     <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] line-clamp-2">
-                      {item.caption || item.location || 'No caption added'}
+                      {item.caption || item.location || 'No description added'}
                     </p>
-                    <p className="text-[11px] text-[#5B4B3D] dark:text-[#94A3B8] pt-1">
-                      {usedIn.length > 0 ? (
+                    {usedIn.length > 0 && (
+                      <p className="text-[11px] pt-1">
                         <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400 font-semibold">
                           <CheckCircle2 className="w-3 h-3 shrink-0" />
                           Used in: {usedIn.join(' · ')}
                         </span>
-                      ) : (
-                        <span>Not currently placed in sections</span>
-                      )}
-                    </p>
+                      </p>
+                    )}
                   </div>
                 </div>
 
                 <div className="border-t border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] p-3 flex flex-wrap gap-1.5">
+                  {canReorder && (
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => handleStepMove(idx, -1)}
+                        aria-label="Move earlier"
+                        className="inline-flex h-8 w-7 items-center justify-center rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#0A0A0A] text-[#181411] dark:text-white disabled:opacity-35"
+                      >
+                        <ArrowUp className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === filtered.length - 1}
+                        onClick={() => handleStepMove(idx, 1)}
+                        aria-label="Move later"
+                        className="inline-flex h-8 w-7 items-center justify-center rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#0A0A0A] text-[#181411] dark:text-white disabled:opacity-35"
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
                   <button
                     type="button"
                     onClick={() => openMetaEditor(item)}
                     className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-[#181411] dark:bg-[#168BFF] px-2.5 py-2 text-[11px] font-bold text-white"
                   >
-                    <Pencil className="w-3 h-3" /> Details
+                    <Pencil className="w-3 h-3" /> Edit
                   </button>
                   <button
                     type="button"
@@ -523,7 +761,7 @@ export const MediaLibraryManager: React.FC = () => {
                   {confirmDeleteId === item.id ? (
                     <div className="w-full flex items-center justify-between gap-2 pt-1.5 border-t border-[#EAD8C5] dark:border-[#242424] mt-1">
                       <span className="text-[10px] font-semibold text-red-600">
-                        {usedIn.length > 0 ? `In use (${usedIn.length})! Delete anyway?` : 'Delete permanently?'}
+                        {usedIn.length > 0 ? `In use (${usedIn.length})! Delete?` : 'Delete permanently?'}
                       </span>
                       <div className="flex gap-1.5">
                         <button
@@ -564,7 +802,7 @@ export const MediaLibraryManager: React.FC = () => {
         <div className="flex items-center gap-2">
           <ImageIcon className="w-4 h-4 text-[#B47B1B] dark:text-[#38BDF8]" />
           <h3 className="font-display text-sm font-bold text-[#181411] dark:text-white">
-            Built-in Verified Survey Assets ({CURATED_SURVEY_PHOTOS.length})
+            Built-in Reference Photos ({CURATED_SURVEY_PHOTOS.length})
           </h3>
         </div>
         <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-9 gap-2.5">
@@ -576,8 +814,14 @@ export const MediaLibraryManager: React.FC = () => {
                 className="rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFDF9] dark:bg-[#0F0F0F] overflow-hidden"
                 title={used.length > 0 ? `Used in: ${used.join(', ')}` : p.title}
               >
-                <div className="aspect-square w-full bg-[#F5EFE6] dark:bg-[#050505]">
-                  <img src={p.url} alt={p.title} className="w-full h-full object-cover" loading="lazy" />
+                <div className="aspect-square w-full bg-[#F5EFE6] dark:bg-[#050505] p-1">
+                  <img
+                    src={p.url}
+                    alt={p.title}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-contain"
+                    loading="lazy"
+                  />
                 </div>
                 <p className="p-1.5 text-[10px] font-medium text-[#181411] dark:text-white truncate">
                   {p.title}
@@ -587,6 +831,162 @@ export const MediaLibraryManager: React.FC = () => {
           })}
         </div>
       </div>
+
+      {/* Preview-Before-Publish Modal for Multi-Image & Multi-Video Uploads */}
+      {stagedQueue.length > 0 &&
+        createPortal(
+          <div className="fixed inset-0 z-[10065] flex items-center justify-center bg-black/75 backdrop-blur-sm p-4">
+            <div className="w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] shadow-2xl overflow-hidden">
+              <div className="flex items-center justify-between border-b border-[#EAD8C5] dark:border-[#242424] px-5 py-4">
+                <div>
+                  <h3 className="font-display text-base font-bold text-[#181411] dark:text-white">
+                    Preview Before Publishing ({stagedQueue.length})
+                  </h3>
+                  <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA]">
+                    Add optional titles, descriptions, and categories before publishing to your live gallery.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={busyUpload}
+                  onClick={clearStagedQueue}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#EAD8C5] dark:border-[#242424]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto p-5 space-y-4">
+                {stagedQueue.map((entry, idx) => (
+                  <div
+                    key={entry.tempId}
+                    className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-4 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] p-3"
+                  >
+                    <div className="aspect-[4/3] w-full rounded-lg bg-[#EFE7DB] dark:bg-[#111] overflow-hidden flex items-center justify-center">
+                      {entry.isVideo ? (
+                        <video
+                          src={entry.previewUrl}
+                          controls
+                          className="h-full w-full object-contain bg-black"
+                        />
+                      ) : (
+                        <img
+                          src={entry.previewUrl}
+                          alt={entry.title}
+                          className="h-full w-full object-contain"
+                        />
+                      )}
+                    </div>
+                    <div className="space-y-2 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-bold text-[#8C6521] dark:text-[#38BDF8]">
+                          {entry.isVideo ? 'Video' : 'Image'} · {(entry.file.size / 1024 / 1024).toFixed(2)} MB
+                        </span>
+                        <button
+                          type="button"
+                          disabled={busyUpload}
+                          onClick={() => {
+                            URL.revokeObjectURL(entry.previewUrl);
+                            setStagedQueue((prev) => prev.filter((s) => s.tempId !== entry.tempId));
+                          }}
+                          className="text-red-600 hover:underline font-semibold"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                      <input
+                        value={entry.title}
+                        onChange={(e) =>
+                          setStagedQueue((prev) =>
+                            prev.map((s, i) => (i === idx ? { ...s, title: e.target.value } : s))
+                          )
+                        }
+                        placeholder="Title (optional)"
+                        className="w-full rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#0A0A0A] px-3 py-1.5 text-[#181411] dark:text-white"
+                      />
+                      <textarea
+                        rows={2}
+                        value={entry.caption}
+                        onChange={(e) =>
+                          setStagedQueue((prev) =>
+                            prev.map((s, i) => (i === idx ? { ...s, caption: e.target.value } : s))
+                          )
+                        }
+                        placeholder="Description / caption (optional)"
+                        className="w-full rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#0A0A0A] px-3 py-1.5 text-[#181411] dark:text-white"
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <select
+                          value={entry.category}
+                          onChange={(e) =>
+                            setStagedQueue((prev) =>
+                              prev.map((s, i) =>
+                                i === idx
+                                  ? { ...s, category: e.target.value as GalleryPortfolioCategory }
+                                  : s
+                              )
+                            )
+                          }
+                          className="rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#0A0A0A] px-2 py-1.5 text-[#181411] dark:text-white"
+                        >
+                          {GALLERY_PORTFOLIO_CATEGORIES.map((c) => (
+                            <option key={c} value={c}>
+                              {c}
+                            </option>
+                          ))}
+                        </select>
+                        <select
+                          value={entry.section}
+                          onChange={(e) =>
+                            setStagedQueue((prev) =>
+                              prev.map((s, i) =>
+                                i === idx
+                                  ? { ...s, section: e.target.value as GallerySectionPlacement }
+                                  : s
+                              )
+                            )
+                          }
+                          className="rounded-lg border border-[#EAD8C5] dark:border-[#2A2A2A] bg-white dark:bg-[#0A0A0A] px-2 py-1.5 text-[#181411] dark:text-white"
+                        >
+                          <option value="gallery">Gallery Page</option>
+                          <option value="field_operations">Fieldwork Section</option>
+                          <option value="both">Both Sections</option>
+                          <option value="media_library">Library Only</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-between gap-3 border-t border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-5 py-3.5">
+                <span className="text-xs text-[#6E5A49] dark:text-[#A1A1AA]">
+                  {batchProgress || `${stagedQueue.length} item${stagedQueue.length === 1 ? '' : 's'} ready`}
+                </span>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={busyUpload}
+                    onClick={clearStagedQueue}
+                    className="rounded-xl border border-[#EAD8C5] dark:border-[#2A2A2A] px-4 py-2 text-xs font-semibold text-[#181411] dark:text-white"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyUpload}
+                    onClick={() => void handlePublishStaged()}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[#181411] dark:bg-[#168BFF] px-5 py-2 text-xs font-bold text-white disabled:opacity-50"
+                  >
+                    {busyUpload && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                    Publish All
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* Metadata Editor Modal */}
       {editingItem &&
@@ -615,15 +1015,15 @@ export const MediaLibraryManager: React.FC = () => {
                     value={metaTitle}
                     onChange={(e) => setMetaTitle(e.target.value)}
                     required
-                    className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2"
+                    className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2 text-[#181411] dark:text-white"
                   />
                 </label>
                 <label className="space-y-1 sm:col-span-2">
-                  <span className="font-bold text-[#181411] dark:text-white">Alt Text (Accessibility &amp; SEO)</span>
+                  <span className="font-bold text-[#181411] dark:text-white">Alt Text</span>
                   <input
                     value={metaAlt}
                     onChange={(e) => setMetaAlt(e.target.value)}
-                    className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2"
+                    className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2 text-[#181411] dark:text-white"
                   />
                 </label>
                 <label className="space-y-1">
@@ -631,7 +1031,7 @@ export const MediaLibraryManager: React.FC = () => {
                   <select
                     value={metaCategory}
                     onChange={(e) => setMetaCategory(e.target.value as GalleryPortfolioCategory)}
-                    className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2"
+                    className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2 text-[#181411] dark:text-white"
                   >
                     {GALLERY_PORTFOLIO_CATEGORIES.map((c) => (
                       <option key={c} value={c}>
@@ -641,11 +1041,24 @@ export const MediaLibraryManager: React.FC = () => {
                   </select>
                 </label>
                 <label className="space-y-1">
+                  <span className="font-bold text-[#181411] dark:text-white">Placement</span>
+                  <select
+                    value={metaSection}
+                    onChange={(e) => setMetaSection(e.target.value as GallerySectionPlacement)}
+                    className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2 text-[#181411] dark:text-white"
+                  >
+                    <option value="gallery">Gallery Page</option>
+                    <option value="field_operations">Fieldwork Section</option>
+                    <option value="both">Both Sections</option>
+                    <option value="media_library">Library Only</option>
+                  </select>
+                </label>
+                <label className="space-y-1">
                   <span className="font-bold text-[#181411] dark:text-white">Focal Point</span>
                   <select
                     value={metaFocal}
                     onChange={(e) => setMetaFocal(e.target.value)}
-                    className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2"
+                    className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2 text-[#181411] dark:text-white"
                   >
                     {FOCAL_OPTIONS.map((f) => (
                       <option key={f.id} value={f.id}>
@@ -654,21 +1067,21 @@ export const MediaLibraryManager: React.FC = () => {
                     ))}
                   </select>
                 </label>
-                <label className="space-y-1 sm:col-span-2">
+                <label className="space-y-1">
                   <span className="font-bold text-[#181411] dark:text-white">Location</span>
                   <input
                     value={metaLocation}
                     onChange={(e) => setMetaLocation(e.target.value)}
-                    className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2"
+                    className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2 text-[#181411] dark:text-white"
                   />
                 </label>
                 <label className="space-y-1 sm:col-span-2">
-                  <span className="font-bold text-[#181411] dark:text-white">Caption</span>
+                  <span className="font-bold text-[#181411] dark:text-white">Description</span>
                   <textarea
                     rows={3}
                     value={metaCaption}
                     onChange={(e) => setMetaCaption(e.target.value)}
-                    className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2"
+                    className="w-full rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2 text-[#181411] dark:text-white"
                   />
                 </label>
               </div>
@@ -676,7 +1089,7 @@ export const MediaLibraryManager: React.FC = () => {
                 <button
                   type="button"
                   onClick={() => setEditingItem(null)}
-                  className="rounded-xl border border-[#EAD8C5] dark:border-[#242424] px-4 py-2 text-xs font-semibold"
+                  className="rounded-xl border border-[#EAD8C5] dark:border-[#242424] px-4 py-2 text-xs font-semibold text-[#181411] dark:text-white"
                 >
                   Cancel
                 </button>

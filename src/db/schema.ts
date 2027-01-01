@@ -936,6 +936,19 @@ export const equipmentModels = pgTable('equipment_models', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 });
 
+export const publicSurveyProjects = pgTable('public_survey_projects', {
+  id: serial('id').primaryKey(),
+  title: text('title').notNull(),
+  projectType: text('project_type').notNull().default('Boundary & Land Measurement'),
+  location: text('location').notNull().default(''),
+  description: text('description').notNull().default(''),
+  siteImagesJson: text('site_images_json').notNull().default('[]'),
+  published: boolean('published').notNull().default(true),
+  sortOrder: integer('sort_order').notNull().default(0),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+});
+
 export const galleryCategoriesRelations = relations(galleryCategories, ({ many }) => ({
   images: many(galleryImages),
 }));

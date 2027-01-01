@@ -200,7 +200,7 @@
     },
     "EquipmentItem": {
       "title": "EquipmentItem",
-      "description": "Surveying instrument record such as Trimble GPS R12i and Leica Total Station 16.",
+      "description": "Surveying instrument record such as Trimble GPS R12i and Leica Total Station 10.",
       "type": "object",
       "properties": {
         "name": { "type": "string", "maxLength": 120 },
@@ -565,7 +565,7 @@
     },
     "/equipment/{equipmentId}": {
       "schema": { "$ref": "#/entities/EquipmentItem" },
-      "description": "Survey instruments inventory (Trimble GPS R12i, Leica TS16, Auto Level)."
+      "description": "Survey instruments inventory (Trimble GPS R12i, Leica TS10, Auto Level)."
     },
     "/schedules/{scheduleId}": {
       "schema": { "$ref": "#/entities/ScheduleItem" },

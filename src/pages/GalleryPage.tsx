@@ -1,13 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Camera,
   ChevronLeft,
   ChevronRight,
   Compass,
+  Expand,
+  Film,
   Images,
-  Layers,
-  LayoutDashboard,
   LayoutGrid,
   Rows3,
   Video,
@@ -16,15 +15,18 @@ import { fetchPublicGalleryCached, subscribeGalleryCache } from '../lib/galleryC
 import {
   fetchPublishedFirestoreMedia,
   GALLERY_PORTFOLIO_CATEGORIES,
+  isVideoContentType,
   normalizeCategoryLabel,
   type FirebaseGalleryMediaItem,
   type GalleryPortfolioCategory,
 } from '../lib/galleryFirebase';
-import { FieldworkImageCard } from '../components/gallery/FieldworkImageCard';
 import {
   FullscreenImageViewer,
   type ViewerImageItem,
 } from '../components/gallery/FullscreenImageViewer';
+import { AdaptiveImage } from '../components/ui/AdaptiveImage';
+import { useAutoTranslate } from '../lib/autoTranslate';
+import { useT } from '../lib/i18n';
 import type { GalleryCategoryItem, GalleryImageItem } from '../types/platform';
 
 interface UnifiedGalleryItem {
@@ -37,23 +39,24 @@ interface UnifiedGalleryItem {
   date?: string;
   focalPosition?: string;
   featured?: boolean;
+  isVideo: boolean;
+  contentType?: string;
   sortOrder: number;
 }
 
-/**
- * Public Visitor Gallery — dynamically combines published records from Firebase
- * Cloud Storage / Firestore (`gallery_media`) and `/api/gallery/public`.
- * Strictly separates still photography from field videos and displays edge-to-edge images.
- */
+const PAGE_SIZE = 16;
+
 export const GalleryPage: React.FC = () => {
+  const t = useT();
   const [categories, setCategories] = useState<GalleryCategoryItem[]>([]);
   const [apiImages, setApiImages] = useState<GalleryImageItem[]>([]);
   const [fbImages, setFbImages] = useState<FirebaseGalleryMediaItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState<'All Work' | GalleryPortfolioCategory>('All Work');
-  const [viewMode, setViewMode] = useState<'editorial' | 'grid' | 'carousel'>('editorial');
-  const [mediaTab, setMediaTab] = useState<'images' | 'videos'>('images');
+  const [viewMode, setViewMode] = useState<'masonry' | 'carousel'>('masonry');
+  const [mediaTab, setMediaTab] = useState<'all' | 'images' | 'videos'>('all');
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   const stripRef = useRef<HTMLDivElement | null>(null);
 
@@ -61,7 +64,7 @@ export const GalleryPage: React.FC = () => {
     try {
       const [apiRes, fbRes] = await Promise.allSettled([
         fetchPublicGalleryCached(force, false),
-        fetchPublishedFirestoreMedia(),
+        fetchPublishedFirestoreMedia(force),
       ]);
       if (apiRes.status === 'fulfilled') {
         setCategories(apiRes.value.categories);
@@ -90,17 +93,17 @@ export const GalleryPage: React.FC = () => {
     };
   }, [loadGallery]);
 
-  const catMap = useMemo(
-    () => new Map(categories.map((c) => [c.id, c])),
-    [categories]
-  );
+  const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c])), [categories]);
 
-  const galleryImages = useMemo<UnifiedGalleryItem[]>(() => {
+  // STRICT: Only admin-uploaded Gallery media (exact sort order synced with Admin → Gallery)
+  const allMedia = useMemo<UnifiedGalleryItem[]>(() => {
     const merged: UnifiedGalleryItem[] = [];
     const seenUrls = new Set<string>();
 
-    for (const item of fbImages) {
-      if (!item.published || !item.downloadUrl) continue;
+    const sortedFb = [...fbImages].sort((a, b) => a.sortOrder - b.sortOrder);
+    for (const item of sortedFb) {
+      if (!item.published || item.archived || !item.downloadUrl) continue;
+      if (item.section !== 'gallery' && item.section !== 'both') continue;
       if (seenUrls.has(item.downloadUrl)) continue;
       seenUrls.add(item.downloadUrl);
       merged.push({
@@ -113,16 +116,23 @@ export const GalleryPage: React.FC = () => {
         date: item.dateOfWork || undefined,
         focalPosition: item.focalPosition || undefined,
         featured: Boolean(item.featured),
+        isVideo: isVideoContentType(item.contentType, item.downloadUrl),
+        contentType: item.contentType || undefined,
         sortOrder: item.sortOrder,
       });
     }
 
-    for (const img of apiImages) {
+    const sortedApi = [...apiImages].sort(
+      (a, b) =>
+        (typeof a.sortOrder === 'number' ? a.sortOrder : a.id) -
+        (typeof b.sortOrder === 'number' ? b.sortOrder : b.id)
+    );
+    for (const img of sortedApi) {
       const placements =
         img.assignedSections && img.assignedSections.length > 0
           ? img.assignedSections
           : ['gallery'];
-      if (!placements.includes('gallery') && !placements.includes('field_operations')) continue;
+      if (!placements.includes('gallery')) continue;
       if (!img.imageUrl || seenUrls.has(img.imageUrl)) continue;
       seenUrls.add(img.imageUrl);
       const rawCat = catMap.get(img.categoryId)?.title || img.surveyType || '';
@@ -135,394 +145,454 @@ export const GalleryPage: React.FC = () => {
         caption: img.caption || img.projectName || undefined,
         date: img.dateOfWork || undefined,
         focalPosition: img.focalPosition || undefined,
-        sortOrder: 500 + (typeof img.sortOrder === 'number' ? img.sortOrder : img.id),
+        isVideo: isVideoContentType(img.mimeType, img.imageUrl),
+        contentType: img.mimeType || undefined,
+        sortOrder: 10000 + (typeof img.sortOrder === 'number' ? img.sortOrder : img.id),
       });
     }
 
     return merged.sort((a, b) => a.sortOrder - b.sortOrder);
   }, [fbImages, apiImages, catMap]);
 
+  const galleryImages = useMemo(() => allMedia.filter((m) => !m.isVideo), [allMedia]);
+  const galleryVideos = useMemo(() => allMedia.filter((m) => m.isVideo), [allMedia]);
+
+  const filterTabs = useMemo<Array<'All Work' | GalleryPortfolioCategory>>(() => {
+    const source = mediaTab === 'videos' ? galleryVideos : mediaTab === 'images' ? galleryImages : allMedia;
+    const activeCats = GALLERY_PORTFOLIO_CATEGORIES.filter((cat) =>
+      source.some((m) => m.category === cat)
+    );
+    return activeCats.length > 1 ? ['All Work', ...activeCats] : ['All Work'];
+  }, [allMedia, galleryImages, galleryVideos, mediaTab]);
+
+  useEffect(() => {
+    if (selectedCategory !== 'All Work' && !filterTabs.includes(selectedCategory)) {
+      setSelectedCategory('All Work');
+    }
+  }, [filterTabs, selectedCategory]);
+
   const filteredImages = useMemo(() => {
     if (selectedCategory === 'All Work') return galleryImages;
     return galleryImages.filter((img) => img.category === selectedCategory);
   }, [galleryImages, selectedCategory]);
+
+  const filteredVideos = useMemo(() => {
+    if (selectedCategory === 'All Work') return galleryVideos;
+    return galleryVideos.filter((v) => v.category === selectedCategory);
+  }, [galleryVideos, selectedCategory]);
+
+  const shownImages = useMemo(
+    () => filteredImages.slice(0, visibleCount),
+    [filteredImages, visibleCount]
+  );
+
+  // Automatic translation for all dynamic gallery text
+  const textsToTranslate = useMemo(() => {
+    const arr: string[] = [];
+    allMedia.forEach((item) => {
+      arr.push(item.title, item.category);
+      if (item.caption) arr.push(item.caption);
+      if (item.location) arr.push(item.location);
+    });
+    return arr;
+  }, [allMedia]);
+  const tr = useAutoTranslate(textsToTranslate);
 
   const viewerItems = useMemo<ViewerImageItem[]>(
     () =>
       filteredImages.map((item) => ({
         id: item.id,
         url: item.url,
-        title: item.title,
-        category: item.category,
-        location: item.location,
+        title: tr(item.title),
+        category: tr(item.category),
+        location: item.location ? tr(item.location) : undefined,
         date: item.date,
-        caption: item.caption,
+        caption: item.caption ? tr(item.caption) : undefined,
       })),
-    [filteredImages]
+    [filteredImages, tr]
   );
 
-  const filterTabs: Array<'All Work' | GalleryPortfolioCategory> = [
-    'All Work',
-    ...GALLERY_PORTFOLIO_CATEGORIES,
-  ];
-
-  const scrollCarousel = (direction: -1 | 1) => {
+  const scrollCarousel = useCallback((direction: -1 | 1) => {
     const el = stripRef.current;
     if (!el) return;
-    const distance = Math.max(300, Math.round(el.clientWidth * 0.8));
+    const distance = Math.max(280, Math.round(el.clientWidth * 0.78));
     el.scrollBy({ left: direction * distance, behavior: 'smooth' });
+  }, []);
+
+  const renderEditorialPhotoCard = (
+    item: UnifiedGalleryItem,
+    idx: number,
+    isCarousel = false
+  ) => {
+    // Architectural masonry rhythm: alternate subtle aspect guidance before natural ratio loads
+    const initialAspect = idx % 5 === 0 ? '4 / 5' : idx % 3 === 0 ? '3 / 2' : '4 / 3';
+    return (
+      <figure
+        key={item.id}
+        role="button"
+        tabIndex={0}
+        onClick={() => setViewerIndex(idx)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            setViewerIndex(idx);
+          }
+        }}
+        onMouseMove={(e) => {
+          if (typeof window !== 'undefined' && window.matchMedia('(hover: none)').matches) return;
+          const r = e.currentTarget.getBoundingClientRect();
+          const px = (e.clientX - r.left) / r.width - 0.5;
+          const py = (e.clientY - r.top) / r.height - 0.5;
+          e.currentTarget.style.transform = `perspective(950px) rotateX(${(-py * 3.5).toFixed(2)}deg) rotateY(${(px * 3.5).toFixed(2)}deg) translateY(-3px)`;
+        }}
+        onMouseLeave={(e) => {
+          e.currentTarget.style.transform =
+            'perspective(950px) rotateX(0deg) rotateY(0deg) translateY(0px)';
+        }}
+        style={{
+          transition:
+            'transform 260ms cubic-bezier(0.16, 1, 0.3, 1), border-color 240ms ease, box-shadow 260ms ease',
+        }}
+        className={`group cursor-pointer overflow-hidden border border-[#E4D8C6] dark:border-[#1E2430] bg-white dark:bg-[#0B0F17] hover:border-[#B88435] dark:hover:border-[#38BDF8] shadow-[0_6px_24px_-14px_rgba(24,20,17,0.18)] hover:shadow-[0_18px_40px_-18px_rgba(24,20,17,0.34)] dark:hover:shadow-[0_18px_44px_-18px_rgba(14,165,233,0.22)] rounded-2xl ${
+          isCarousel
+            ? 'snap-start shrink-0 w-[82vw] sm:w-[300px] lg:w-[340px] flex flex-col'
+            : 'break-inside-avoid mb-5 inline-block w-full align-top'
+        }`}
+      >
+        <div className="relative overflow-hidden bg-[#F3EDE3] dark:bg-[#070A10]">
+          <AdaptiveImage
+            src={item.url}
+            alt={tr(item.title)}
+            initialAspect={isCarousel ? '4 / 3' : initialAspect}
+            minRatio={0.68}
+            maxRatio={2.05}
+            naturalFlow={!isCarousel}
+            maxHeightPx={isCarousel ? 280 : 480}
+            loading={idx < 8 ? 'eager' : 'lazy'}
+            imgClassName="transition-transform duration-500 ease-out group-hover:scale-[1.025]"
+          />
+          <span
+            aria-hidden="true"
+            className="absolute top-3 right-3 h-8 w-8 rounded-full bg-[#181411]/70 dark:bg-black/70 text-white border border-white/20 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-200 backdrop-blur-sm"
+          >
+            <Expand className="w-3.5 h-3.5" />
+          </span>
+        </div>
+
+        <figcaption className="px-4 py-3.5 border-t border-[#EEE4D5] dark:border-[#1A202D] space-y-1.5">
+          <div className="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#966B22] dark:text-[#38BDF8]">
+            <span className="truncate">
+              {tr(item.category)}
+              {item.location ? ` · ${tr(item.location)}` : ''}
+            </span>
+            {item.date && (
+              <span className="shrink-0 font-mono text-[10px] font-normal text-[#8E7763] dark:text-[#64748B]">
+                {item.date}
+              </span>
+            )}
+          </div>
+          <h3 className="font-display text-[15px] font-bold tracking-tight text-[#181411] dark:text-white leading-snug">
+            {tr(item.title)}
+          </h3>
+          {item.caption && (
+            <p className="text-xs text-[#64513F] dark:text-[#94A3B8] leading-relaxed line-clamp-2">
+              {tr(item.caption)}
+            </p>
+          )}
+        </figcaption>
+      </figure>
+    );
   };
 
+  const renderVideoCard = (vid: UnifiedGalleryItem) => (
+    <article
+      key={vid.id}
+      className="group overflow-hidden rounded-2xl border border-[#D8CBB8] dark:border-[#1F2736] bg-[#141210] dark:bg-[#070B12] text-white shadow-[0_14px_34px_-18px_rgba(0,0,0,0.55)] hover:border-[#C5923C] dark:hover:border-[#38BDF8] transition-colors flex flex-col"
+    >
+      <div className="relative aspect-video w-full bg-black flex items-center justify-center overflow-hidden">
+        <video
+          src={vid.url}
+          controls
+          preload="metadata"
+          playsInline
+          className="h-full w-full object-contain"
+        />
+      </div>
+      <div className="p-4 space-y-1.5 border-t border-white/10">
+        <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#E6B85C] dark:text-[#38BDF8] flex items-center gap-1.5">
+          <Film className="w-3 h-3 shrink-0" />
+          <span className="truncate">
+            {tr(vid.category)}
+            {vid.location ? ` · ${tr(vid.location)}` : ''}
+          </span>
+        </p>
+        <h3 className="font-display text-sm sm:text-[15px] font-bold leading-snug line-clamp-1">
+          {tr(vid.title)}
+        </h3>
+        {vid.caption && (
+          <p className="text-xs text-white/70 line-clamp-2 leading-relaxed">{tr(vid.caption)}</p>
+        )}
+      </div>
+    </article>
+  );
+
+  const showPhotos = mediaTab === 'all' || mediaTab === 'images';
+  const showVideos = mediaTab === 'all' || mediaTab === 'videos';
+  const hasAnyMedia = filteredImages.length > 0 || filteredVideos.length > 0;
+
   return (
-    <div className="min-h-screen bg-[#FFF9F2] dark:bg-[#000000] text-[#1C1612] dark:text-white transition-colors duration-200">
-      {/* Editorial Page Header */}
-      <section className="relative overflow-hidden border-b border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6]/70 dark:bg-[#050505] py-14 sm:py-16">
-        <div className="pointer-events-none absolute inset-0 bg-coord-grid opacity-30 dark:opacity-40" />
-        <div className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-4">
-          <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-widest text-[#8C6521] dark:text-[#38BDF8]">
-            <Camera className="w-3.5 h-3.5" />
-            <span>Explore Our Surveying Work</span>
+    <div className="min-h-screen bg-[#F9F6F0] dark:bg-[#05070C] text-[#181411] dark:text-white transition-colors duration-200">
+      <main className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-7">
+        {/* Clean Minimal Portfolio Toolbar — Zero introductory headings */}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E4D8C6] dark:border-[#1E2430] pb-4">
+          <div className="flex flex-wrap items-center gap-1.5" role="tablist" aria-label="Gallery media filter">
+            {(
+              [
+                { id: 'all' as const, label: t('gallery.all'), count: allMedia.length, icon: Compass },
+                { id: 'images' as const, label: t('gallery.photos'), count: galleryImages.length, icon: Images },
+                { id: 'videos' as const, label: t('gallery.videos'), count: galleryVideos.length, icon: Video },
+              ]
+            ).map((tab) => {
+              const Icon = tab.icon;
+              const active = mediaTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setMediaTab(tab.id);
+                    setVisibleCount(PAGE_SIZE);
+                  }}
+                  className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-bold transition-all whitespace-nowrap ${
+                    active
+                      ? 'border-[#181411] dark:border-[#0EA5E9] bg-[#181411] dark:bg-[#0EA5E9] text-white shadow-sm'
+                      : 'border-[#E4D8C6] dark:border-[#1E2430] bg-white dark:bg-[#0B0F17] text-[#3E3227] dark:text-zinc-300 hover:border-[#B88435] dark:hover:border-[#38BDF8]'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{tab.label}</span>
+                  <span className="tabular-nums opacity-70">{tab.count}</span>
+                </button>
+              );
+            })}
           </div>
 
-          <h1 className="font-display text-3xl sm:text-5xl font-bold tracking-tight text-[#181411] dark:text-white max-w-3xl">
-            Precision in Every Measurement. Confidence in Every Project.
-          </h1>
-
-          <p className="text-base sm:text-lg text-[#5B4B3D] dark:text-[#A1A1AA] max-w-2xl leading-relaxed">
-            Browse verified field photography across total station setups, DGPS/GNSS baselines, land demarcation, topographical surveys, equipment, and site operations.
-          </p>
-
-          <div className="pt-2 flex flex-wrap items-center gap-3">
-            <Link
-              to="/contact"
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#181411] hover:bg-[#2C241E] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-5 py-2.5 text-xs font-bold text-white shadow-sm transition-colors"
-            >
-              Request a Survey Quote
-            </Link>
-            <Link
-              to="/services"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] px-4 py-2.5 text-xs font-semibold text-[#181411] dark:text-white hover:border-[#C48A3A] dark:hover:border-[#0E7490] transition-colors"
-            >
-              <Layers className="w-3.5 h-3.5 text-[#8C6521] dark:text-[#38BDF8]" />
-              View Survey Services
-            </Link>
-          </div>
-
-          {/* Strict Separation: Image Gallery vs Video Gallery */}
-          <div className="pt-3 flex flex-wrap items-center gap-2" role="tablist" aria-label="Gallery media type">
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mediaTab === 'images'}
-              onClick={() => setMediaTab('images')}
-              className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-bold transition-colors ${
-                mediaTab === 'images'
-                  ? 'border-[#181411] dark:border-[#168BFF] bg-[#181411] dark:bg-[#168BFF] text-white shadow-sm'
-                  : 'border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-[#181411] dark:text-zinc-300 hover:border-[#C48A3A]'
-              }`}
-            >
-              <Images className="w-3.5 h-3.5" />
-              Image Gallery ({galleryImages.length})
-            </button>
-            <button
-              type="button"
-              role="tab"
-              aria-selected={mediaTab === 'videos'}
-              onClick={() => setMediaTab('videos')}
-              className={`inline-flex items-center gap-2 rounded-xl border px-4 py-2 text-xs font-bold transition-colors ${
-                mediaTab === 'videos'
-                  ? 'border-[#181411] dark:border-[#168BFF] bg-[#181411] dark:bg-[#168BFF] text-white shadow-sm'
-                  : 'border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-[#181411] dark:text-zinc-300 hover:border-[#C48A3A]'
-              }`}
-            >
-              <Video className="w-3.5 h-3.5" />
-              Video Gallery
-            </button>
-          </div>
-        </div>
-      </section>
-
-      {mediaTab === 'videos' ? (
-        <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-12">
-          <div className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-8 sm:p-12 text-center space-y-3 shadow-sm">
-            <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-[#FDF1E6] dark:bg-[#168BFF]/15 border border-[#EAD8C5] dark:border-[#168BFF]/30">
-              <Video className="w-6 h-6 text-[#8C6521] dark:text-[#38BDF8]" />
-            </span>
-            <h2 className="font-display text-lg font-bold text-[#181411] dark:text-white">
-              Field Video Gallery
-            </h2>
-            <p className="text-sm text-[#5B4B3D] dark:text-[#A1A1AA] max-w-xl mx-auto leading-relaxed">
-              Field videos are kept separate from still photographs so media never mixes in one view. Verified surveying videos uploaded by S.R. Associates will appear here with muted preview and full-screen player controls.
-            </p>
-            <div className="pt-2">
+          {showPhotos && filteredImages.length > 0 && (
+            <div className="inline-flex items-center rounded-xl border border-[#E4D8C6] dark:border-[#1E2430] bg-white dark:bg-[#0B0F17] p-0.5">
               <button
                 type="button"
-                onClick={() => setMediaTab('images')}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[#181411] dark:bg-[#168BFF] px-4 py-2 text-xs font-bold text-white"
+                onClick={() => setViewMode('masonry')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  viewMode === 'masonry'
+                    ? 'bg-[#181411] dark:bg-[#0EA5E9] text-white'
+                    : 'text-[#5B4B3D] dark:text-[#94A3B8]'
+                }`}
               >
-                <Images className="w-3.5 h-3.5" />
-                Browse Image Gallery
+                <LayoutGrid className="w-3.5 h-3.5" />
+                {t('gallery.grid')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('carousel')}
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                  viewMode === 'carousel'
+                    ? 'bg-[#181411] dark:bg-[#0EA5E9] text-white'
+                    : 'text-[#5B4B3D] dark:text-[#94A3B8]'
+                }`}
+              >
+                <Rows3 className="w-3.5 h-3.5" />
+                {t('gallery.carousel')}
               </button>
             </div>
-          </div>
-        </section>
-      ) : (
-        <main className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-10 sm:py-14 space-y-8">
-          {/* 7 Portfolio Category Filters & View Switcher */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#EAD8C5] dark:border-[#242424] pb-4">
-            <div
-              className="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0 no-scrollbar"
-              role="tablist"
-              aria-label="Filter gallery by survey category"
-            >
-              {filterTabs.map((tab) => {
-                const count =
-                  tab === 'All Work'
-                    ? galleryImages.length
-                    : galleryImages.filter((i) => i.category === tab).length;
-                const active = selectedCategory === tab;
-                return (
-                  <button
-                    key={tab}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    onClick={() => {
-                      setSelectedCategory(tab);
-                      setViewerIndex(null);
-                    }}
-                    className={`whitespace-nowrap px-3.5 py-2 text-xs font-semibold rounded-lg border transition-colors ${
-                      active
-                        ? 'border-[#181411] dark:border-[#168BFF] bg-[#181411] dark:bg-[#168BFF] text-white'
-                        : 'border-transparent text-[#5B4B3D] dark:text-[#A1A1AA] hover:text-[#181411] dark:hover:text-white hover:bg-[#F5EFE6] dark:hover:bg-[#111620]'
-                    }`}
-                  >
-                    {tab}
-                    {count > 0 && <span className="ml-1.5 opacity-75 tabular-nums">({count})</span>}
-                  </button>
-                );
-              })}
-            </div>
+          )}
+        </div>
 
-            <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
-              <div className="flex items-center gap-2 text-xs text-[#5B4B3D] dark:text-[#A1A1AA] tabular-nums">
-                <Images className="w-4 h-4 text-[#8C6521] dark:text-[#38BDF8]" />
-                <span>
-                  {filteredImages.length} {filteredImages.length === 1 ? 'Photograph' : 'Photographs'}
-                </span>
-              </div>
-
-              {filteredImages.length > 0 && (
-                <div className="inline-flex items-center rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-0.5">
-                  <button
-                    type="button"
-                    onClick={() => setViewMode('editorial')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                      viewMode === 'editorial'
-                        ? 'bg-[#181411] dark:bg-[#168BFF] text-white'
-                        : 'text-[#5B4B3D] dark:text-[#A1A1AA]'
-                    }`}
-                  >
-                    <LayoutDashboard className="w-3.5 h-3.5" />
-                    Editorial
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewMode('grid')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                      viewMode === 'grid'
-                        ? 'bg-[#181411] dark:bg-[#168BFF] text-white'
-                        : 'text-[#5B4B3D] dark:text-[#A1A1AA]'
-                    }`}
-                  >
-                    <LayoutGrid className="w-3.5 h-3.5" />
-                    Grid
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setViewMode('carousel')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${
-                      viewMode === 'carousel'
-                        ? 'bg-[#181411] dark:bg-[#168BFF] text-white'
-                        : 'text-[#5B4B3D] dark:text-[#A1A1AA]'
-                    }`}
-                  >
-                    <Rows3 className="w-3.5 h-3.5" />
-                    Carousel
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {loading ? (
-            <div className="flex flex-col items-center justify-center py-24 space-y-3">
-              <div className="h-8 w-8 rounded-full border-2 border-[#181411] dark:border-[#168BFF] border-t-transparent animate-spin" />
-              <p className="text-xs text-[#5B4B3D] dark:text-[#A1A1AA]">Loading gallery collection…</p>
-            </div>
-          ) : filteredImages.length === 0 ? (
-            <div className="relative rounded-3xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-center p-10 sm:p-16 space-y-5 max-w-2xl mx-auto shadow-sm">
-              <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-[#EAD8C5] dark:border-[#168BFF]/40 bg-[#FDF1E6] dark:bg-[#168BFF]/10 text-[#8C6521] dark:text-[#38BDF8]">
-                <Compass className="w-8 h-8" />
-              </div>
-
-              <div className="space-y-2">
-                <h2 className="font-display text-2xl font-bold tracking-tight text-[#181411] dark:text-white">
-                  {selectedCategory === 'All Work'
-                    ? 'Project Gallery'
-                    : `No ${selectedCategory} Photos Yet`}
-                </h2>
-                <p className="text-sm text-[#5B4B3D] dark:text-[#A1A1AA] max-w-md mx-auto leading-relaxed">
-                  Published surveying photographs uploaded by the S.R. Associates team will appear here automatically.
-                </p>
-              </div>
-
-              <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
-                {selectedCategory !== 'All Work' && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedCategory('All Work')}
-                    className="inline-flex items-center gap-2 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6] dark:bg-[#111111] px-5 py-2.5 text-xs font-semibold text-[#181411] dark:text-white"
-                  >
-                    View All Categories
-                  </button>
-                )}
-                <Link
-                  to="/services"
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#181411] hover:bg-[#2C241E] dark:bg-[#168BFF] dark:hover:bg-[#0E74E0] px-5 py-2.5 text-xs font-bold text-white transition-colors"
+        {/* Category Filter Strip (Only shown when > 1 category present) */}
+        {filterTabs.length > 1 && (
+          <div
+            className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar"
+            role="tablist"
+            aria-label="Filter gallery by category"
+          >
+            {filterTabs.map((tab) => {
+              const source =
+                mediaTab === 'videos' ? galleryVideos : mediaTab === 'images' ? galleryImages : allMedia;
+              const count = tab === 'All Work' ? source.length : source.filter((i) => i.category === tab).length;
+              const active = selectedCategory === tab;
+              return (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setSelectedCategory(tab);
+                    setViewerIndex(null);
+                    setVisibleCount(PAGE_SIZE);
+                  }}
+                  className={`whitespace-nowrap px-3.5 py-1.5 text-xs font-semibold rounded-lg border-b-2 transition-colors ${
+                    active
+                      ? 'border-[#B88435] dark:border-[#38BDF8] text-[#181411] dark:text-white'
+                      : 'border-transparent text-[#6A5746] dark:text-[#94A3B8] hover:text-[#181411] dark:hover:text-white'
+                  }`}
                 >
-                  Explore Services
-                </Link>
-                <Link
-                  to="/contact"
-                  className="inline-flex items-center gap-2 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6] dark:bg-[#111111] px-5 py-2.5 text-xs font-semibold text-[#181411] dark:text-white hover:border-[#C48A3A] dark:hover:border-[#0E7490] transition-colors"
-                >
-                  Contact Our Team
-                </Link>
-              </div>
-            </div>
-          ) : viewMode === 'editorial' ? (
-            <div className="space-y-6">
-              {filteredImages.length >= 3 ? (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-                  <div className="lg:col-span-7 min-h-[300px] sm:min-h-[420px]">
-                    <FieldworkImageCard
-                      item={filteredImages[0]}
-                      onOpen={() => setViewerIndex(0)}
-                      fitMode="cover"
-                      captionPosition="overlay"
-                      aspectClass="aspect-[4/3] lg:aspect-auto lg:h-full"
-                      featured
-                      enable3DTilt
-                      eager
-                    />
-                  </div>
-                  <div className="lg:col-span-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-5">
-                    {filteredImages.slice(1, 3).map((item, offset) => (
-                      <FieldworkImageCard
-                        key={item.id}
-                        item={item}
-                        onOpen={() => setViewerIndex(offset + 1)}
-                        fitMode="cover"
-                        captionPosition="overlay"
-                        aspectClass="aspect-[16/10]"
-                        enable3DTilt
-                        eager
-                      />
-                    ))}
-                  </div>
-                </div>
-              ) : null}
+                  {tab === 'All Work' ? t('common.all') : tr(tab)}{' '}
+                  <span className="opacity-60 tabular-nums text-[11px]">{count}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                {(filteredImages.length >= 3 ? filteredImages.slice(3) : filteredImages).map(
-                  (item, offset) => {
-                    const realIdx = filteredImages.length >= 3 ? offset + 3 : offset;
-                    const isWideFeature = offset % 5 === 0 && filteredImages.length > 6;
-                    return (
-                      <div
-                        key={item.id}
-                        className={isWideFeature ? 'sm:col-span-2 lg:col-span-2' : ''}
-                      >
-                        <FieldworkImageCard
-                          item={item}
-                          onOpen={() => setViewerIndex(realIdx)}
-                          fitMode="cover"
-                          captionPosition="overlay"
-                          aspectClass={isWideFeature ? 'aspect-[16/9]' : 'aspect-[4/3]'}
-                          enable3DTilt
-                          eager={realIdx < 6}
-                        />
-                      </div>
-                    );
-                  }
-                )}
+        {loading ? (
+          <div className="columns-1 sm:columns-2 lg:columns-3 xl:columns-4 gap-5">
+            {[220, 290, 195, 250, 240, 180, 280, 220].map((h, i) => (
+              <div
+                key={i}
+                className="break-inside-avoid mb-5 rounded-2xl border border-[#E4D8C6] dark:border-[#1E2430] bg-white dark:bg-[#0B0F17] overflow-hidden"
+              >
+                <div
+                  className="bg-[#EFE6D8]/70 dark:bg-[#141A26] animate-pulse"
+                  style={{ height: `${h}px` }}
+                />
+                <div className="p-4 space-y-2">
+                  <div className="h-2.5 w-20 rounded bg-[#EFE6D8] dark:bg-[#1E2430]" />
+                  <div className="h-4 w-3/4 rounded bg-[#EFE6D8] dark:bg-[#1E2430]" />
+                </div>
               </div>
+            ))}
+          </div>
+        ) : !hasAnyMedia ? (
+          <div className="rounded-3xl border border-[#E4D8C6] dark:border-[#1E2430] bg-white dark:bg-[#0B0F17] text-center p-10 sm:p-16 space-y-5 max-w-2xl mx-auto shadow-sm">
+            <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl border border-[#E4D8C6] dark:border-[#0EA5E9]/40 bg-[#F3EDE3] dark:bg-[#0EA5E9]/10 text-[#966B22] dark:text-[#38BDF8]">
+              {mediaTab === 'videos' ? <Video className="w-8 h-8" /> : <Compass className="w-8 h-8" />}
             </div>
-          ) : viewMode === 'carousel' ? (
-            <div className="relative">
-              {filteredImages.length > 1 && (
+            <div className="space-y-2">
+              <h2 className="font-display text-2xl font-bold tracking-tight text-[#181411] dark:text-white">
+                {mediaTab === 'videos' ? t('gallery.noVideosTitle') : t('gallery.emptyTitle')}
+              </h2>
+              <p className="text-sm text-[#6A5746] dark:text-[#94A3B8] max-w-md mx-auto leading-relaxed">
+                {mediaTab === 'videos' ? t('gallery.noVideosDesc') : t('gallery.emptyDesc')}
+              </p>
+            </div>
+            <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+              {mediaTab === 'videos' && galleryImages.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setMediaTab('images')}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#181411] dark:bg-[#0EA5E9] px-5 py-2.5 text-xs font-bold text-white"
+                >
+                  <Images className="w-3.5 h-3.5" />
+                  {t('gallery.browsePhotos')}
+                </button>
+              ) : (
                 <>
-                  <button
-                    type="button"
-                    onClick={() => scrollCarousel(-1)}
-                    aria-label="Scroll previous"
-                    className="hidden sm:inline-flex absolute -left-3 top-1/2 -translate-y-1/2 z-10 h-10 w-10 items-center justify-center rounded-full border border-[#EAD8C5] dark:border-[#242424] bg-white/95 dark:bg-[#0A0A0A]/95 text-[#181411] dark:text-white shadow-md hover:border-[#C48A3A] dark:hover:border-[#0E7490]"
+                  <Link
+                    to="/projects"
+                    className="inline-flex items-center gap-2 rounded-xl bg-[#181411] dark:bg-[#0EA5E9] px-5 py-2.5 text-xs font-bold text-white"
                   >
-                    <ChevronLeft className="w-5 h-5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => scrollCarousel(1)}
-                    aria-label="Scroll next"
-                    className="hidden sm:inline-flex absolute -right-3 top-1/2 -translate-y-1/2 z-10 h-10 w-10 items-center justify-center rounded-full border border-[#EAD8C5] dark:border-[#242424] bg-white/95 dark:bg-[#0A0A0A]/95 text-[#181411] dark:text-white shadow-md hover:border-[#C48A3A] dark:hover:border-[#0E7490]"
+                    {t('nav.projects')}
+                  </Link>
+                  <Link
+                    to="/contact"
+                    className="inline-flex items-center gap-2 rounded-xl border border-[#E4D8C6] dark:border-[#1E2430] bg-[#F9F6F0] dark:bg-[#111827] px-5 py-2.5 text-xs font-semibold text-[#181411] dark:text-white"
                   >
-                    <ChevronRight className="w-5 h-5" />
-                  </button>
+                    {t('nav.contact')}
+                  </Link>
                 </>
               )}
-
-              <div
-                ref={stripRef}
-                data-no-swipe="true"
-                className="flex gap-5 overflow-x-auto snap-x snap-mandatory scroll-smooth no-scrollbar pb-2"
-              >
-                {filteredImages.map((item, idx) => (
-                  <div
-                    key={item.id}
-                    className="snap-start shrink-0 w-[85vw] sm:w-[340px] lg:w-[380px]"
-                  >
-                    <FieldworkImageCard
-                      item={item}
-                      onOpen={() => setViewerIndex(idx)}
-                      fitMode="contain"
-                      captionPosition="overlay"
-                      aspectClass="aspect-[4/3]"
-                      enable3DTilt
-                      eager={idx < 3}
-                    />
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-12">
+            {/* Photographs — Asymmetric Editorial Masonry Portfolio */}
+            {showPhotos && filteredImages.length > 0 && (
+              <section aria-label={t('gallery.photos')} className="space-y-5">
+                {mediaTab === 'all' && filteredVideos.length > 0 && (
+                  <div className="flex items-baseline justify-between border-b border-[#E4D8C6]/70 dark:border-[#1E2430] pb-2">
+                    <h2 className="font-display text-sm font-bold uppercase tracking-[0.18em] text-[#5B4B3D] dark:text-[#94A3B8] inline-flex items-center gap-2">
+                      <Images className="w-4 h-4 text-[#B88435] dark:text-[#38BDF8]" />
+                      {t('gallery.photos')}
+                    </h2>
+                    <span className="text-xs font-mono text-[#8E7763] dark:text-[#64748B]">
+                      {filteredImages.length}
+                    </span>
                   </div>
-                ))}
-              </div>
-            </div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-              {filteredImages.map((item, idx) => (
-                <FieldworkImageCard
-                  key={item.id}
-                  item={item}
-                  onOpen={() => setViewerIndex(idx)}
-                  fitMode="cover"
-                  captionPosition="below"
-                  aspectClass="aspect-[4/3]"
-                  enable3DTilt
-                  eager={idx < 6}
-                />
-              ))}
-            </div>
-          )}
-        </main>
-      )}
+                )}
+
+                {viewMode === 'carousel' ? (
+                  <div className="relative">
+                    {filteredImages.length > 1 && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => scrollCarousel(-1)}
+                          aria-label="Scroll previous"
+                          className="hidden sm:inline-flex absolute -left-3 top-1/2 -translate-y-1/2 z-10 h-10 w-10 items-center justify-center rounded-full border border-[#E4D8C6] dark:border-[#1E2430] bg-white/95 dark:bg-[#0B0F17]/95 text-[#181411] dark:text-white shadow-md"
+                        >
+                          <ChevronLeft className="w-5 h-5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => scrollCarousel(1)}
+                          aria-label="Scroll next"
+                          className="hidden sm:inline-flex absolute -right-3 top-1/2 -translate-y-1/2 z-10 h-10 w-10 items-center justify-center rounded-full border border-[#E4D8C6] dark:border-[#1E2430] bg-white/95 dark:bg-[#0B0F17]/95 text-[#181411] dark:text-white shadow-md"
+                        >
+                          <ChevronRight className="w-5 h-5" />
+                        </button>
+                      </>
+                    )}
+                    <div
+                      ref={stripRef}
+                      data-no-swipe="true"
+                      className="flex gap-5 overflow-x-auto snap-x snap-mandatory scroll-smooth no-scrollbar pb-2 items-start"
+                    >
+                      {filteredImages.map((item, idx) => renderEditorialPhotoCard(item, idx, true))}
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    <div className="columns-1 sm:columns-2 lg:columns-3 xl:columns-4 gap-5">
+                      {shownImages.map((item, idx) => renderEditorialPhotoCard(item, idx, false))}
+                    </div>
+                    {filteredImages.length > visibleCount && (
+                      <div className="flex justify-center pt-2">
+                        <button
+                          type="button"
+                          onClick={() => setVisibleCount((prev) => prev + PAGE_SIZE)}
+                          className="rounded-xl bg-[#181411] dark:bg-[#0EA5E9] px-7 py-2.5 text-xs font-bold text-white hover:opacity-90"
+                        >
+                          {t('common.loadMore')}
+                        </button>
+                      </div>
+                    )}
+                  </>
+                )}
+              </section>
+            )}
+
+            {/* Field Videos — Visually Distinct Cinema Strip */}
+            {showVideos && filteredVideos.length > 0 && (
+              <section aria-label={t('gallery.videos')} className="space-y-5">
+                <div className="flex items-baseline justify-between border-b border-[#E4D8C6]/70 dark:border-[#1E2430] pb-2">
+                  <h2 className="font-display text-sm font-bold uppercase tracking-[0.18em] text-[#5B4B3D] dark:text-[#94A3B8] inline-flex items-center gap-2">
+                    <Video className="w-4 h-4 text-[#B88435] dark:text-[#38BDF8]" />
+                    {t('gallery.videos')}
+                  </h2>
+                  <span className="text-xs font-mono text-[#8E7763] dark:text-[#64748B]">
+                    {filteredVideos.length}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {filteredVideos.map(renderVideoCard)}
+                </div>
+              </section>
+            )}
+          </div>
+        )}
+      </main>
 
       <FullscreenImageViewer
         items={viewerItems}

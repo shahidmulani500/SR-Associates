@@ -89,19 +89,31 @@ export interface UploadControlAssetOutput {
   source: 'firebase' | 'server_fallback';
 }
 
+export function isVideoFile(file: File): boolean {
+  const mime = (file.type || '').toLowerCase();
+  if (mime.startsWith('video/')) return true;
+  return /\.(mp4|webm|mov)$/i.test(file.name);
+}
+
 export async function uploadAndRegisterMediaAsset(
   input: UploadControlAssetInput
 ): Promise<UploadControlAssetOutput> {
   const mediaId = `media_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const isVideo = isVideoFile(input.file);
+  const resolvedCategory: MediaCategory = isVideo ? 'videos' : input.storageCategory;
+  const resolvedContentType =
+    input.file.type ||
+    (isVideo ? (input.file.name.toLowerCase().endsWith('.webm') ? 'video/webm' : 'video/mp4') : 'image/jpeg');
+
   if (isFirebaseStorageConfigured()) {
     try {
       const uploaded = await uploadMediaToFirebaseStorage({
-        category: input.storageCategory,
+        category: resolvedCategory,
         file: input.file,
         onProgress: input.onProgress,
       });
       await createGalleryMediaDoc(mediaId, {
-        title: input.title.trim() || 'Survey Asset',
+        title: input.title.trim() || (isVideo ? 'Survey Video' : 'Survey Asset'),
         caption: (input.caption || '').trim(),
         altText: (input.altText || input.title || 'Survey Asset').trim(),
         focalPosition: input.focalPosition || 'center',
@@ -130,37 +142,65 @@ export async function uploadAndRegisterMediaAsset(
   }
 
   // Fallback to Cloud SQL upload endpoint so admin workflows never dead-end
+  if (input.file.size > 20 * 1024 * 1024) {
+    throw new Error('File exceeds 20 MB fallback limit. Enable Firebase Storage for larger video uploads.');
+  }
   const buf = await input.file.arrayBuffer();
   const bytes = new Uint8Array(buf);
   let binary = '';
-  for (let i = 0; i < bytes.byteLength; i += 1) {
-    binary += String.fromCharCode(bytes[i]);
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.byteLength; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
   }
   const base64 = btoa(binary);
-  const res = await apiFetch<{ image?: { imageUrl?: string } }>('/api/admin/gallery/upload', {
-    method: 'POST',
-    body: JSON.stringify({
-      projectTitle: input.title.trim() || 'Survey Asset',
-      projectName: input.title.trim() || 'Survey Asset',
-      location: input.location || 'Pune, Maharashtra',
-      caption: input.caption || '',
-      surveyType: input.portfolioCategory,
-      sortOrder: input.sortOrder ?? 100,
-      imageBase64: base64,
-      mimeType: input.file.type || 'image/jpeg',
-      status: input.published === false ? 'draft' : 'published',
-      assignedSections:
-        input.section === 'field_operations'
-          ? ['field_operations']
-          : input.section === 'both'
-          ? ['gallery', 'field_operations']
-          : ['gallery'],
-    }),
-  });
+  const res = await apiFetch<{ image?: { imageUrl?: string; mimeType?: string; sizeBytes?: number } }>(
+    '/api/admin/gallery/upload',
+    {
+      method: 'POST',
+      body: JSON.stringify({
+        projectTitle: input.title.trim() || (isVideo ? 'Survey Video' : 'Survey Asset'),
+        projectName: input.title.trim() || (isVideo ? 'Survey Video' : 'Survey Asset'),
+        location: input.location || 'Pune, Maharashtra',
+        caption: input.caption || '',
+        surveyType: input.portfolioCategory,
+        sortOrder: input.sortOrder ?? 100,
+        imageBase64: base64,
+        mimeType: resolvedContentType,
+        status: input.published === false ? 'draft' : 'published',
+        assignedSections:
+          input.section === 'field_operations'
+            ? ['field_operations']
+            : input.section === 'both'
+            ? ['gallery', 'field_operations']
+            : ['gallery'],
+      }),
+    }
+  );
   const url = res.image?.imageUrl;
   if (!url) {
-    throw new Error('Image upload did not return a valid asset URL.');
+    throw new Error('Media upload did not return a valid asset URL.');
   }
+
+  // Best-effort sync of the short persistent URL to Firestore so Media Library displays it immediately
+  await createGalleryMediaDoc(mediaId, {
+    title: input.title.trim() || (isVideo ? 'Survey Video' : 'Survey Asset'),
+    caption: (input.caption || '').trim(),
+    altText: (input.altText || input.title || 'Survey Asset').trim(),
+    focalPosition: input.focalPosition || 'center',
+    category: input.portfolioCategory,
+    section: input.section,
+    location: (input.location || 'Pune, Maharashtra').trim(),
+    dateOfWork: input.dateOfWork || new Date().toISOString().slice(0, 10),
+    downloadUrl: url,
+    storagePath: '',
+    contentType: res.image?.mimeType || resolvedContentType,
+    sizeBytes: res.image?.sizeBytes || input.file.size,
+    sortOrder: input.sortOrder ?? 100,
+    published: input.published ?? true,
+    featured: Boolean(input.featured),
+    archived: false,
+  }).catch(() => undefined);
+
   return {
     url,
     storagePath: '',

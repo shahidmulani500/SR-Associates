@@ -357,7 +357,7 @@ export const AGENT_METADATA: Record<
   gis_analysis: {
     label: 'GIS Analysis Agent',
     shortLabel: 'GIS',
-    description: 'Reviews GeoJSON/KML/CSV layers, GPS coordinates & Trimble R12i / Leica TS16 notes.',
+    description: 'Reviews GeoJSON/KML/CSV layers, GPS coordinates & Trimble R12i / Leica TS10 notes.',
     color: '#00C8FF',
   },
   document: {

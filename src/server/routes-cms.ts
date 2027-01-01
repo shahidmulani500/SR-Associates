@@ -54,7 +54,7 @@ export const DEFAULT_CMS_SITE_CONFIG: CmsSiteConfigPayload = {
   heroEyebrow: 'GANESH PETH, PUNE · MAHARASHTRA · PRIVATE LAND SURVEYORS',
   heroHeadline: 'Precision Land Surveying. From Field to Verified Drawing.',
   heroSubheadline:
-    'Boundary demarcation, contour mapping, layout marking, road & canal levelling, and GIS deliverables executed with Trimble GPS R12i GNSS/RTK and Leica Total Station 16.',
+    'Boundary demarcation, contour mapping, layout marking, road & canal levelling, and GIS deliverables executed with Trimble GPS R12i GNSS/RTK and Leica Total Station 10.',
   heroPrimaryCta: 'Get a Free Quote',
   heroSecondaryCta: 'Explore Our Work',
   heroMetaNote:
@@ -188,7 +188,7 @@ const SEED_PROCESS_STEPS = [
     subtitle: 'Reconnaissance & Control Network Setup',
     caption: 'Identify stable control benchmarks, sky visibility for GNSS/RTK, and prism sightlines.',
     detail:
-      'Field surveyors inspect site terrain, boundary witnesses, and vegetation density to select between Trimble GPS R12i GNSS/RTK base-rover control and Leica Total Station 16 traversing.',
+      'Field surveyors inspect site terrain, boundary witnesses, and vegetation density to select between Trimble GPS R12i GNSS/RTK base-rover control and Leica Total Station 10 traversing.',
     imageUrl: '/images/step-2-setup.jpg',
     sortOrder: 2,
   },
@@ -294,7 +294,7 @@ const SEED_SECTIONS = [
     slug: 'fleet-office',
     eyebrow: 'FIELD FLEET & DIRECT SUPPORT',
     title: 'Calibrated Instruments & Daund Field Crew',
-    subtitle: 'Trimble GPS R12i, Leica Total Station 16, Digital Auto Level, and direct engineering consultation.',
+    subtitle: 'Trimble GPS R12i, Leica Total Station 10, Digital Auto Level, and direct engineering consultation.',
     body: '',
     sectionType: 'contact',
     navLabel: 'Office',
@@ -484,19 +484,23 @@ function parseConfigJson(raw?: string | null): CmsSiteConfigPayload {
 function validateUploadedImageBuffer(
   base64Input: string,
   declaredMime?: string
-): { ok: true; buffer: Buffer; mimeType: 'image/jpeg' | 'image/png' | 'image/webp' } | { ok: false; error: string } {
+): {
+  ok: true;
+  buffer: Buffer;
+  mimeType: 'image/jpeg' | 'image/png' | 'image/webp' | 'video/mp4' | 'video/webm' | 'video/quicktime';
+} | { ok: false; error: string } {
   const cleanB64 = base64Input.replace(/^data:[^;]+;base64,/, '').trim();
   if (!cleanB64) {
-    return { ok: false, error: 'Empty image payload.' };
+    return { ok: false, error: 'Empty media payload.' };
   }
   let buf: Buffer;
   try {
     buf = Buffer.from(cleanB64, 'base64');
   } catch {
-    return { ok: false, error: 'Invalid base64 image encoding.' };
+    return { ok: false, error: 'Invalid base64 media encoding.' };
   }
-  if (buf.length < 16 || buf.length > 8 * 1024 * 1024) {
-    return { ok: false, error: 'Image size must be between 16 bytes and 8 MB.' };
+  if (buf.length < 16) {
+    return { ok: false, error: 'Uploaded file is too small or empty.' };
   }
 
   const isJpeg = buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
@@ -506,14 +510,36 @@ function validateUploadedImageBuffer(
   const isWebp =
     buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
     buf.subarray(8, 12).toString('ascii') === 'WEBP';
+  const hasFtyp = buf.length >= 12 && buf.subarray(4, 8).toString('ascii') === 'ftyp';
+  const ftypBrand = hasFtyp ? buf.subarray(8, 12).toString('ascii') : '';
+  const isMov = hasFtyp && ftypBrand.toLowerCase().startsWith('qt');
+  const isMp4 = hasFtyp && !isMov;
+  const isWebm =
+    buf[0] === 0x1a && buf[1] === 0x45 && buf[2] === 0xdf && buf[3] === 0xa3;
 
-  if (isJpeg) return { ok: true, buffer: buf, mimeType: 'image/jpeg' };
-  if (isPng) return { ok: true, buffer: buf, mimeType: 'image/png' };
-  if (isWebp) return { ok: true, buffer: buf, mimeType: 'image/webp' };
+  if (isJpeg || isPng || isWebp) {
+    if (buf.length > 8 * 1024 * 1024) {
+      return { ok: false, error: 'Image size must be 8 MB or smaller.' };
+    }
+    if (isJpeg) return { ok: true, buffer: buf, mimeType: 'image/jpeg' };
+    if (isPng) return { ok: true, buffer: buf, mimeType: 'image/png' };
+    return { ok: true, buffer: buf, mimeType: 'image/webp' };
+  }
+
+  if (isMp4 || isWebm || isMov) {
+    if (buf.length > 24 * 1024 * 1024) {
+      return { ok: false, error: 'Video size must be 24 MB or smaller.' };
+    }
+    return {
+      ok: true,
+      buffer: buf,
+      mimeType: isMov ? 'video/quicktime' : isMp4 ? 'video/mp4' : 'video/webm',
+    };
+  }
 
   return {
     ok: false,
-    error: `Unsupported or unrecognized file signature (${declaredMime || 'unknown'}). Upload valid JPG, PNG, or WebP images only.`,
+    error: `Unsupported or unrecognized file signature (${declaredMime || 'unknown'}). Upload valid JPG, PNG, WebP, MP4, WEBM, or MOV files only.`,
   };
 }
 
@@ -696,7 +722,7 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
           sizeBytes: img.sizeBytes,
           width: img.width,
           height: img.height,
-          imageUrl: img.hasBinary ? `/api/media/gallery/${img.id}` : img.imageUrl || '/assets/aistudio/image_3_c3acd1b2.png',
+          imageUrl: img.hasBinary ? `/api/media/gallery/${img.id}` : img.imageUrl || '/assets/aistudio/image_3_c3acd1b2.webp',
           isCover: img.isCover,
           isDemo: img.isDemo,
           visible: img.visible,
@@ -792,11 +818,29 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
       const etag = `"gal-${id}-${crypto.createHash('sha1').update(buf).digest('hex').slice(0, 16)}"`;
       res.setHeader('ETag', etag);
       res.setHeader('Cache-Control', 'public, max-age=604800, stale-while-revalidate=86400');
-      if (req.headers['if-none-match'] === etag) {
+      res.setHeader('Accept-Ranges', 'bytes');
+      const contentType = item.mimeType || 'image/webp';
+      res.setHeader('Content-Type', contentType);
+      if (req.headers['if-none-match'] === etag && !req.headers.range) {
         res.status(304).end();
         return;
       }
-      res.setHeader('Content-Type', item.mimeType || 'image/webp');
+      const rangeHeader = req.headers.range;
+      if (typeof rangeHeader === 'string' && rangeHeader.startsWith('bytes=')) {
+        const [startStr, endStr] = rangeHeader.replace('bytes=', '').split('-');
+        const start = Number.parseInt(startStr, 10);
+        const end = endStr ? Number.parseInt(endStr, 10) : buf.length - 1;
+        if (Number.isFinite(start) && start >= 0 && start < buf.length) {
+          const safeEnd = Number.isFinite(end) ? Math.min(end, buf.length - 1) : buf.length - 1;
+          const chunk = buf.subarray(start, safeEnd + 1);
+          res.status(206);
+          res.setHeader('Content-Range', `bytes ${start}-${safeEnd}/${buf.length}`);
+          res.setHeader('Content-Length', String(chunk.length));
+          res.send(chunk);
+          return;
+        }
+      }
+      res.setHeader('Content-Length', String(buf.length));
       res.send(buf);
     } catch {
       res.status(500).end();
@@ -930,7 +974,7 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
           ...img,
           hasBinary: undefined,
           assignedSections: parseAssignedSections(img.assignedSections),
-          imageUrl: img.hasBinary ? `/api/media/gallery/${img.id}` : img.imageUrl || '/assets/aistudio/image_3_c3acd1b2.png',
+          imageUrl: img.hasBinary ? `/api/media/gallery/${img.id}` : img.imageUrl || '/assets/aistudio/image_3_c3acd1b2.webp',
         })),
         processSteps: steps.map((s) => ({
           ...s,
@@ -1284,11 +1328,29 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
         status?: 'draft' | 'published';
       };
 
-      const categoryId = Number(b.categoryId);
-      const projectTitle = String(b.projectTitle || '').trim().slice(0, 140);
-      if (!Number.isFinite(categoryId) || !projectTitle || !b.imageBase64) {
-        res.status(400).json({ error: 'categoryId, projectTitle, and imageBase64 are required.' });
+      let categoryId = Number(b.categoryId);
+      const projectTitle = String(b.projectTitle || '').trim().slice(0, 140) || 'Field Media';
+      if (!b.imageBase64) {
+        res.status(400).json({ error: 'imageBase64 is required.' });
         return;
+      }
+      if (!Number.isFinite(categoryId) || categoryId <= 0) {
+        const firstCat = await db.select({ id: galleryCategories.id }).from(galleryCategories).limit(1);
+        if (firstCat.length > 0) {
+          categoryId = firstCat[0].id;
+        } else {
+          const createdCat = await db
+            .insert(galleryCategories)
+            .values({
+              slug: 'general-gallery',
+              name: 'General Gallery',
+              description: 'Company field photography and videos.',
+              visible: true,
+              sortOrder: 1,
+            })
+            .returning({ id: galleryCategories.id });
+          categoryId = createdCat[0].id;
+        }
       }
 
       const validation = validateUploadedImageBuffer(b.imageBase64, b.mimeType);
@@ -2143,6 +2205,294 @@ export function registerCmsRoutes(app: Express, checkRateLimit: RequestHandler) 
     } catch (err) {
       console.error('Serve 3D model error:', err);
       res.status(500).json({ error: 'Failed to retrieve 3D model.' });
+    }
+  });
+
+  // -------------------------------------------------------------------------
+  // Public & Admin Survey Projects Portfolio (independent from Gallery)
+  // -------------------------------------------------------------------------
+  interface PublicProjectRow {
+    id: number;
+    title: string;
+    project_type: string;
+    location: string;
+    description: string;
+    site_images_json: string;
+    published: boolean;
+    sort_order: number;
+    created_at: string;
+    updated_at: string;
+  }
+
+  const sanitizeProjectMediaList = (raw: unknown) => {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((item): item is { url: string; caption?: string; storagePath?: string } =>
+        Boolean(item && typeof (item as { url?: unknown }).url === 'string')
+      )
+      .map((item) => ({
+        url: String(item.url).trim(),
+        caption: typeof item.caption === 'string' ? item.caption.trim().slice(0, 240) : '',
+        ...(typeof item.storagePath === 'string' && item.storagePath.trim()
+          ? { storagePath: item.storagePath.trim() }
+          : {}),
+      }))
+      .filter((item) => item.url.length > 0 && !item.url.startsWith('data:'));
+  };
+
+  const normalizeProjectStatus = (raw: unknown): 'Completed' | 'Ongoing' | 'Planned' => {
+    const s = String(raw || '').trim().toLowerCase();
+    if (s === 'ongoing' || s === 'in progress') return 'Ongoing';
+    if (s === 'planned' || s === 'upcoming') return 'Planned';
+    return 'Completed';
+  };
+
+  const parseProjectPayloadEnvelope = (rawJson: string | null | undefined) => {
+    let siteImages: Array<{ url: string; caption?: string; storagePath?: string }> = [];
+    let videos: Array<{ url: string; caption?: string; storagePath?: string }> = [];
+    let projectDate = '';
+    let status: 'Completed' | 'Ongoing' | 'Planned' = 'Completed';
+    let technicalDetails = '';
+    try {
+      const parsed = JSON.parse(rawJson || '[]') as unknown;
+      if (Array.isArray(parsed)) {
+        siteImages = sanitizeProjectMediaList(parsed);
+      } else if (parsed && typeof parsed === 'object') {
+        const obj = parsed as Record<string, unknown>;
+        siteImages = sanitizeProjectMediaList(obj.images);
+        videos = sanitizeProjectMediaList(obj.videos);
+        const meta = (obj.meta && typeof obj.meta === 'object' ? obj.meta : {}) as Record<string, unknown>;
+        projectDate = typeof meta.projectDate === 'string' ? meta.projectDate.trim().slice(0, 60) : '';
+        status = normalizeProjectStatus(meta.status);
+        technicalDetails =
+          typeof meta.technicalDetails === 'string' ? meta.technicalDetails.trim().slice(0, 1200) : '';
+      }
+    } catch {
+      siteImages = [];
+    }
+    return { siteImages, videos, projectDate, status, technicalDetails };
+  };
+
+  const normalizeProjectRow = (row: PublicProjectRow) => {
+    const env = parseProjectPayloadEnvelope(row.site_images_json);
+    return {
+      id: Number(row.id),
+      title: String(row.title || ''),
+      projectType: String(row.project_type || 'Boundary Measurement'),
+      location: String(row.location || ''),
+      description: String(row.description || ''),
+      siteImages: env.siteImages,
+      videos: env.videos,
+      projectDate: env.projectDate,
+      status: env.status,
+      technicalDetails: env.technicalDetails,
+      published: Boolean(row.published),
+      sortOrder: Number(row.sort_order || 0),
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+    };
+  };
+
+  const encodeProjectPayloadEnvelope = (env: {
+    siteImages: Array<{ url: string; caption?: string; storagePath?: string }>;
+    videos: Array<{ url: string; caption?: string; storagePath?: string }>;
+    projectDate: string;
+    status: 'Completed' | 'Ongoing' | 'Planned';
+    technicalDetails: string;
+  }) => {
+    const hasMeta =
+      env.videos.length > 0 ||
+      Boolean(env.projectDate) ||
+      env.status !== 'Completed' ||
+      Boolean(env.technicalDetails);
+    if (!hasMeta) {
+      return JSON.stringify(env.siteImages);
+    }
+    return JSON.stringify({
+      images: env.siteImages,
+      videos: env.videos,
+      meta: {
+        projectDate: env.projectDate,
+        status: env.status,
+        technicalDetails: env.technicalDetails,
+      },
+    });
+  };
+
+  app.get('/api/public/survey-projects', async (_req: Request, res: Response) => {
+    try {
+      const { ensureOperationalSchema } = await import('../db/ensureSchema.ts');
+      await ensureOperationalSchema();
+      const result = await db.execute(sql`
+        SELECT id, title, project_type, location, description, site_images_json, published, sort_order, created_at, updated_at
+        FROM public_survey_projects
+        WHERE published = true
+        ORDER BY sort_order ASC, created_at DESC;
+      `);
+      const projects = (result.rows as unknown as PublicProjectRow[]).map(normalizeProjectRow);
+      res.json({ projects });
+    } catch (err) {
+      console.error('Public survey projects load error:', err);
+      res.json({ projects: [] });
+    }
+  });
+
+  app.get('/api/admin/survey-projects', requireRole(ADMIN_ROLES), async (_req: SessionRequest, res: Response) => {
+    try {
+      const { ensureOperationalSchema } = await import('../db/ensureSchema.ts');
+      await ensureOperationalSchema();
+      const result = await db.execute(sql`
+        SELECT id, title, project_type, location, description, site_images_json, published, sort_order, created_at, updated_at
+        FROM public_survey_projects
+        ORDER BY sort_order ASC, created_at DESC;
+      `);
+      const projects = (result.rows as unknown as PublicProjectRow[]).map(normalizeProjectRow);
+      res.json({ projects });
+    } catch (err) {
+      console.error('Admin survey projects load error:', err);
+      res.status(500).json({ error: 'Could not load survey projects.' });
+    }
+  });
+
+  app.post('/api/admin/survey-projects', requireRole(ADMIN_ROLES), async (req: SessionRequest, res: Response) => {
+    try {
+      const { ensureOperationalSchema } = await import('../db/ensureSchema.ts');
+      await ensureOperationalSchema();
+      const b = req.body as Record<string, unknown>;
+      const title = String(b.title || '').trim().slice(0, 160);
+      if (!title) {
+        res.status(400).json({ error: 'Project title is required.' });
+        return;
+      }
+      const projectType = String(b.projectType || 'Boundary Measurement').trim().slice(0, 120);
+      const location = String(b.location || '').trim().slice(0, 200);
+      const description = String(b.description || '').trim().slice(0, 2400);
+      const published = b.published === undefined ? true : Boolean(b.published);
+      const cleanImgs = sanitizeProjectMediaList(b.siteImages);
+      const cleanVideos = sanitizeProjectMediaList(b.videos);
+      const projectDate = typeof b.projectDate === 'string' ? b.projectDate.trim().slice(0, 60) : '';
+      const status = normalizeProjectStatus(b.status);
+      const technicalDetails =
+        typeof b.technicalDetails === 'string' ? b.technicalDetails.trim().slice(0, 1200) : '';
+      const encoded = encodeProjectPayloadEnvelope({
+        siteImages: cleanImgs,
+        videos: cleanVideos,
+        projectDate,
+        status,
+        technicalDetails,
+      });
+      const countRes = await db.execute(sql`SELECT count(*)::int AS cnt FROM public_survey_projects;`);
+      const nextOrder = Number((countRes.rows?.[0] as { cnt?: unknown } | undefined)?.cnt || 0) * 10 + 10;
+      const inserted = await db.execute(sql`
+        INSERT INTO public_survey_projects (title, project_type, location, description, site_images_json, published, sort_order)
+        VALUES (${title}, ${projectType}, ${location}, ${description}, ${encoded}, ${published}, ${nextOrder})
+        RETURNING id, title, project_type, location, description, site_images_json, published, sort_order, created_at, updated_at;
+      `);
+      emitRealtimeEvent('cms:updated', { scope: 'survey_projects' });
+      res.status(201).json({ project: normalizeProjectRow(inserted.rows[0] as unknown as PublicProjectRow) });
+    } catch (err) {
+      console.error('Create survey project error:', err);
+      res.status(500).json({ error: 'Could not create survey project.' });
+    }
+  });
+
+  app.patch('/api/admin/survey-projects/:id', requireRole(ADMIN_ROLES), async (req: SessionRequest, res: Response) => {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id) || id <= 0) {
+      res.status(400).json({ error: 'Invalid project ID.' });
+      return;
+    }
+    try {
+      const { ensureOperationalSchema } = await import('../db/ensureSchema.ts');
+      await ensureOperationalSchema();
+      const existingRes = await db.execute(sql`
+        SELECT id, title, project_type, location, description, site_images_json, published, sort_order, created_at, updated_at
+        FROM public_survey_projects WHERE id = ${id} LIMIT 1;
+      `);
+      if (!existingRes.rows.length) {
+        res.status(404).json({ error: 'Survey project not found.' });
+        return;
+      }
+      const prev = existingRes.rows[0] as unknown as PublicProjectRow;
+      const prevEnv = parseProjectPayloadEnvelope(prev.site_images_json);
+      const b = req.body as Record<string, unknown>;
+      const title = typeof b.title === 'string' && b.title.trim() ? b.title.trim().slice(0, 160) : prev.title;
+      const projectType = typeof b.projectType === 'string' && b.projectType.trim() ? b.projectType.trim().slice(0, 120) : prev.project_type;
+      const location = typeof b.location === 'string' ? b.location.trim().slice(0, 200) : prev.location;
+      const description = typeof b.description === 'string' ? b.description.trim().slice(0, 2400) : prev.description;
+      const published = typeof b.published === 'boolean' ? b.published : Boolean(prev.published);
+      const sortOrder = typeof b.sortOrder === 'number' && Number.isFinite(b.sortOrder) ? b.sortOrder : Number(prev.sort_order || 0);
+      const siteImages = Array.isArray(b.siteImages) ? sanitizeProjectMediaList(b.siteImages) : prevEnv.siteImages;
+      const videos = Array.isArray(b.videos) ? sanitizeProjectMediaList(b.videos) : prevEnv.videos;
+      const projectDate = typeof b.projectDate === 'string' ? b.projectDate.trim().slice(0, 60) : prevEnv.projectDate;
+      const status = typeof b.status === 'string' ? normalizeProjectStatus(b.status) : prevEnv.status;
+      const technicalDetails =
+        typeof b.technicalDetails === 'string'
+          ? b.technicalDetails.trim().slice(0, 1200)
+          : prevEnv.technicalDetails;
+      const siteImagesJson = encodeProjectPayloadEnvelope({
+        siteImages,
+        videos,
+        projectDate,
+        status,
+        technicalDetails,
+      });
+      const updated = await db.execute(sql`
+        UPDATE public_survey_projects
+        SET title = ${title},
+            project_type = ${projectType},
+            location = ${location},
+            description = ${description},
+            site_images_json = ${siteImagesJson},
+            published = ${published},
+            sort_order = ${sortOrder},
+            updated_at = now()
+        WHERE id = ${id}
+        RETURNING id, title, project_type, location, description, site_images_json, published, sort_order, created_at, updated_at;
+      `);
+      emitRealtimeEvent('cms:updated', { scope: 'survey_projects' });
+      res.json({ project: normalizeProjectRow(updated.rows[0] as unknown as PublicProjectRow) });
+    } catch (err) {
+      console.error('Update survey project error:', err);
+      res.status(500).json({ error: 'Could not update survey project.' });
+    }
+  });
+
+  app.delete('/api/admin/survey-projects/:id', requireRole(ADMIN_ROLES), async (req: SessionRequest, res: Response) => {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id) || id <= 0) {
+      res.status(400).json({ error: 'Invalid project ID.' });
+      return;
+    }
+    try {
+      const { ensureOperationalSchema } = await import('../db/ensureSchema.ts');
+      await ensureOperationalSchema();
+      await db.execute(sql`DELETE FROM public_survey_projects WHERE id = ${id};`);
+      emitRealtimeEvent('cms:updated', { scope: 'survey_projects' });
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Delete survey project error:', err);
+      res.status(500).json({ error: 'Could not delete survey project.' });
+    }
+  });
+
+  app.post('/api/admin/survey-projects/reorder', requireRole(ADMIN_ROLES), async (req: SessionRequest, res: Response) => {
+    const orderedIds = Array.isArray((req.body as { orderedIds?: unknown }).orderedIds)
+      ? ((req.body as { orderedIds: unknown[] }).orderedIds.map(Number).filter((n) => Number.isFinite(n) && n > 0))
+      : [];
+    try {
+      const { ensureOperationalSchema } = await import('../db/ensureSchema.ts');
+      await ensureOperationalSchema();
+      for (let i = 0; i < orderedIds.length; i += 1) {
+        await db.execute(sql`
+          UPDATE public_survey_projects SET sort_order = ${(i + 1) * 10}, updated_at = now() WHERE id = ${orderedIds[i]};
+        `);
+      }
+      emitRealtimeEvent('cms:updated', { scope: 'survey_projects' });
+      res.json({ ok: true });
+    } catch (err) {
+      console.error('Reorder survey projects error:', err);
+      res.status(500).json({ error: 'Could not reorder survey projects.' });
     }
   });
 }

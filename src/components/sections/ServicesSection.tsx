@@ -13,6 +13,8 @@ import {
   Users,
 } from 'lucide-react';
 import { SectionHeader } from '../ui/SectionHeader';
+import { AdaptiveImage } from '../ui/AdaptiveImage';
+import { useAutoTranslate } from '../../lib/autoTranslate';
 import { BUSINESS_CONFIG, buildWhatsAppLink } from '../../config/business';
 import { trackEvent } from '../../lib/analytics';
 import { useApp } from '../../contexts/AppContext';
@@ -114,6 +116,26 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
     }
   }, [visibleItems, activeId]);
 
+  const serviceTexts = useMemo(() => {
+    const arr: string[] = [
+      svcCms.eyebrow,
+      svcCms.title,
+      svcCms.subtitle,
+      svcCms.ctaLabel,
+      'Who needs it',
+      'What you receive',
+      'What to keep ready',
+      'Specification Sheet',
+    ];
+    visibleItems.forEach((item) => {
+      arr.push(item.title, item.shortDesc, item.typicalInstrument, item.whoNeedsIt);
+      item.whatYouReceive.forEach((x) => arr.push(x));
+      item.whatToKeepReady.forEach((x) => arr.push(x));
+    });
+    return arr;
+  }, [svcCms.ctaLabel, svcCms.eyebrow, svcCms.subtitle, svcCms.title, visibleItems]);
+  const tr = useAutoTranslate(serviceTexts);
+
   if (svcCms.visible === false || visibleItems.length === 0) {
     return null;
   }
@@ -164,27 +186,27 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                 >
                   <div>
                     {service.imageUrl ? (
-                      <div className="aspect-[16/10] w-full overflow-hidden bg-paper-warm border-b border-gridline">
-                        <img
+                      <div className="w-full overflow-hidden bg-paper-warm border-b border-gridline">
+                        <AdaptiveImage
                           src={service.imageUrl}
-                          alt={service.title}
-                          loading="lazy"
-                          decoding="async"
-                          className="h-full w-full object-cover"
+                          alt={tr(service.title)}
+                          initialAspect="16 / 10"
+                          maxHeightPx={240}
+                          className="w-full"
                         />
                       </div>
                     ) : null}
                     <div className="p-6 space-y-3">
-                      <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center justify-between gap-2 text-[11px]">
                         <span
-                          className="inline-flex items-center gap-1.5 font-display text-[11px] font-bold uppercase tracking-[0.16em]"
+                          className="inline-flex items-center gap-1.5 font-display font-bold uppercase tracking-[0.16em]"
                           style={{ color: pal?.accentColor || undefined }}
                         >
                           <Icon className="w-3.5 h-3.5" />
                           {service.code}
                         </span>
-                        <span className="rounded-md bg-paper-warm border border-gridline px-2 py-0.5 text-[10px] font-semibold text-navy">
-                          {service.typicalInstrument}
+                        <span className="font-medium text-ink-muted truncate">
+                          {tr(service.typicalInstrument)}
                         </span>
                       </div>
 
@@ -192,13 +214,13 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                         className="font-display text-xl font-bold text-navy leading-snug"
                         style={{ color: pal?.headingColor || undefined }}
                       >
-                        {service.title}
+                        {tr(service.title)}
                       </h3>
                       <p
                         className="text-sm text-ink-muted leading-relaxed"
                         style={{ color: pal?.textColor || undefined }}
                       >
-                        {service.shortDesc}
+                        {tr(service.shortDesc)}
                       </p>
 
                       {service.whatYouReceive.length > 0 && (
@@ -209,7 +231,7 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                                 className="mt-1.5 h-1.5 w-1.5 rounded-full shrink-0"
                                 style={{ backgroundColor: pal?.accentColor || '#B47B1B' }}
                               />
-                              <span>{item}</span>
+                              <span>{tr(item)}</span>
                             </li>
                           ))}
                         </ul>
@@ -268,10 +290,10 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                             isSelected ? 'text-peg' : 'text-contour'
                           }`}
                         >
-                          {service.code} · {service.typicalInstrument}
+                          {service.code} · {tr(service.typicalInstrument)}
                         </span>
                         <span className="block font-display text-lg font-bold leading-snug">
-                          {service.title}
+                          {tr(service.title)}
                         </span>
                       </div>
                       <span
@@ -290,45 +312,45 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                     {isSelected && (
                       <div className="lg:hidden px-5 py-6 bg-paper border-t border-gridline space-y-5">
                         {service.imageUrl && (
-                          <div className="aspect-[16/10] w-full overflow-hidden rounded-xl border border-gridline bg-paper-warm">
-                            <img
+                          <div className="w-full overflow-hidden rounded-xl border border-gridline bg-paper-warm">
+                            <AdaptiveImage
                               src={service.imageUrl}
-                              alt={service.title}
-                              loading="lazy"
-                              decoding="async"
-                              className="h-full w-full object-cover"
+                              alt={tr(service.title)}
+                              initialAspect="16 / 10"
+                              maxHeightPx={240}
+                              className="w-full"
                             />
                           </div>
                         )}
-                        <p className="text-sm text-ink-muted leading-relaxed">{service.shortDesc}</p>
+                        <p className="text-sm text-ink-muted leading-relaxed">{tr(service.shortDesc)}</p>
                         <div>
                           <h4 className="font-display text-xs font-bold uppercase tracking-[0.15em] text-navy mb-1.5 flex items-center gap-1.5">
-                            <Users className="w-3.5 h-3.5 text-contour" /> Who needs it
+                            <Users className="w-3.5 h-3.5 text-contour" /> {tr('Who needs it')}
                           </h4>
-                          <p className="text-sm text-ink leading-relaxed">{service.whoNeedsIt}</p>
+                          <p className="text-sm text-ink leading-relaxed">{tr(service.whoNeedsIt)}</p>
                         </div>
                         <div>
                           <h4 className="font-display text-xs font-bold uppercase tracking-[0.15em] text-navy mb-2 flex items-center gap-1.5">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-contour" /> What you receive
+                            <CheckCircle2 className="w-3.5 h-3.5 text-contour" /> {tr('What you receive')}
                           </h4>
                           <ul className="space-y-1.5">
                             {service.whatYouReceive.map((item) => (
                               <li key={item} className="text-sm text-ink flex items-start gap-2">
                                 <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-peg shrink-0" />
-                                <span>{item}</span>
+                                <span>{tr(item)}</span>
                               </li>
                             ))}
                           </ul>
                         </div>
                         <div>
                           <h4 className="font-display text-xs font-bold uppercase tracking-[0.15em] text-navy mb-2 flex items-center gap-1.5">
-                            <ClipboardList className="w-3.5 h-3.5 text-contour" /> What to keep ready
+                            <ClipboardList className="w-3.5 h-3.5 text-contour" /> {tr('What to keep ready')}
                           </h4>
                           <ul className="space-y-1.5">
                             {service.whatToKeepReady.map((item) => (
                               <li key={item} className="text-sm text-ink-muted flex items-start gap-2">
                                 <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-navy/40 shrink-0" />
-                                <span>{item}</span>
+                                <span>{tr(item)}</span>
                               </li>
                             ))}
                           </ul>
@@ -357,21 +379,21 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                       const ActiveIcon = SERVICE_ICONS[active.iconKey] || Compass;
                       return <ActiveIcon className="w-4 h-4" />;
                     })()}
-                    <span>Specification Sheet · {active.code}</span>
+                    <span>{tr('Specification Sheet')} · {active.code}</span>
                   </div>
-                  <span className="rounded-sm bg-paper-warm border border-gridline px-2.5 py-1 text-[11px] font-semibold text-navy">
-                    {active.typicalInstrument}
+                  <span className="text-[11px] font-semibold text-navy">
+                    {tr(active.typicalInstrument)}
                   </span>
                 </div>
 
                 {active.imageUrl && (
-                  <div className="mb-5 aspect-[21/9] w-full overflow-hidden rounded-xl border border-gridline bg-paper-warm">
-                    <img
+                  <div className="mb-5 w-full overflow-hidden rounded-xl border border-gridline bg-paper-warm">
+                    <AdaptiveImage
                       src={active.imageUrl}
-                      alt={active.title}
-                      loading="lazy"
-                      decoding="async"
-                      className="h-full w-full object-cover"
+                      alt={tr(active.title)}
+                      initialAspect="16 / 9"
+                      maxHeightPx={320}
+                      className="w-full"
                     />
                   </div>
                 )}
@@ -380,33 +402,33 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
                   className="font-display text-3xl font-bold text-navy leading-tight"
                   style={{ color: pal?.headingColor || undefined }}
                 >
-                  {active.title}
+                  {tr(active.title)}
                 </h3>
                 <p
                   className="mt-3 text-base text-ink-muted leading-relaxed max-w-2xl"
                   style={{ color: pal?.textColor || undefined }}
                 >
-                  {active.shortDesc}
+                  {tr(active.shortDesc)}
                 </p>
 
                 <div className="mt-8 grid grid-cols-1 gap-6 border-t border-navy/10 pt-6">
                   <div>
                     <h4 className="font-display text-xs font-bold uppercase tracking-[0.16em] text-navy mb-2 flex items-center gap-2">
-                      <Users className="w-4 h-4 text-contour" /> Who needs it
+                      <Users className="w-4 h-4 text-contour" /> {tr('Who needs it')}
                     </h4>
-                    <p className="text-sm leading-relaxed text-ink">{active.whoNeedsIt}</p>
+                    <p className="text-sm leading-relaxed text-ink">{tr(active.whoNeedsIt)}</p>
                   </div>
 
                   <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 pt-2">
                     <div className="bg-paper-pure/90 border border-gridline p-5">
                       <h4 className="font-display text-xs font-bold uppercase tracking-[0.16em] text-navy mb-3 flex items-center gap-2">
-                        <CheckCircle2 className="w-4 h-4 text-contour" /> What you receive
+                        <CheckCircle2 className="w-4 h-4 text-contour" /> {tr('What you receive')}
                       </h4>
                       <ul className="space-y-2.5">
                         {active.whatYouReceive.map((item) => (
                           <li key={item} className="text-sm text-ink flex items-start gap-2.5">
                             <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-peg shrink-0" />
-                            <span>{item}</span>
+                            <span>{tr(item)}</span>
                           </li>
                         ))}
                       </ul>
@@ -414,13 +436,13 @@ export const ServicesSection: React.FC<ServicesSectionProps> = ({
 
                     <div className="bg-paper-pure/90 border border-gridline p-5">
                       <h4 className="font-display text-xs font-bold uppercase tracking-[0.16em] text-navy mb-3 flex items-center gap-2">
-                        <ClipboardList className="w-4 h-4 text-contour" /> What to keep ready
+                        <ClipboardList className="w-4 h-4 text-contour" /> {tr('What to keep ready')}
                       </h4>
                       <ul className="space-y-2.5">
                         {active.whatToKeepReady.map((item) => (
                           <li key={item} className="text-sm text-ink-muted flex items-start gap-2.5">
                             <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-navy/45 shrink-0" />
-                            <span>{item}</span>
+                            <span>{tr(item)}</span>
                           </li>
                         ))}
                       </ul>

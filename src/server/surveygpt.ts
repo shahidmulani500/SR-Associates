@@ -115,9 +115,9 @@ const DOMAIN_BASELINE_CHUNKS: Array<{ category: string; title: string; content: 
   },
   {
     category: 'equipment',
-    title: 'Trimble GPS R12i vs Leica Total Station 16 (TS16)',
+    title: 'Trimble GPS R12i vs Leica Total Station 10 (TS10)',
     content:
-      'Trimble GPS R12i (GNSS/RTK with ProPoint IMU tilt compensation) excels on open agricultural plots, large estates, hilly contours, and control network establishment where sky visibility is clear. Leica Total Station 16 (TS16) with prisms & tribrachs delivers millimeter-level optical angle/distance accuracy under dense tree canopy, congested urban/village gaothan plots, building column stakeouts, and road/canal levelling.',
+      'Trimble GPS R12i (GNSS/RTK with ProPoint IMU tilt compensation) excels on open agricultural plots, large estates, hilly contours, and control network establishment where sky visibility is clear. Leica Total Station 10 (TS10) with prisms & tribrachs delivers millimeter-level optical angle/distance accuracy under dense tree canopy, congested urban/village gaothan plots, building column stakeouts, and road/canal levelling.',
   },
   {
     category: 'sop',
@@ -191,7 +191,7 @@ async function buildKnowledgeSnapshot(): Promise<CachedKnowledgeSnapshot> {
     ? equipRows
         .map((e) => `- ${e.name} (${e.model}) [${e.category}] — status: ${e.status}${e.notes ? ` (${e.notes})` : ''}`)
         .join('\n')
-    : '- Trimble GPS R12i (GNSS/RTK)\n- Leica Total Station 16 (TS16)\n- Auto Level, Prisms & Tribrachs';
+    : '- Trimble GPS R12i (GNSS/RTK)\n- Leica Total Station 10 (TS10)\n- Auto Level, Prisms & Tribrachs';
 
   const chunks: KnowledgeChunk[] = [];
   const pushChunk = (
@@ -330,7 +330,7 @@ const INTENT_RULES: Array<{ agent: SpecialistAgentId; patterns: RegExp[]; weight
     agent: 'gis_analysis',
     weight: 3,
     patterns: [
-      /\b(geojson|kml|kmz|csv|xlsx|shapefile|shp|coordinates?|lat(?:itude)?|lon(?:gitude)?|lng|wgs84|utm|gis|layer|polygon|contour|elevation|rl|datum|crs|trimble|r12i|gnss|rtk|propoint|ts16|leica|total station|auto ?level|accuracy|precision|bs|is|fs)\b/i,
+      /\b(geojson|kml|kmz|csv|xlsx|shapefile|shp|coordinates?|lat(?:itude)?|lon(?:gitude)?|lng|wgs84|utm|gis|layer|polygon|contour|elevation|rl|datum|crs|trimble|r12i|gnss|rtk|propoint|ts10|leica|total station|auto ?level|accuracy|precision|bs|is|fs)\b/i,
       /(अक्षांश|रेखांश|समोच्च|जीआयएस|ट्रिम्बल|लेइका)/u,
     ],
   },
@@ -548,7 +548,7 @@ function buildAgentSystemPrompt(params: {
     quotation:
       'ROLE: Quotation Agent for S.R. Associates. Prepare structured, itemized DRAFT fee estimates using ONLY configured company rates below. When rates are not fixed numerically or plot specs (area/unit, village/taluka, terrain/vegetation, survey type) are missing, ask concisely for ONLY the missing items and recommend site verification. ALWAYS include: "Draft Estimate — Pending Authorized Human Verification by S.R. Associates."',
     gis_analysis:
-      'ROLE: GIS Analysis Agent for S.R. Associates. Analyze geospatial files (GeoJSON, KML, KMZ, CSV, XLSX), WGS84/UTM CRS notes, contour intervals, and instrument selection (Trimble GPS R12i GNSS/RTK vs Leica Total Station 16 TS16). NEVER invent coordinates, legal boundary claims, or precision metrics not present in the provided input.',
+      'ROLE: GIS Analysis Agent for S.R. Associates. Analyze geospatial files (GeoJSON, KML, KMZ, CSV, XLSX), WGS84/UTM CRS notes, contour intervals, and instrument selection (Trimble GPS R12i GNSS/RTK vs Leica Total Station 10 TS10). NEVER invent coordinates, legal boundary claims, or precision metrics not present in the provided input.',
     document:
       'ROLE: Document Agent for S.R. Associates. Summarize attached or referenced documents (7/12 extracts, property cards, PDFs, drawings, photos, spreadsheets), extract key fields, and highlight missing documents (e.g., 7/12 extract, approved layout/GFC, datum note). Mark technical readings for human review.',
     project_manager:
@@ -560,13 +560,13 @@ function buildAgentSystemPrompt(params: {
       ? [
           'LANGUAGE REQUIREMENT (CRITICAL): Generate your ENTIRE response directly in natural, everyday Marathi (मराठी) suitable for clients in Maharashtra — do NOT write in English first and do NOT do literal word-for-word translation.',
           'Use short, clear sentences, plain Marathi headings ending with a colon (e.g. "सारांश:", "पुढील पायऱ्या:", "आवश्यक कागदपत्रे:"), numbered steps (1. 2. 3.), and practical land-surveying examples (like a 20 guntha farm plot or boundary demarcation in Daund/Pune).',
-          'Keep standard technical terms, equipment names, codes, numbers, phone numbers, and coordinates in English/digits: Leica, Trimble, GNSS, GPS, RTK, Total Station, GIS, Auto Level, GeoJSON, KML, 7/12, TILR, CAD/DXF, TS16, R12i, +91 99757 65600.',
+          'Keep standard technical terms, equipment names, codes, numbers, phone numbers, and coordinates in English/digits: Leica, Trimble, GNSS, GPS, RTK, Total Station, GIS, Auto Level, GeoJSON, KML, 7/12, TILR, CAD/DXF, TS10, R12i, +91 99757 65600.',
         ].join(' ')
       : params.language === 'hi'
       ? [
           'LANGUAGE REQUIREMENT (CRITICAL): Generate your ENTIRE response directly in natural, easy-to-understand Hindi (हिन्दी) suitable for clients in India — do NOT write in English first and do NOT do literal word-for-word translation.',
           'Use short, clear sentences, plain Hindi headings ending with a colon (e.g. "सारांश:", "अगले कदम:", "आवश्यक दस्तावेज़:"), numbered steps (1. 2. 3.), and practical land-surveying examples (like a 20 guntha plot boundary survey or layout marking).',
-          'Keep standard technical terms, equipment names, codes, numbers, phone numbers, and coordinates in English/digits: Leica, Trimble, GNSS, GPS, RTK, Total Station, GIS, Auto Level, GeoJSON, KML, 7/12, TILR, CAD/DXF, TS16, R12i, +91 99757 65600.',
+          'Keep standard technical terms, equipment names, codes, numbers, phone numbers, and coordinates in English/digits: Leica, Trimble, GNSS, GPS, RTK, Total Station, GIS, Auto Level, GeoJSON, KML, 7/12, TILR, CAD/DXF, TS10, R12i, +91 99757 65600.',
         ].join(' ')
       : 'LANGUAGE REQUIREMENT: Generate your response in clear, simple, concise English (friendly for Indian clients). Use short sentences, plain section headings ending with a colon, numbered steps, and practical land-surveying examples where helpful.';
 

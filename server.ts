@@ -112,7 +112,7 @@ async function createApp() {
   const app = express();
 
   app.set('trust proxy', 1);
-  const jsonParser = express.json({ limit: '16mb' });
+  const jsonParser = express.json({ limit: '32mb' });
   app.use((req, res, next) => {
     if (req.path.startsWith('/api/admin/equipment/model/')) {
       next();
@@ -484,7 +484,7 @@ async function createApp() {
           model: 'gemini-3.5-flash-lite',
           store: false,
           generation_config: { thinking_level: 'minimal' },
-          system_instruction: `Translate the provided text strictly into ${langNames[targetLang]}. Do NOT answer questions, do NOT add extra commentary, and do NOT regenerate content. Preserve ALL numbers, coordinates, phone numbers, dates, project IDs (like SR-...), URLs, email addresses, and technical surveying terms (Total Station, GNSS/RTK, Trimble GPS R12i, Leica TS16, Auto Level, GeoJSON, KML, KMZ, BS/IS/FS/HI/RL, 7/12, TILR, CAD/DXF) verbatim. Preserve markdown structure and line breaks.`,
+          system_instruction: `Translate the provided text strictly into ${langNames[targetLang]}. Do NOT answer questions, do NOT add extra commentary, and do NOT regenerate content. Preserve ALL numbers, coordinates, phone numbers, dates, project IDs (like SR-...), URLs, email addresses, and technical surveying terms (Total Station, GNSS/RTK, Trimble GPS R12i, Leica TS10, Auto Level, GeoJSON, KML, KMZ, BS/IS/FS/HI/RL, 7/12, TILR, CAD/DXF) verbatim. Preserve markdown structure and line breaks.`,
           input: text,
         });
         const out = (result.output_text || '').trim();
@@ -529,6 +529,139 @@ async function createApp() {
   app.post('/api/translate', checkRateLimit, handleTranslate);
   app.post('/api/ai/translate', checkRateLimit, handleTranslate);
   app.post('/api/ai/chat/translate', checkRateLimit, handleTranslate);
+
+  // Batch translation endpoint for automatic dynamic CMS/DB content translation
+  app.post('/api/ai/translate-batch', checkRateLimit, async (req: Request, res: Response) => {
+    const body = (req.body || {}) as { texts?: unknown; targetLang?: unknown };
+    const rawTarget = String(body.targetLang || '').toLowerCase();
+    if (!['en', 'hi', 'mr'].includes(rawTarget)) {
+      res.status(400).json({ error: 'targetLang must be en, hi, or mr.' });
+      return;
+    }
+    const targetLang = rawTarget as 'en' | 'hi' | 'mr';
+    const rawList = Array.isArray(body.texts) ? body.texts : [];
+    const cleaned = Array.from(
+      new Set(
+        rawList
+          .map((item) => (typeof item === 'string' ? item.trim().slice(0, 1200) : ''))
+          .filter((s) => s.length > 0)
+      )
+    ).slice(0, 35);
+
+    if (cleaned.length === 0) {
+      res.json({ translations: {}, targetLang });
+      return;
+    }
+
+    if (targetLang === 'en') {
+      const identity: Record<string, string> = {};
+      cleaned.forEach((s) => {
+        identity[s] = s;
+      });
+      res.json({ translations: identity, targetLang });
+      return;
+    }
+
+    const translations: Record<string, string> = {};
+    const missing: Array<{ text: string; hashKey: string }> = [];
+
+    for (const text of cleaned) {
+      const hashKey = crypto
+        .createHash('sha256')
+        .update(`${targetLang}::${text}`)
+        .digest('hex')
+        .slice(0, 40);
+      const mem = cacheGet(hashKey);
+      if (mem) {
+        translations[text] = mem;
+      } else {
+        missing.push({ text, hashKey });
+      }
+    }
+
+    if (missing.length > 0) {
+      try {
+        const dbRows = await Promise.all(
+          missing.map(async (m) => {
+            const found = await db
+              .select({ translatedText: aiTranslationCache.translatedText })
+              .from(aiTranslationCache)
+              .where(eq(aiTranslationCache.hashKey, m.hashKey))
+              .limit(1);
+            return found[0]?.translatedText ? { ...m, value: found[0].translatedText } : null;
+          })
+        );
+        for (const hit of dbRows) {
+          if (hit) {
+            cacheSet(hit.hashKey, hit.value);
+            translations[hit.text] = hit.value;
+          }
+        }
+      } catch {
+        // Proceed with AI translation if SQL lookup fails transiently
+      }
+    }
+
+    const unresolved = missing.filter((m) => !translations[m.text]);
+    if (unresolved.length === 0) {
+      res.json({ translations, targetLang, cached: true });
+      return;
+    }
+
+    const ai = getSharedGeminiClient();
+    if (!ai) {
+      res.status(503).json({
+        error: 'Translation service is not configured on the server.',
+        translations,
+      });
+      return;
+    }
+
+    const langNames: Record<string, string> = {
+      hi: 'Hindi (हिन्दी)',
+      mr: 'Marathi (मराठी)',
+    };
+
+    try {
+      const inputJson = JSON.stringify(unresolved.map((u) => u.text));
+      const result = await ai.interactions.create({
+        model: 'gemini-3.5-flash-lite',
+        store: false,
+        generation_config: { thinking_level: 'minimal' },
+        system_instruction: `You are a strict JSON array translator. Translate every string in the provided JSON array into ${langNames[targetLang]}. Return ONLY a valid JSON array of strings of the EXACT same length and order, with NO markdown code fences or commentary. Preserve ALL numbers, coordinates, dates, phone numbers, URLs, emails, project codes (SR-...), and surveying brand/technical terms (Leica TS10, Trimble R12i, SOKKIA, GNSS, DGPS, RTK, Total Station, Auto Level, CAD, DXF, GIS, KML, 7/12, TILR) verbatim.`,
+        input: inputJson,
+      });
+      const rawOut = (result.output_text || '')
+        .trim()
+        .replace(/^```(?:json)?\s*/i, '')
+        .replace(/```\s*$/i, '')
+        .trim();
+      const parsed = JSON.parse(rawOut) as unknown;
+      if (Array.isArray(parsed) && parsed.length === unresolved.length) {
+        unresolved.forEach((entry, i) => {
+          const val = typeof parsed[i] === 'string' && parsed[i].trim() ? parsed[i].trim() : entry.text;
+          translations[entry.text] = val;
+          cacheSet(entry.hashKey, val);
+          void db
+            .insert(aiTranslationCache)
+            .values({
+              hashKey: entry.hashKey,
+              targetLang,
+              sourceTextPreview: entry.text.slice(0, 120),
+              translatedText: val,
+            })
+            .onConflictDoNothing({ target: aiTranslationCache.hashKey })
+            .catch(() => undefined);
+        });
+      }
+      res.json({ translations, targetLang, cached: false });
+    } catch (err) {
+      res.status(502).json({
+        error: `Batch translation failed: ${err instanceof Error ? err.message : 'network error'}`,
+        translations,
+      });
+    }
+  });
 
   // -------------------------------------------------------------------------
   // Cloud SQL (PostgreSQL) Authenticated API Routes
@@ -737,6 +870,21 @@ export { ErrorOverlay, createHotContext, injectQuery, removeStyle, updateStyle }
 `);
     });
 
+    // Seamlessly map legacy or cached .png requests to high-efficiency .webp assets
+    app.get('/assets/aistudio/:file.png', (req, res, next) => {
+      const baseName = req.params.file;
+      const webpName = `${baseName}.webp`;
+      const pubPath = path.resolve(process.cwd(), 'public/assets/aistudio', webpName);
+      const distPath = path.resolve(process.cwd(), 'dist/assets/aistudio', webpName);
+      if (fs.existsSync(distPath)) {
+        return res.sendFile(distPath);
+      }
+      if (fs.existsSync(pubPath)) {
+        return res.sendFile(pubPath);
+      }
+      next();
+    });
+
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true, host: '0.0.0.0', port: PORT, hmr: false, ws: false },
@@ -751,6 +899,18 @@ export { ErrorOverlay, createHotContext, injectQuery, removeStyle, updateStyle }
     if (!fs.existsSync(indexHtmlPath)) {
       throw new Error(`Production build not found at ${indexHtmlPath}. Run "npm run build" first.`);
     }
+
+    // Seamlessly map legacy or cached .png requests to high-efficiency .webp assets in production
+    app.get('/assets/aistudio/:file.png', (req, res, next) => {
+      const baseName = req.params.file;
+      const webpName = `${baseName}.webp`;
+      const distPath = path.resolve(staticRoot, 'assets/aistudio', webpName);
+      if (fs.existsSync(distPath)) {
+        return res.sendFile(distPath);
+      }
+      next();
+    });
+
     app.use(
       express.static(staticRoot, {
         setHeaders: (res, filePath) => {

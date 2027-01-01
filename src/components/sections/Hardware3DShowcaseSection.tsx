@@ -34,11 +34,11 @@ const SHOWCASE_ITEMS: ShowcaseItem[] = [
   },
   {
     id: 'leica',
-    tabLabel: 'Leica Total Station',
-    title: 'Leica Total Station',
+    tabLabel: 'Leica TS10',
+    title: 'Leica TS10',
     category: 'Total Stations · Leica',
     referencePhoto: '/assets/aistudio/Meshy_AI_Leica_Station_on_Red_Leica_Base_46655451.png',
-    specs: 'Robotic angular & EDM station on yellow/red tripod for boundary, topo & layout stakeout.',
+    specs: 'TS10 manual total station for boundary, topo, bridge & road alignment.',
   },
   {
     id: 'trimble',

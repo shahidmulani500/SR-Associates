@@ -68,7 +68,7 @@ const DEFAULT_CMS_CONFIG: CmsSiteConfig = {
   heroEyebrow: 'GANESH PETH, PUNE · MAHARASHTRA · PRIVATE LAND SURVEYORS',
   heroHeadline: 'Precision Land Surveying. From Field to Verified Drawing.',
   heroSubheadline:
-    'Boundary demarcation, contour mapping, layout marking, road & canal levelling, and GIS deliverables executed with Trimble GPS R12i GNSS/RTK and Leica Total Station 16.',
+    'Boundary demarcation, contour mapping, layout marking, road & canal levelling, and GIS deliverables executed with Trimble GPS R12i GNSS/RTK and Leica Total Station 10.',
   heroPrimaryCta: 'Get a Free Quote',
   heroSecondaryCta: 'Explore Our Work',
   heroMetaNote:

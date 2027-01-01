@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { memo, useRef, useState } from 'react';
 import { Expand, ImageOff, MapPin } from 'lucide-react';
 
 export interface FieldworkCardItem {
@@ -30,7 +30,7 @@ interface FieldworkImageCardProps {
  * Renders images completely inside clean containers with zero nested padding gaps,
  * subtle CSS 3D depth on hover, reduced-motion respect, and overlay or below captions.
  */
-export const FieldworkImageCard: React.FC<FieldworkImageCardProps> = ({
+export const FieldworkImageCard: React.FC<FieldworkImageCardProps> = memo(({
   item,
   onOpen,
   fitMode = 'contain',
@@ -44,6 +44,7 @@ export const FieldworkImageCard: React.FC<FieldworkImageCardProps> = ({
 }) => {
   const cardRef = useRef<HTMLElement | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
+  const [imgLoaded, setImgLoaded] = useState(false);
   const [tilt, setTilt] = useState({ rx: 0, ry: 0, active: false });
 
   const handleMouseMove = (e: React.MouseEvent<HTMLElement>) => {
@@ -106,11 +107,12 @@ export const FieldworkImageCard: React.FC<FieldworkImageCardProps> = ({
             loading={eager ? 'eager' : 'lazy'}
             decoding="async"
             referrerPolicy="no-referrer"
+            onLoad={() => setImgLoaded(true)}
             onError={() => setImgFailed(true)}
             style={{ objectPosition: item.focalPosition || 'center' }}
-            className={`h-full w-full transition-transform duration-300 ease-out group-hover:scale-[1.03] ${
-              fitMode === 'contain' ? 'object-contain' : 'object-cover'
-            }`}
+            className={`h-full w-full transition-[opacity,transform] duration-300 ease-out group-hover:scale-[1.03] ${
+              imgLoaded ? 'opacity-100' : 'opacity-0'
+            } ${fitMode === 'contain' ? 'object-contain' : 'object-cover'}`}
           />
         ) : (
           <div className="flex flex-col items-center justify-center gap-2 p-6 text-center text-[#6E5A49] dark:text-[#94A3B8]">
@@ -214,4 +216,6 @@ export const FieldworkImageCard: React.FC<FieldworkImageCardProps> = ({
       )}
     </article>
   );
-};
+});
+
+FieldworkImageCard.displayName = 'FieldworkImageCard';

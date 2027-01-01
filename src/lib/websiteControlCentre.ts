@@ -155,7 +155,7 @@ export const DEFAULT_HERO_INTRO_CMS: HeroIntroCmsConfig = {
     eyebrow: 'GANESH PETH, PUNE · MAHARASHTRA · PRIVATE LAND SURVEYORS',
     headline: 'Precision Land Surveying. From Field to Verified Drawing.',
     subheadline:
-      'Boundary demarcation, contour mapping, layout marking, road & canal levelling, and GIS deliverables executed with Trimble GPS R12i GNSS/RTK and Leica Total Station 16.',
+      'Boundary demarcation, contour mapping, layout marking, road & canal levelling, and GIS deliverables executed with Trimble GPS R12i GNSS/RTK and Leica TS10 Total Station.',
     primaryCtaLabel: 'Get a Free Quote',
     primaryCtaLink: '/contact',
     primaryCtaBg: '',
@@ -193,7 +193,7 @@ export const DEFAULT_HERO_INTRO_CMS: HeroIntroCmsConfig = {
     heading: 'Practical Field Surveying Backed by Digital Precision',
     description:
       'Led by Amir Mulani from Ganesh Peth, Pune, S.R. Associates delivers verified Total Station, GNSS/RTK, contour, boundary demarcation, and CAD/GIS deliverables for landowners, civil contractors, architects, and industrial estates across Maharashtra.',
-    imageUrl: '/assets/aistudio/image_3_bf13371a.png',
+    imageUrl: '/assets/aistudio/image_3_bf13371a.webp',
     imageAlt: 'S.R. Associates field surveying operation with robotic total station',
     ctaLabel: 'Meet Our Survey Team',
     ctaLink: '/team',
@@ -253,7 +253,7 @@ export const DEFAULT_REAL_FIELDWORK_FULL_CONFIG: RealFieldworkFullConfig = {
   items: [
     {
       id: 'fw-viaduct',
-      url: '/assets/aistudio/image_7_10bf0044.png',
+      url: '/assets/aistudio/image_7_10bf0044.webp',
       title: 'Viaduct Prism Alignment',
       category: 'Field Operations',
       location: 'Elevated Viaduct Corridor',
@@ -270,7 +270,7 @@ export const DEFAULT_REAL_FIELDWORK_FULL_CONFIG: RealFieldworkFullConfig = {
     },
     {
       id: 'fw-highway',
-      url: '/assets/aistudio/image_1_b74693bf.png',
+      url: '/assets/aistudio/image_1_b74693bf.webp',
       title: 'Highway Interchange Traverse',
       category: 'Total Station Survey',
       location: 'Multi-Level Interchange',
@@ -287,7 +287,7 @@ export const DEFAULT_REAL_FIELDWORK_FULL_CONFIG: RealFieldworkFullConfig = {
     },
     {
       id: 'fw-rtk',
-      url: '/assets/aistudio/image_2_ecc54d24.png',
+      url: '/assets/aistudio/image_2_ecc54d24.webp',
       title: 'RTK Base & Rover Control',
       category: 'DGPS/GNSS Survey',
       location: '45-Hectare Development Zone',
@@ -304,7 +304,7 @@ export const DEFAULT_REAL_FIELDWORK_FULL_CONFIG: RealFieldworkFullConfig = {
     },
     {
       id: 'fw-grading',
-      url: '/assets/aistudio/image_5_e111a734.png',
+      url: '/assets/aistudio/image_5_e111a734.webp',
       title: 'Commercial Grading Inspection',
       category: 'Field Operations',
       location: 'Civil Earthworks Site',
@@ -321,7 +321,7 @@ export const DEFAULT_REAL_FIELDWORK_FULL_CONFIG: RealFieldworkFullConfig = {
     },
     {
       id: 'fw-boundary',
-      url: '/assets/aistudio/image_4_d51e60df.png',
+      url: '/assets/aistudio/image_4_d51e60df.webp',
       title: 'Boundary Monument Staking',
       category: 'Land Survey',
       location: 'Commercial Plot Perimeter',
@@ -338,7 +338,7 @@ export const DEFAULT_REAL_FIELDWORK_FULL_CONFIG: RealFieldworkFullConfig = {
     },
     {
       id: 'fw-bridge',
-      url: '/assets/aistudio/image_3_bf13371a.png',
+      url: '/assets/aistudio/image_3_bf13371a.webp',
       title: 'Cable-Stayed Bridge Control',
       category: 'Total Station Survey',
       location: 'Infrastructure Monitoring',
@@ -421,9 +421,9 @@ export const DEFAULT_EQUIPMENT_CMS: EquipmentCmsConfig = {
       visibleOnHero: true,
       visibleOnStrip: true,
       sortOrder: 1,
-      stripImage: DEFAULT_EQUIPMENT_SHOWCASE.leica.photos[0]?.url || '/assets/aistudio/image_6_9dac4462.png',
+      stripImage: DEFAULT_EQUIPMENT_SHOWCASE.leica.photos[0]?.url || '/assets/aistudio/image_6_9dac4462.webp',
       stripCategory: 'Optical & Electronic',
-      stripTitle: 'Leica Total Station',
+      stripTitle: 'Leica TS10',
       stripDescription:
         'High-precision electronic distance and angular measurement for topographic, structural, and boundary control surveys.',
       stripCtaLabel: 'Explore Equipment',
@@ -433,7 +433,7 @@ export const DEFAULT_EQUIPMENT_CMS: EquipmentCmsConfig = {
       visibleOnHero: true,
       visibleOnStrip: true,
       sortOrder: 2,
-      stripImage: DEFAULT_EQUIPMENT_SHOWCASE.trimble.photos[0]?.url || '/assets/aistudio/image_9_305cc216.png',
+      stripImage: DEFAULT_EQUIPMENT_SHOWCASE.trimble.photos[0]?.url || '/assets/aistudio/image_9_305cc216.webp',
       stripCategory: 'Satellite Positioning',
       stripTitle: 'Trimble GPS / GNSS',
       stripDescription:
@@ -445,7 +445,7 @@ export const DEFAULT_EQUIPMENT_CMS: EquipmentCmsConfig = {
       visibleOnHero: false,
       visibleOnStrip: true,
       sortOrder: 3,
-      stripImage: DEFAULT_EQUIPMENT_SHOWCASE.sokkia.photos[0]?.url || '/assets/aistudio/image_8_aa8f9d34.png',
+      stripImage: DEFAULT_EQUIPMENT_SHOWCASE.sokkia.photos[0]?.url || '/assets/aistudio/image_8_aa8f9d34.webp',
       stripCategory: 'Optical Levelling',
       stripTitle: 'SOKKIA Auto Level',
       stripDescription:

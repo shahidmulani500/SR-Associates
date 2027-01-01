@@ -167,6 +167,9 @@ export async function createGalleryMediaDoc(
   const user = auth.currentUser;
   if (!user) throw new Error('Sign in as admin to publish media to Firestore.');
   const safeId = mediaId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 120) || `media_${Date.now()}`;
+  if (payload.downloadUrl.startsWith('data:')) {
+    throw new Error('Cannot store inline base64 data URLs in Firestore. Use Cloud Storage or server media URL.');
+  }
   await setDoc(doc(db, COLLECTION_NAME, safeId), {
     title: payload.title.slice(0, 160),
     caption: payload.caption.slice(0, 1200),
@@ -176,7 +179,7 @@ export async function createGalleryMediaDoc(
     section: payload.section,
     location: payload.location.slice(0, 200),
     dateOfWork: payload.dateOfWork.slice(0, 40),
-    downloadUrl: payload.downloadUrl.slice(0, 1200),
+    downloadUrl: payload.downloadUrl.slice(0, 2048),
     storagePath: payload.storagePath.slice(0, 400),
     contentType: payload.contentType.slice(0, 80),
     sizeBytes: Math.max(0, Math.min(130_000_000, Math.round(payload.sizeBytes))),
@@ -216,6 +219,9 @@ export async function updateGalleryMediaDoc(
     >
   >
 ): Promise<void> {
+  if (typeof patch.downloadUrl === 'string' && patch.downloadUrl.startsWith('data:')) {
+    throw new Error('Cannot store inline base64 data URLs in Firestore.');
+  }
   await updateDoc(doc(db, COLLECTION_NAME, mediaId), {
     ...patch,
     updatedAt: serverTimestamp(),
@@ -223,7 +229,29 @@ export async function updateGalleryMediaDoc(
   invalidateFirestoreMediaCache();
 }
 
+export async function batchUpdateGallerySortOrder(
+  orderedIds: string[]
+): Promise<void> {
+  await auth.authStateReady();
+  await Promise.all(
+    orderedIds.map((id, idx) =>
+      updateDoc(doc(db, COLLECTION_NAME, id), {
+        sortOrder: (idx + 1) * 10,
+        updatedAt: serverTimestamp(),
+      })
+    )
+  );
+  invalidateFirestoreMediaCache();
+}
+
 export async function deleteGalleryMediaDoc(mediaId: string): Promise<void> {
   await deleteDoc(doc(db, COLLECTION_NAME, mediaId));
   invalidateFirestoreMediaCache();
+}
+
+export function isVideoContentType(contentType?: string | null, url?: string | null): boolean {
+  const mime = (contentType || '').toLowerCase();
+  if (mime.startsWith('video/')) return true;
+  const cleanUrl = (url || '').toLowerCase().split('?')[0];
+  return cleanUrl.endsWith('.mp4') || cleanUrl.endsWith('.webm') || cleanUrl.endsWith('.mov');
 }

@@ -971,7 +971,7 @@ export const ClientPortalPage: React.FC = () => {
                     </div>
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs border-t border-gridline pt-3">
                       <div><span className="text-ink-subtle block">Surveyor</span><strong className="text-navy">{selectedProject.assignedSurveyorName || 'Assigned by office'}</strong></div>
-                      <div><span className="text-ink-subtle block">Equipment</span><strong className="text-navy">{selectedProject.assignedEquipment || 'Trimble R12i / Leica TS16'}</strong></div>
+                      <div><span className="text-ink-subtle block">Equipment</span><strong className="text-navy">{selectedProject.assignedEquipment || 'Trimble R12i / Leica TS10'}</strong></div>
                       <div><span className="text-ink-subtle block">Schedule</span><strong className="text-navy">{selectedProject.scheduledDate || 'Confirmed soon'}</strong></div>
                       <div><span className="text-ink-subtle block">Progress</span><strong className="text-contour tabular-nums">{selectedProject.progressPct}%</strong></div>
                     </div>

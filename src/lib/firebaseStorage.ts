@@ -317,26 +317,7 @@ export async function uploadMediaToFirebaseStorage(
     }
   }
 
-  // Fallback to Base64 Data URL so uploads never fail with storage/unknown or bucket issues
-  try {
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result as string);
-      reader.onerror = reject;
-      reader.readAsDataURL(options.file instanceof Blob ? options.file : new Blob([options.file]));
-    });
-    return {
-      downloadUrl: dataUrl,
-      storagePath: `fallback/${safeName}`,
-      bucket: firebaseConfig.storageBucket || 'local-fallback',
-      contentType: options.file.type || 'image/jpeg',
-      sizeBytes: options.file.size,
-      fileName: safeName,
-      uploadedAt: new Date().toISOString(),
-    };
-  } catch (fallbackErr) {
-    throw new Error(formatStorageError(lastError));
-  }
+  throw new Error(formatStorageError(lastError));
 }
 
 export async function deleteMediaFromFirebaseStorage(storagePath: string): Promise<void> {

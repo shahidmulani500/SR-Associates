@@ -1330,7 +1330,7 @@ export function registerOperationsRoutes(app: Express): void {
             areaText: r.areaValue ? `${r.areaValue} ${r.areaUnit || ''}`.trim() : null,
             status: 'intake',
             progressPct: 12,
-            assignedEquipment: 'Trimble GPS R12i / Leica Total Station 16',
+            assignedEquipment: 'Trimble GPS R12i / Leica Total Station 10',
             scheduledDate: r.preferredDate,
             summary: r.notes || r.requiredWork || null,
             isDemo: r.isDemo,

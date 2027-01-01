@@ -244,7 +244,7 @@ export const RealFieldworkSection: React.FC<RealFieldworkSectionProps> = ({
     const cardRadius =
       typeof st.borderRadiusPx === 'number' ? st.borderRadiusPx : activeConfig.borderRadiusPx;
     const imgPadding = st.paddingPx && st.paddingPx > 0 ? `${st.paddingPx}px` : undefined;
-    const objectFitMode = st.objectFit || activeConfig.objectFit || 'cover';
+    const objectFitMode = st.objectFit || 'contain';
     const captionMode = st.captionPosition || activeConfig.captionPosition || 'below';
     const isOverlay = captionMode === 'overlay' && !horizontal;
     const zoomScale = st.zoomIntensity ?? activeConfig.hoverZoomIntensity ?? 1.03;

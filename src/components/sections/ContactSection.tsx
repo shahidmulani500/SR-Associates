@@ -93,6 +93,7 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
 
   const formLoadedAt = useRef(Date.now());
   const idempotencyKeyRef = useRef<string>(generateIdempotencyKey());
+  const inFlightSubmitRef = useRef<boolean>(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [name, setName] = useState('');
@@ -247,9 +248,11 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (inFlightSubmitRef.current) return;
     setSubmitError(null);
     if (!validate()) return;
 
+    inFlightSubmitRef.current = true;
     setSubmitting(true);
     try {
       // Upload optional attachments to Firebase Storage only when signed in & verified;
@@ -423,6 +426,7 @@ export const ContactSection: React.FC<ContactSectionProps> = ({
         }). Please try again or call ${BUSINESS_CONFIG.owner.phoneDisplay}.`
       );
     } finally {
+      inFlightSubmitRef.current = false;
       setSubmitting(false);
     }
   };

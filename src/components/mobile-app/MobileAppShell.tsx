@@ -1,15 +1,21 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
+  Briefcase,
+  Calendar,
   ChevronRight,
+  Compass,
+  Film,
   FolderKanban,
   Globe,
   Home,
   Images,
-  Layers,
+  Info,
+  Languages,
   Loader2,
   LogOut,
+  MapPin,
   Menu,
   MessageCircle,
   Moon,
@@ -18,26 +24,50 @@ import {
   Shield,
   Sparkles,
   Sun,
-  Upload,
   UserCheck,
   Users,
+  Video,
+  Wrench,
   X,
 } from 'lucide-react';
 import { useApp } from '../../contexts/AppContext';
 import { apiFetch } from '../../lib/api';
-import { fetchPublicGalleryCached, invalidateGalleryCache } from '../../lib/galleryCache';
+import { fetchPublicGalleryCached } from '../../lib/galleryCache';
+import {
+  fetchPublishedFirestoreMedia,
+  isVideoContentType,
+  normalizeCategoryLabel,
+  type FirebaseGalleryMediaItem,
+} from '../../lib/galleryFirebase';
 import { BUSINESS_CONFIG, buildWhatsAppLink } from '../../config/business';
-import { SIDEBAR_NAV_GROUPS, ADMIN_NAV_ITEM } from '../../config/navigation';
 import { EquipmentShowcaseSection } from '../sections/EquipmentShowcaseSection';
 import { NotificationBell } from '../ui/NotificationBell';
+import { AdaptiveImage } from '../ui/AdaptiveImage';
+import { useAutoTranslate } from '../../lib/autoTranslate';
+import { useT } from '../../lib/i18n';
 import {
   TeamMemberProfileModal,
   type PublicTeamMemberProfile,
 } from '../team/TeamMemberProfileModal';
-import { PhotoDetailsModal } from '../gallery/PhotoDetailsModal';
-import type { GalleryCategoryItem, GalleryImageItem, ProcessStepItem } from '../../types/platform';
+import { FullscreenImageViewer } from '../gallery/FullscreenImageViewer';
+import type { PublicSurveyProject } from '../../pages/SurveyProjectsPage';
+import type { GalleryCategoryItem, GalleryImageItem } from '../../types/platform';
+import type { LocaleCode } from '../../content';
 
-type MobileTab = 'home' | 'projects' | 'working' | 'team' | 'gallery';
+type AppTab = 'home' | 'services' | 'projects' | 'gallery' | 'ai';
+type MoreSheetView = 'menu' | 'about' | 'team' | 'equipment' | 'contact' | 'settings';
+
+interface UnifiedAppMedia {
+  id: string;
+  url: string;
+  title: string;
+  category: string;
+  location?: string;
+  caption?: string;
+  date?: string;
+  isVideo: boolean;
+  sortOrder: number;
+}
 
 function getInitials(name: string): string {
   return (
@@ -50,520 +80,712 @@ function getInitials(name: string): string {
   );
 }
 
+const SERVICES_LIST = [
+  {
+    title: 'Boundary & Demarcation',
+    desc: 'Accurate plot corner recovery and physical marking using Leica TS10 and GNSS/RTK.',
+  },
+  {
+    title: 'Topographic & Contour Survey',
+    desc: 'Detailed ground elevation, spot levels, drainage mapping, and CAD contour plans.',
+  },
+  {
+    title: 'Layout & Plot Subdivision',
+    desc: 'Road centerline staking, plot numbering, and construction benchmark setting.',
+  },
+  {
+    title: 'Road & Canal Levelling',
+    desc: 'Longitudinal and cross-section profiling with calibrated digital auto levels.',
+  },
+  {
+    title: 'Building Column & As-Built Layout',
+    desc: 'Foundation grid transfer and final structural verification against approved drawings.',
+  },
+];
+
+const AI_STARTER_PROMPTS = [
+  'Which documents do I need for a land boundary survey?',
+  'Difference between Total Station and DGPS/RTK survey',
+  'How long does a 5-acre topographic contour survey take?',
+  'How to read a 7/12 extract area in Guntha and Hectare?',
+];
+
 export const MobileAppShell: React.FC = () => {
   const {
     theme,
     toggleTheme,
+    locale,
+    setLocale,
     user,
     profile,
     isAdmin,
     openAuthModal,
     signOutUser,
     businessSettings,
-    pushToast,
-    cmsConfig,
   } = useApp();
+  const t = useT();
   const navigate = useNavigate();
 
-  const [activeTab, setActiveTab] = useState<MobileTab>('home');
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState<AppTab>('home');
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [moreView, setMoreView] = useState<MoreSheetView>('menu');
   const [team, setTeam] = useState<PublicTeamMemberProfile[]>([]);
   const [selectedMember, setSelectedMember] = useState<PublicTeamMemberProfile | null>(null);
+  const [projects, setProjects] = useState<PublicSurveyProject[]>([]);
+  const [projectsLoading, setProjectsLoading] = useState(true);
+  const [selectedProject, setSelectedProject] = useState<PublicSurveyProject | null>(null);
 
   const [categories, setCategories] = useState<GalleryCategoryItem[]>([]);
-  const [images, setImages] = useState<GalleryImageItem[]>([]);
+  const [apiImages, setApiImages] = useState<GalleryImageItem[]>([]);
+  const [fbMedia, setFbMedia] = useState<FirebaseGalleryMediaItem[]>([]);
   const [galleryLoading, setGalleryLoading] = useState(true);
-  const [photoIdx, setPhotoIdx] = useState<number | null>(null);
+  const [galleryMode, setGalleryMode] = useState<'all' | 'photos' | 'videos'>('all');
+  const [viewerIndex, setViewerIndex] = useState<number | null>(null);
 
-  const [steps, setSteps] = useState<ProcessStepItem[]>([]);
-
-  // Mobile Admin Quick Photo Upload Drawer
-  const [uploadOpen, setUploadOpen] = useState(false);
-  const [uploadTitle, setUploadTitle] = useState('');
-  const [uploadLocation, setUploadLocation] = useState('Daund, Pune');
-  const [uploadFile, setUploadFile] = useState<File | null>(null);
-  const [uploadPreview, setUploadPreview] = useState('');
-  const [uploading, setUploading] = useState(false);
-
-  const loadSharedData = useCallback(async () => {
+  const loadSharedData = useCallback(async (force = false) => {
     try {
-      const [teamRes, galRes, processRes] = await Promise.all([
-        apiFetch<{ team: PublicTeamMemberProfile[] }>('/api/public/team').catch(() => ({ team: [] })),
-        fetchPublicGalleryCached(false, false).catch(() => ({ categories: [], images: [] })),
-        apiFetch<{ steps?: ProcessStepItem[] }>('/api/process/public').catch(() => ({ steps: [] })),
+      const [teamRes, galRes, fbRes, projRes] = await Promise.allSettled([
+        apiFetch<{ team: PublicTeamMemberProfile[] }>('/api/public/team'),
+        fetchPublicGalleryCached(force, false),
+        fetchPublishedFirestoreMedia(force),
+        apiFetch<{ projects?: PublicSurveyProject[] }>('/api/public/survey-projects'),
       ]);
-      setTeam(teamRes.team || []);
-      setCategories(galRes.categories || []);
-      setImages(galRes.images || []);
-      setSteps(processRes.steps || []);
+      if (teamRes.status === 'fulfilled') setTeam(teamRes.value.team || []);
+      if (galRes.status === 'fulfilled') {
+        setCategories(galRes.value.categories || []);
+        setApiImages(galRes.value.images || []);
+      }
+      if (fbRes.status === 'fulfilled') setFbMedia(fbRes.value || []);
+      if (projRes.status === 'fulfilled') setProjects(projRes.value.projects || []);
     } finally {
       setGalleryLoading(false);
+      setProjectsLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void loadSharedData();
-    const onRealtime = () => void loadSharedData();
+    void loadSharedData(false);
+    const onRealtime = () => void loadSharedData(true);
     window.addEventListener('sr:realtime', onRealtime);
     return () => window.removeEventListener('sr:realtime', onRealtime);
   }, [loadSharedData]);
 
   useEffect(() => {
-    document.body.style.overflow = drawerOpen ? 'hidden' : '';
+    document.body.style.overflow = moreOpen || selectedProject ? 'hidden' : '';
     return () => {
       document.body.style.overflow = '';
     };
-  }, [drawerOpen]);
+  }, [moreOpen, selectedProject]);
 
-  const catMap = new Map(categories.map((c) => [c.id, c]));
+  const catMap = useMemo(() => new Map(categories.map((c) => [c.id, c.title])), [categories]);
 
-  const displayTeam: PublicTeamMemberProfile[] =
-    team.length > 0
-      ? team
-      : [
-          {
-            id: 'owner',
-            name: BUSINESS_CONFIG.owner.name,
-            roleTitle: BUSINESS_CONFIG.owner.role,
-            phone: BUSINESS_CONFIG.owner.phoneDisplay,
-            shortBio: 'Founder & principal lead at S.R. Associates.',
-            isOwner: true,
-          },
-          ...BUSINESS_CONFIG.team.map((m) => ({
-            id: m.id,
-            name: m.name,
-            roleTitle: m.role,
-            phone: m.phoneDisplay,
-            shortBio: 'Field surveying specialist at S.R. Associates.',
-          })),
-        ];
+  // Exact same live Gallery + Videos + Admin Sort Order as main website (strictly Gallery uploads)
+  const syncedGallery = useMemo<UnifiedAppMedia[]>(() => {
+    const out: UnifiedAppMedia[] = [];
+    const seen = new Set<string>();
 
-  const handleMobileUpload = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!uploadFile || !uploadTitle.trim()) {
-      pushToast('Please select a photo and enter a title.', 'warning');
-      return;
-    }
-    setUploading(true);
-    try {
-      const bitmap = await createImageBitmap(uploadFile);
-      const scale = bitmap.width > 1600 ? 1600 / bitmap.width : 1;
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      canvas.getContext('2d')?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      bitmap.close();
-      const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.88));
-      if (!blob) throw new Error('Could not process photo.');
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const rd = new FileReader();
-        rd.onload = () => resolve(String(rd.result || ''));
-        rd.onerror = () => reject(new Error('Read error.'));
-        rd.readAsDataURL(blob);
+    const sortedFb = [...fbMedia].sort((a, b) => a.sortOrder - b.sortOrder);
+    for (const item of sortedFb) {
+      if (!item.published || item.archived || !item.downloadUrl) continue;
+      if (item.section !== 'gallery' && item.section !== 'both') continue;
+      if (seen.has(item.downloadUrl)) continue;
+      seen.add(item.downloadUrl);
+      out.push({
+        id: `fb-${item.id}`,
+        url: item.downloadUrl,
+        title: item.title,
+        category: item.category,
+        location: item.location || undefined,
+        caption: item.caption || undefined,
+        date: item.dateOfWork || undefined,
+        isVideo: isVideoContentType(item.contentType, item.downloadUrl),
+        sortOrder: item.sortOrder,
       });
-      const base64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
-      await apiFetch('/api/admin/gallery/images', {
-        method: 'POST',
-        body: JSON.stringify({
-          categoryId: categories[0]?.id,
-          projectTitle: uploadTitle.trim(),
-          projectName: uploadTitle.trim(),
-          location: uploadLocation.trim(),
-          imageBase64: base64,
-          mimeType: 'image/jpeg',
-          status: 'published',
-          assignedSections: ['gallery', 'field_operations'],
-        }),
-      });
-      invalidateGalleryCache();
-      setUploadOpen(false);
-      setUploadTitle('');
-      setUploadFile(null);
-      setUploadPreview('');
-      await loadSharedData();
-      pushToast('Updated Successfully', 'success');
-    } catch (err) {
-      pushToast((err as Error).message || 'Upload failed.', 'error');
-    } finally {
-      setUploading(false);
     }
-  };
+
+    const sortedApi = [...apiImages].sort(
+      (a, b) =>
+        (typeof a.sortOrder === 'number' ? a.sortOrder : a.id) -
+        (typeof b.sortOrder === 'number' ? b.sortOrder : b.id)
+    );
+    for (const img of sortedApi) {
+      const placements =
+        img.assignedSections && img.assignedSections.length > 0
+          ? img.assignedSections
+          : ['gallery'];
+      if (!placements.includes('gallery')) continue;
+      if (!img.imageUrl || seen.has(img.imageUrl)) continue;
+      seen.add(img.imageUrl);
+      out.push({
+        id: `api-${img.id}`,
+        url: img.imageUrl,
+        title: img.projectTitle,
+        category: normalizeCategoryLabel(catMap.get(img.categoryId) || img.surveyType),
+        location: img.location || undefined,
+        caption: img.caption || img.projectName || undefined,
+        date: img.dateOfWork || undefined,
+        isVideo: isVideoContentType(img.mimeType, img.imageUrl),
+        sortOrder: 10000 + (typeof img.sortOrder === 'number' ? img.sortOrder : img.id),
+      });
+    }
+
+    return out.sort((a, b) => a.sortOrder - b.sortOrder);
+  }, [apiImages, catMap, fbMedia]);
+
+  const syncedPhotos = useMemo(() => syncedGallery.filter((m) => !m.isVideo), [syncedGallery]);
+  const syncedVideos = useMemo(() => syncedGallery.filter((m) => m.isVideo), [syncedGallery]);
+
+  const displayTeam: PublicTeamMemberProfile[] = useMemo(
+    () =>
+      team.length > 0
+        ? team
+        : [
+            {
+              id: 'owner',
+              name: BUSINESS_CONFIG.owner.name,
+              roleTitle: BUSINESS_CONFIG.owner.role,
+              phone: BUSINESS_CONFIG.owner.phoneDisplay,
+              shortBio: 'Founder & principal surveyor at S.R. Associates.',
+              isOwner: true,
+            },
+            ...BUSINESS_CONFIG.team.map((m) => ({
+              id: m.id,
+              name: m.name,
+              roleTitle: m.role,
+              phone: m.phoneDisplay,
+              shortBio: 'Field surveying specialist at S.R. Associates.',
+            })),
+          ],
+    [team]
+  );
+
+  // Full automatic translation inside the Mobile App
+  const appTexts = useMemo(() => {
+    const arr: string[] = [
+      'Field Surveying App',
+      'Precision Land Surveying in Your Pocket',
+      'Explore services, live survey projects, field photography, videos, and quick surveying guidance.',
+      'Latest Field Photos',
+      'View all',
+      'Need a Land Survey Quote?',
+      'Submit plot details for a fast official receipt.',
+      'Surveying Services',
+      'Request Quotation',
+      'Survey Projects',
+      'Full list',
+      'SurveyX AI Assistant',
+      'Get instant help with land measurement conversions, survey documents, and equipment comparisons.',
+      'Open Full AI Assistant',
+      'Common Questions',
+      'About Us',
+      'Switch to Full Website',
+      'Completed',
+      'Ongoing',
+      'Planned',
+      ...SERVICES_LIST.flatMap((s) => [s.title, s.desc]),
+      ...AI_STARTER_PROMPTS,
+    ];
+    syncedGallery.forEach((m) => {
+      arr.push(m.title, m.category);
+      if (m.caption) arr.push(m.caption);
+      if (m.location) arr.push(m.location);
+    });
+    projects.forEach((p) => {
+      arr.push(p.title, p.projectType);
+      if (p.location) arr.push(p.location);
+      if (p.description) arr.push(p.description);
+      if (p.technicalDetails) arr.push(p.technicalDetails);
+    });
+    displayTeam.forEach((m) => {
+      if (m.roleTitle) arr.push(m.roleTitle);
+      if (m.shortBio) arr.push(m.shortBio);
+    });
+    return arr;
+  }, [displayTeam, projects, syncedGallery]);
+  const tr = useAutoTranslate(appTexts);
 
   const phoneDisplay = businessSettings.phone || BUSINESS_CONFIG.owner.phoneDisplay;
   const waDigits = phoneDisplay.replace(/\D/g, '') || BUSINESS_CONFIG.owner.whatsappDigits;
 
+  const openMoreAt = (view: MoreSheetView) => {
+    setMoreView(view);
+    setMoreOpen(true);
+  };
+
+  const languageOptions: Array<{ code: LocaleCode; label: string }> = [
+    { code: 'en', label: 'English' },
+    { code: 'mr', label: 'मराठी' },
+    { code: 'hi', label: 'हिन्दी' },
+  ];
+
+  const showPhotos = galleryMode === 'all' || galleryMode === 'photos';
+  const showVideos = galleryMode === 'all' || galleryMode === 'videos';
+
   return (
-    <div className="min-h-screen bg-[#FFF9F2] dark:bg-[#000000] text-[#1C1612] dark:text-white flex flex-col max-w-lg mx-auto shadow-2xl border-x border-[#EAD8C5]/70 dark:border-[#242424] pb-24">
-      {/* Native-Style Mobile App Top Bar */}
-      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 bg-white/95 dark:bg-[#050505]/95 backdrop-blur-md border-b border-[#EAD8C5] dark:border-[#242424] px-3.5 py-2.5">
-        <div className="flex items-center gap-2 min-w-0">
-          <button
-            type="button"
-            onClick={() => setDrawerOpen(true)}
-            aria-label="Open full app navigation menu"
-            className="h-9 w-9 shrink-0 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] flex items-center justify-center text-[#181411] dark:text-white"
-          >
-            <Menu className="w-4 h-4" />
-          </button>
+    <div className="min-h-screen bg-[#F1F5F9] dark:bg-[#06090F] text-[#0F172A] dark:text-[#F8FAFC] flex flex-col max-w-md mx-auto shadow-2xl border-x border-[#CBD5E1]/70 dark:border-[#1E293B] pb-24 font-sans">
+      {/* Distinct Mobile-First Top App Bar */}
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 bg-[#0F172A] text-white px-4 py-3 shadow-md">
+        <div className="flex items-center gap-2.5 min-w-0">
           <img
             src={BUSINESS_CONFIG.logoSrc}
             alt="SR Associates"
-            className="h-8 w-8 rounded-lg object-contain bg-white border border-[#EAD8C5] p-0.5 shrink-0"
+            className="h-9 w-9 rounded-xl object-contain bg-white p-0.5 shrink-0"
           />
           <div className="min-w-0">
-            <p className="font-display text-sm font-bold text-[#181411] dark:text-white truncate leading-tight">
-              SR Associates
+            <p className="font-display text-sm font-bold truncate leading-tight">
+              S.R. Associates
             </p>
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-[#B47B1B] dark:text-[#00C8FF] truncate">
-              Full Surveying App
+            <p className="text-[10px] text-[#38BDF8] font-medium truncate">
+              {tr('Field Surveying App')}
             </p>
           </div>
         </div>
+
         <div className="flex items-center gap-1.5 shrink-0">
           <NotificationBell />
           <button
             type="button"
             onClick={toggleTheme}
-            aria-label="Toggle Theme"
-            className="h-9 w-9 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#0A0A0A] flex items-center justify-center"
+            aria-label="Toggle theme"
+            className="h-9 w-9 rounded-xl bg-white/10 hover:bg-white/15 flex items-center justify-center transition-colors"
           >
             {theme === 'dark' ? (
-              <Sun className="w-4 h-4 text-amber-700 dark:text-amber-400" />
+              <Sun className="w-4 h-4 text-amber-300" />
             ) : (
-              <Moon className="w-4 h-4 text-[#181411]" />
+              <Moon className="w-4 h-4 text-sky-200" />
             )}
           </button>
           <button
             type="button"
-            onClick={() => navigate('/')}
-            title="Switch to Website View"
-            className="h-9 px-2.5 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FDF1E6] dark:bg-[#0A0A0A] text-[10px] font-bold text-[#181411] dark:text-white inline-flex items-center gap-1"
+            onClick={() => openMoreAt('menu')}
+            aria-label={t('common.more')}
+            className="h-9 px-2.5 rounded-xl bg-[#0EA5E9] hover:bg-[#0284C7] text-white text-[11px] font-bold inline-flex items-center gap-1 transition-colors"
           >
-            <Globe className="w-3.5 h-3.5 text-[#B47B1B] dark:text-[#00C8FF]" />
-            Web
+            <Menu className="w-4 h-4" />
+            {t('common.more')}
           </button>
         </div>
       </header>
 
-      {/* Main Scrollable App Body */}
+      {/* Main Mobile App Body */}
       <main className="flex-1 p-4 space-y-5">
         {activeTab === 'home' && (
           <>
-            {/* Welcome Card */}
-            <div className="rounded-3xl bg-[#181411] dark:bg-[#0A0A0A] dark:border dark:border-[#242424] text-white p-5 space-y-3 shadow-md">
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#D49B2A]">
-                {businessSettings.address ? 'Daund · Pune District' : 'Land Surveyors'}
+            <section className="rounded-3xl bg-gradient-to-br from-[#0F172A] via-[#1E293B] to-[#0C4A6E] text-white p-5 space-y-3.5 shadow-lg">
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#38BDF8]">
+                Daund · Pune · Maharashtra
               </p>
-              <h1 className="font-display text-2xl font-bold leading-tight">
-                {cmsConfig.heroHeadline || 'Accurate Land Surveying, From Field to Drawing'}
+              <h1 className="font-display text-xl font-bold leading-snug">
+                {tr('Precision Land Surveying in Your Pocket')}
               </h1>
-              <p className="text-xs text-white/75 leading-relaxed">
-                Complete access to SurveyX AI, GIS Map Explorer, Client Portal, Projects, Gallery, Team, Settings, and Admin tools.
+              <p className="text-xs text-slate-200 leading-relaxed">
+                {tr(
+                  'Explore services, live survey projects, field photography, videos, and quick surveying guidance.'
+                )}
               </p>
               <div className="grid grid-cols-2 gap-2.5 pt-1">
                 <a
                   href={`tel:${phoneDisplay.replace(/\s+/g, '')}`}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#D49B2A] text-[#181411] py-3 text-xs font-bold"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#0EA5E9] text-white py-2.5 text-xs font-bold shadow-sm"
                 >
-                  <Phone className="w-4 h-4" /> Call Now
+                  <Phone className="w-4 h-4" /> {t('common.call')}
                 </a>
                 <a
                   href={buildWhatsAppLink(waDigits, BUSINESS_CONFIG.whatsappPrefill)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-white/12 text-white border border-white/15 py-3 text-xs font-bold"
+                  className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-white/12 text-white border border-white/20 py-2.5 text-xs font-bold"
                 >
-                  <MessageCircle className="w-4 h-4 text-[#D49B2A]" /> WhatsApp
+                  <MessageCircle className="w-4 h-4 text-[#38BDF8]" /> {t('common.whatsapp')}
                 </a>
               </div>
-            </div>
+            </section>
 
-            {/* Real Equipment Showcase (7 Leica Total Station + 7 Trimble GPS photos) */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <h2 className="font-display text-base font-bold text-[#181411] dark:text-white">
-                  Our Primary Equipment
-                </h2>
-                <span className="text-[10px] font-semibold text-[#8E7763] dark:text-[#A1A1AA]">
-                  Real Photos · Tap to Zoom
-                </span>
-              </div>
-              <EquipmentShowcaseSection compact mobileLayout />
-            </div>
-
-            {/* Complete App Modules Quick Grid */}
-            <div className="grid grid-cols-2 gap-2.5">
+            {/* Quick App Shortcuts */}
+            <section className="grid grid-cols-2 gap-2.5">
               {[
-                { label: 'SurveyX AI', sub: 'Ask questions', to: '/survey-gpt', bg: 'bg-violet-100 dark:bg-violet-500/20', fg: 'text-violet-700 dark:text-violet-300', icon: Sparkles },
-                { label: 'GIS Explorer', sub: 'Live map & coords', to: '/gis', bg: 'bg-emerald-100 dark:bg-emerald-500/20', fg: 'text-emerald-700 dark:text-emerald-300', icon: FolderKanban },
-                { label: 'Client Portal', sub: 'Track your job', to: '/portal', bg: 'bg-blue-100 dark:bg-blue-500/20', fg: 'text-blue-700 dark:text-blue-300', icon: UserCheck },
-                { label: 'Settings', sub: 'Theme & display', to: '/settings', bg: 'bg-yellow-100 dark:bg-yellow-500/20', fg: 'text-yellow-800 dark:text-yellow-300', icon: Settings },
-              ].map((card) => {
-                const Icon = card.icon;
+                {
+                  label: t('nav.services'),
+                  sub: '5',
+                  icon: Briefcase,
+                  onClick: () => setActiveTab('services'),
+                },
+                {
+                  label: t('nav.projects'),
+                  sub: `${projects.length}`,
+                  icon: FolderKanban,
+                  onClick: () => setActiveTab('projects'),
+                },
+                {
+                  label: t('nav.gallery'),
+                  sub: `${syncedPhotos.length} · ${syncedVideos.length}`,
+                  icon: Images,
+                  onClick: () => setActiveTab('gallery'),
+                },
+                {
+                  label: 'SurveyX AI',
+                  sub: 'Q&A',
+                  icon: Sparkles,
+                  onClick: () => setActiveTab('ai'),
+                },
+              ].map((tile) => {
+                const Icon = tile.icon;
                 return (
-                  <Link
-                    key={card.to}
-                    to={card.to}
-                    className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-3.5 space-y-2 shadow-sm active:scale-[0.98] transition-transform"
+                  <button
+                    key={tile.label}
+                    type="button"
+                    onClick={tile.onClick}
+                    className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#0F172A] p-3.5 text-left space-y-2 shadow-sm active:scale-[0.98] transition-transform"
                   >
-                    <span className={`h-9 w-9 rounded-xl flex items-center justify-center ${card.bg} ${card.fg}`}>
+                    <span className="h-9 w-9 rounded-xl bg-[#E0F2FE] dark:bg-[#0EA5E9]/20 text-[#0284C7] dark:text-[#38BDF8] flex items-center justify-center">
                       <Icon className="w-4 h-4" />
                     </span>
                     <div>
-                      <p className="font-display text-sm font-bold text-[#181411] dark:text-white">{card.label}</p>
-                      <p className="text-[11px] text-[#8E7763] dark:text-[#A1A1AA]">{card.sub}</p>
+                      <p className="font-display text-sm font-bold">{tile.label}</p>
+                      <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] tabular-nums">
+                        {tile.sub}
+                      </p>
                     </div>
-                  </Link>
+                  </button>
                 );
               })}
-            </div>
+            </section>
 
-            {/* Admin-Only Mobile Quick Action */}
-            {isAdmin && (
-              <div className="rounded-2xl border border-[#D49B2A]/45 dark:border-[#168BFF]/40 bg-[#FDF0D5]/70 dark:bg-[#168BFF]/10 p-4 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <Shield className="w-5 h-5 text-[#B47B1B] dark:text-[#00C8FF] shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-[#181411] dark:text-white">Admin &amp; Operations</p>
-                    <p className="text-[10px] text-[#6E5A49] dark:text-[#A1A1AA]">Upload gallery photos or manage records</p>
-                  </div>
-                </div>
-                <div className="flex gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setUploadOpen(true)}
-                    className="rounded-xl bg-[#181411] dark:bg-[#168BFF] px-3 py-2 text-[11px] font-bold text-white inline-flex items-center gap-1"
-                  >
-                    <Upload className="w-3.5 h-3.5" /> Photo
-                  </button>
-                  <Link
-                    to="/admin"
-                    className="rounded-xl border border-[#181411] dark:border-[#168BFF] px-3 py-2 text-[11px] font-bold text-[#181411] dark:text-white"
-                  >
-                    Admin
-                  </Link>
-                </div>
-              </div>
-            )}
-
-            {/* Quick Team Preview */}
-            <div className="space-y-3">
+            {/* Latest Uploaded Gallery Preview (Strict zero-crop AdaptiveImage) */}
+            <section className="space-y-2.5">
               <div className="flex items-center justify-between">
-                <h2 className="font-display text-base font-bold text-[#181411] dark:text-white">Our Team</h2>
+                <h2 className="font-display text-sm font-bold">{tr('Latest Field Photos')}</h2>
                 <button
                   type="button"
-                  onClick={() => setActiveTab('team')}
-                  className="text-xs font-bold text-[#B47B1B] dark:text-[#00C8FF] inline-flex items-center gap-0.5"
+                  onClick={() => setActiveTab('gallery')}
+                  className="text-xs font-bold text-[#0284C7] dark:text-[#38BDF8] inline-flex items-center gap-0.5"
                 >
-                  See all <ChevronRight className="w-3.5 h-3.5" />
+                  {tr('View all')} <ChevronRight className="w-3.5 h-3.5" />
                 </button>
               </div>
-              <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1">
-                {displayTeam.map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => setSelectedMember(m)}
-                    className="shrink-0 w-36 text-left rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] overflow-hidden shadow-sm"
-                  >
-                    <div className="aspect-square bg-[#FDF1E6] dark:bg-[#111111] flex items-center justify-center overflow-hidden">
-                      {m.photoData ? (
-                        <img src={m.photoData} alt={m.name} className="h-full w-full object-cover object-top" />
-                      ) : (
-                        <span className="h-14 w-14 rounded-2xl bg-[#181411] dark:bg-[#168BFF] text-white font-display font-bold text-lg flex items-center justify-center">
-                          {getInitials(m.name)}
-                        </span>
-                      )}
-                    </div>
-                    <div className="p-2.5">
-                      <p className="text-xs font-bold text-[#181411] dark:text-white truncate">{m.name}</p>
-                      <p className="text-[10px] text-[#B47B1B] dark:text-[#00C8FF] truncate">{m.roleTitle}</p>
-                    </div>
-                  </button>
-                ))}
+              {galleryLoading ? (
+                <div className="flex items-center justify-center py-6 gap-2 text-xs text-[#64748B]">
+                  <Loader2 className="w-4 h-4 animate-spin" /> {t('common.loading')}
+                </div>
+              ) : syncedPhotos.length === 0 ? (
+                <div className="rounded-2xl border border-dashed border-[#CBD5E1] dark:border-[#1E293B] bg-white dark:bg-[#0F172A] p-5 text-center text-xs text-[#64748B] dark:text-[#94A3B8]">
+                  {t('gallery.emptyDesc')}
+                </div>
+              ) : (
+                <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1 items-start">
+                  {syncedPhotos.slice(0, 6).map((item, idx) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => {
+                        setGalleryMode('photos');
+                        setViewerIndex(idx);
+                      }}
+                      className="shrink-0 w-36 rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#0F172A] overflow-hidden text-left shadow-sm"
+                    >
+                      <AdaptiveImage
+                        src={item.url}
+                        alt={tr(item.title)}
+                        initialAspect="4 / 3"
+                        maxHeightPx={120}
+                      />
+                      <p className="px-2.5 py-2 text-[11px] font-semibold truncate">
+                        {tr(item.title)}
+                      </p>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            <Link
+              to="/contact"
+              className="flex items-center justify-between gap-3 rounded-2xl border border-[#0EA5E9]/30 bg-[#E0F2FE]/70 dark:bg-[#0EA5E9]/10 p-4"
+            >
+              <div>
+                <p className="font-display text-sm font-bold text-[#0C4A6E] dark:text-[#7DD3FC]">
+                  {tr('Need a Land Survey Quote?')}
+                </p>
+                <p className="text-[11px] text-[#334155] dark:text-[#94A3B8]">
+                  {tr('Submit plot details for a fast official receipt.')}
+                </p>
               </div>
-            </div>
+              <ArrowRight className="w-4 h-4 text-[#0284C7] dark:text-[#38BDF8] shrink-0" />
+            </Link>
           </>
         )}
 
-        {activeTab === 'projects' && (
-          <div className="space-y-4">
-            <h1 className="font-display text-xl font-bold text-[#181411] dark:text-white">Survey Projects &amp; Services</h1>
-            <div className="space-y-3">
-              {[
-                { title: 'Boundary & Demarcation', desc: 'Corner recovery and plot marking with Total Station & GNSS/RTK.' },
-                { title: 'Topographic & Contour Plans', desc: 'Spot elevations, drainage relief, and CAD drawings.' },
-                { title: 'Layout & Subdivision Marking', desc: 'Plot staking, road centerlines, and site control benchmarks.' },
-                { title: 'Road & Canal Levelling', desc: 'Longitudinal and cross-section profiling with digital auto level.' },
-              ].map((s) => (
-                <Link
-                  key={s.title}
-                  to="/services"
-                  className="flex items-center justify-between gap-3 rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-4 shadow-sm"
-                >
-                  <div>
-                    <p className="font-display text-sm font-bold text-[#181411] dark:text-white">{s.title}</p>
-                    <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] mt-0.5">{s.desc}</p>
-                  </div>
-                  <ArrowRight className="w-4 h-4 text-[#B47B1B] shrink-0" />
-                </Link>
-              ))}
-            </div>
-            <Link
-              to="/projects"
-              className="flex items-center justify-center gap-2 rounded-2xl bg-[#181411] dark:bg-[#168BFF] py-3.5 text-xs font-bold text-white"
-            >
-              Open Full Projects &amp; Deliverables
-            </Link>
-          </div>
-        )}
-
-        {activeTab === 'working' && (
-          <div className="space-y-4">
-            <div className="space-y-1">
-              <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#B47B1B] dark:text-[#00C8FF]">
-                Five-Stage Engineering Methodology
-              </p>
-              <h1 className="font-display text-xl font-bold text-[#181411] dark:text-white">
-                {cmsConfig.processTitle || 'How Our Surveying Process Works'}
-              </h1>
-              <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] leading-relaxed">
-                {cmsConfig.processSubtitle ||
-                  'Every survey follows a disciplined five-step engineering sequence from document verification to signed CAD/GIS delivery.'}
-              </p>
-            </div>
-            <div className="space-y-3">
-              {(steps.length > 0
-                ? steps
-                : [
-                    { id: 1, stepNumber: 1, title: 'Initial Consultation', subtitle: 'Scope, 7/12 Extract & Project Briefing', caption: 'Review parcel documents, purpose, and site access.', detail: '', imageUrl: '/images/step-1-site-visit.jpg' },
-                    { id: 2, stepNumber: 2, title: 'Site Inspection & Planning', subtitle: 'Reconnaissance & Control Network Setup', caption: 'Identify stable control benchmarks and prism sightlines.', detail: '', imageUrl: '/images/step-2-setup.jpg' },
-                    { id: 3, stepNumber: 3, title: 'Field Survey & Data Collection', subtitle: 'Total Station & GNSS/RTK Observations', caption: 'Record boundary corners, spot elevations, and structures.', detail: '', imageUrl: '/images/step-3-measurement.jpg' },
-                    { id: 4, stepNumber: 4, title: 'Data Processing & Analysis', subtitle: 'Traverse Adjustment & Contours', caption: 'Verify closure accuracy and draft CAD/GIS layers.', detail: '', imageUrl: '/images/step-4-processing.jpg' },
-                    { id: 5, stepNumber: 5, title: 'Final Report & Delivery', subtitle: 'Verified Drawings & Client Walkthrough', caption: 'Deliver signed PDF plans, DXF/DWG, and GIS files.', detail: '', imageUrl: '/images/step-5-final-drawing.jpg' },
-                  ]
-              ).map((st) => (
+        {activeTab === 'services' && (
+          <section className="space-y-3.5">
+            <h1 className="font-display text-lg font-bold">{tr('Surveying Services')}</h1>
+            <div className="space-y-2.5">
+              {SERVICES_LIST.map((srv) => (
                 <div
-                  key={st.id}
-                  className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] overflow-hidden shadow-sm"
+                  key={srv.title}
+                  className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#0F172A] p-4 space-y-1.5 shadow-sm"
                 >
-                  {'imageUrl' in st && st.imageUrl && (
-                    <img
-                      src={st.imageUrl}
-                      alt={st.title}
-                      loading="lazy"
-                      className="w-full aspect-[4/3] object-cover"
-                    />
-                  )}
-                  <div className="p-4 flex items-start gap-3">
-                    <span className="h-7 w-7 shrink-0 rounded-lg bg-[#181411] dark:bg-[#168BFF] text-[#D49B2A] dark:text-white font-display text-xs font-bold flex items-center justify-center tabular-nums">
-                      {String(st.stepNumber).padStart(2, '0')}
-                    </span>
-                    <div className="space-y-1">
-                      <p className="font-display text-sm font-bold text-[#181411] dark:text-white">{st.title}</p>
-                      {st.subtitle && (
-                        <p className="text-[11px] font-semibold text-[#B47B1B] dark:text-[#00C8FF]">
-                          {st.subtitle}
-                        </p>
-                      )}
-                      {'caption' in st && st.caption && (
-                        <p className="text-xs text-[#2E2218] dark:text-white/85 leading-relaxed">
-                          {st.caption}
-                        </p>
-                      )}
-                      {'detail' in st && st.detail && (
-                        <p className="text-[11px] text-[#6E5A49] dark:text-[#A1A1AA] leading-relaxed">
-                          {st.detail}
-                        </p>
-                      )}
-                    </div>
+                  <div className="flex items-start justify-between gap-2">
+                    <h2 className="font-display text-sm font-bold">{tr(srv.title)}</h2>
+                    <Compass className="w-4 h-4 text-[#0284C7] dark:text-[#38BDF8] shrink-0 mt-0.5" />
                   </div>
+                  <p className="text-xs text-[#64748B] dark:text-[#94A3B8] leading-relaxed">
+                    {tr(srv.desc)}
+                  </p>
                 </div>
               ))}
             </div>
-          </div>
+            <Link
+              to="/contact"
+              className="flex items-center justify-center gap-2 rounded-2xl bg-[#0F172A] dark:bg-[#0EA5E9] py-3 text-xs font-bold text-white"
+            >
+              {tr('Request Quotation')} <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </section>
         )}
 
-        {activeTab === 'team' && (
-          <div className="space-y-4">
-            <h1 className="font-display text-xl font-bold text-[#181411] dark:text-white">Meet Our Team</h1>
-            <div className="space-y-3">
-              {displayTeam.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => setSelectedMember(m)}
-                  className="w-full text-left flex items-center gap-3.5 rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-3.5 shadow-sm active:scale-[0.99] transition-transform"
-                >
-                  <div className="h-16 w-16 shrink-0 rounded-2xl overflow-hidden bg-[#FDF1E6] dark:bg-[#111111] flex items-center justify-center">
-                    {m.photoData ? (
-                      <img src={m.photoData} alt={m.name} className="h-full w-full object-cover object-top" />
-                    ) : (
-                      <span className="font-display text-lg font-bold text-[#181411] dark:text-white">
-                        {getInitials(m.name)}
-                      </span>
-                    )}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="font-display text-sm font-bold text-[#181411] dark:text-white truncate">{m.name}</p>
-                    <p className="text-xs font-semibold text-[#B47B1B] dark:text-[#00C8FF]">{m.roleTitle}</p>
-                    {m.shortBio && (
-                      <p className="text-[11px] text-[#6E5A49] dark:text-[#A1A1AA] line-clamp-1 mt-0.5">{m.shortBio}</p>
-                    )}
-                  </div>
-                  <ChevronRight className="w-4 h-4 text-[#8E7763] shrink-0" />
-                </button>
-              ))}
+        {activeTab === 'projects' && (
+          <section className="space-y-3.5">
+            <div className="flex items-center justify-between">
+              <h1 className="font-display text-lg font-bold">{t('projects.title')}</h1>
+              <Link
+                to="/projects"
+                className="text-[11px] font-bold text-[#0284C7] dark:text-[#38BDF8]"
+              >
+                {tr('Full list')}
+              </Link>
             </div>
-          </div>
-        )}
-
-        {activeTab === 'gallery' && (
-          <div className="space-y-4">
-            <h1 className="font-display text-xl font-bold text-[#181411] dark:text-white">Project Gallery</h1>
-            {galleryLoading ? (
-              <div className="flex items-center justify-center py-12 gap-2 text-xs text-[#6E5A49]">
-                <Loader2 className="w-4 h-4 animate-spin" /> Loading gallery…
+            {projectsLoading ? (
+              <div className="flex items-center justify-center py-12 gap-2 text-xs text-[#64748B]">
+                <Loader2 className="w-4 h-4 animate-spin" /> {t('common.loading')}
               </div>
-            ) : images.length === 0 ? (
-              <div className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-8 text-center space-y-2">
-                <Images className="w-8 h-8 mx-auto text-[#B47B1B] dark:text-[#00C8FF]" />
-                <p className="text-sm font-bold text-[#181411] dark:text-white">Project Gallery</p>
-                <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA]">
-                  Project photographs will appear here once published.
+            ) : projects.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#CBD5E1] dark:border-[#1E293B] bg-white dark:bg-[#0F172A] p-8 text-center space-y-2">
+                <FolderKanban className="w-7 h-7 mx-auto text-[#0284C7] dark:text-[#38BDF8]" />
+                <p className="text-sm font-bold">{t('projects.emptyTitle')}</p>
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                  {t('projects.emptyDesc')}
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-3">
-                {images.map((img, idx) => (
+              <div className="space-y-3">
+                {projects.map((p) => {
+                  const cover = p.siteImages?.[0]?.url;
+                  return (
+                    <article
+                      key={p.id}
+                      onClick={() => setSelectedProject(p)}
+                      className="cursor-pointer rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#0F172A] overflow-hidden shadow-sm active:scale-[0.99] transition-transform"
+                    >
+                      {cover && (
+                        <AdaptiveImage
+                          src={cover}
+                          alt={tr(p.title)}
+                          initialAspect="16 / 10"
+                          maxHeightPx={220}
+                        />
+                      )}
+                      <div className="p-3.5 space-y-1">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-[#0284C7] dark:text-[#38BDF8]">
+                          {tr(p.projectType || 'Other Survey Operations')}
+                          {p.status ? ` · ${tr(p.status)}` : ''}
+                        </p>
+                        <h2 className="font-display text-sm font-bold">{tr(p.title)}</h2>
+                        {p.description && (
+                          <p className="text-xs text-[#64748B] dark:text-[#94A3B8] line-clamp-2">
+                            {tr(p.description)}
+                          </p>
+                        )}
+                        <div className="flex items-center justify-between pt-1 text-[10px] text-[#64748B]">
+                          {p.location ? (
+                            <span className="inline-flex items-center gap-1 truncate">
+                              <MapPin className="w-3 h-3 shrink-0" /> {tr(p.location)}
+                            </span>
+                          ) : (
+                            <span />
+                          )}
+                          <span className="inline-flex items-center gap-2 shrink-0 tabular-nums">
+                            {p.siteImages.length > 0 && (
+                              <span className="inline-flex items-center gap-0.5">
+                                <Images className="w-3 h-3" /> {p.siteImages.length}
+                              </span>
+                            )}
+                            {(p.videos || []).length > 0 && (
+                              <span className="inline-flex items-center gap-0.5">
+                                <Film className="w-3 h-3" /> {(p.videos || []).length}
+                              </span>
+                            )}
+                          </span>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {activeTab === 'gallery' && (
+          <section className="space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <h1 className="font-display text-lg font-bold">{t('nav.gallery')}</h1>
+              <div className="inline-flex rounded-xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#0F172A] p-0.5 text-[11px] font-bold">
+                {(
+                  [
+                    { id: 'all' as const, label: t('common.all') },
+                    { id: 'photos' as const, label: t('gallery.photos') },
+                    { id: 'videos' as const, label: t('gallery.videos') },
+                  ]
+                ).map((m) => (
                   <button
-                    key={img.id}
+                    key={m.id}
                     type="button"
-                    onClick={() => setPhotoIdx(idx)}
-                    className="rounded-2xl overflow-hidden border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-left shadow-sm"
+                    onClick={() => setGalleryMode(m.id)}
+                    className={`px-2.5 py-1 rounded-lg transition-colors ${
+                      galleryMode === m.id
+                        ? 'bg-[#0F172A] dark:bg-[#0EA5E9] text-white'
+                        : 'text-[#64748B] dark:text-[#94A3B8]'
+                    }`}
                   >
-                    <img src={img.imageUrl} alt={img.projectTitle} className="aspect-[4/3] w-full object-cover" />
-                    <p className="p-2 text-[11px] font-bold text-[#181411] dark:text-white truncate">{img.projectTitle}</p>
+                    {m.label}
                   </button>
                 ))}
               </div>
+            </div>
+
+            {galleryLoading ? (
+              <div className="flex items-center justify-center py-12 gap-2 text-xs text-[#64748B]">
+                <Loader2 className="w-4 h-4 animate-spin" /> {t('common.loading')}
+              </div>
+            ) : (galleryMode === 'videos' ? syncedVideos : galleryMode === 'photos' ? syncedPhotos : syncedGallery).length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#CBD5E1] dark:border-[#1E293B] bg-white dark:bg-[#0F172A] p-8 text-center space-y-2">
+                {galleryMode === 'videos' ? (
+                  <Video className="w-7 h-7 mx-auto text-[#0284C7] dark:text-[#38BDF8]" />
+                ) : (
+                  <Images className="w-7 h-7 mx-auto text-[#0284C7] dark:text-[#38BDF8]" />
+                )}
+                <p className="text-sm font-bold">
+                  {galleryMode === 'videos' ? t('gallery.noVideosTitle') : t('gallery.emptyTitle')}
+                </p>
+                <p className="text-xs text-[#64748B] dark:text-[#94A3B8]">
+                  {galleryMode === 'videos' ? t('gallery.noVideosDesc') : t('gallery.emptyDesc')}
+                </p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {showPhotos && syncedPhotos.length > 0 && (
+                  <div className="columns-2 gap-2.5">
+                    {syncedPhotos.map((img, idx) => (
+                      <button
+                        key={img.id}
+                        type="button"
+                        onClick={() => setViewerIndex(idx)}
+                        className="break-inside-avoid mb-2.5 w-full rounded-2xl overflow-hidden border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#0F172A] text-left shadow-sm inline-block align-top"
+                      >
+                        <AdaptiveImage
+                          src={img.url}
+                          alt={tr(img.title)}
+                          initialAspect={idx % 3 === 0 ? '4 / 5' : '4 / 3'}
+                          maxHeightPx={260}
+                        />
+                        <div className="px-2.5 py-2 space-y-0.5">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#0284C7] dark:text-[#38BDF8] truncate">
+                            {tr(img.category)}
+                          </p>
+                          <p className="text-[11px] font-semibold line-clamp-1">{tr(img.title)}</p>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {showVideos && syncedVideos.length > 0 && (
+                  <div className="space-y-3">
+                    {syncedVideos.map((vid) => (
+                      <article
+                        key={vid.id}
+                        className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#0F172A] overflow-hidden shadow-sm"
+                      >
+                        <div className="aspect-video w-full bg-black flex items-center justify-center">
+                          <video
+                            src={vid.url}
+                            controls
+                            preload="metadata"
+                            playsInline
+                            className="h-full w-full object-contain"
+                          />
+                        </div>
+                        <div className="p-3 space-y-0.5">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-[#0284C7] dark:text-[#38BDF8]">
+                            {tr(vid.category)}
+                          </p>
+                          <h2 className="font-display text-xs font-bold">{tr(vid.title)}</h2>
+                          {vid.caption && (
+                            <p className="text-[11px] text-[#64748B] dark:text-[#94A3B8] line-clamp-2">
+                              {tr(vid.caption)}
+                            </p>
+                          )}
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
-          </div>
+          </section>
+        )}
+
+        {activeTab === 'ai' && (
+          <section className="space-y-4">
+            <div className="rounded-3xl bg-gradient-to-br from-[#0F172A] to-[#0C4A6E] text-white p-5 space-y-3">
+              <span className="h-10 w-10 rounded-2xl bg-[#0EA5E9]/25 text-[#7DD3FC] flex items-center justify-center">
+                <Sparkles className="w-5 h-5" />
+              </span>
+              <h1 className="font-display text-lg font-bold">{tr('SurveyX AI Assistant')}</h1>
+              <p className="text-xs text-slate-200 leading-relaxed">
+                {tr(
+                  'Get instant help with land measurement conversions, survey documents, and equipment comparisons.'
+                )}
+              </p>
+              <Link
+                to="/survey-gpt"
+                className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#0EA5E9] py-3 text-xs font-bold text-white"
+              >
+                {tr('Open Full AI Assistant')} <ArrowRight className="w-4 h-4" />
+              </Link>
+            </div>
+
+            <div className="space-y-2">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#64748B] dark:text-[#94A3B8]">
+                {tr('Common Questions')}
+              </p>
+              {AI_STARTER_PROMPTS.map((q) => (
+                <Link
+                  key={q}
+                  to={`/survey-gpt?q=${encodeURIComponent(q)}`}
+                  className="flex items-center justify-between gap-2 rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-white dark:bg-[#0F172A] p-3.5 text-xs font-medium"
+                >
+                  <span>{tr(q)}</span>
+                  <ChevronRight className="w-4 h-4 text-[#0284C7] shrink-0" />
+                </Link>
+              ))}
+            </div>
+          </section>
         )}
       </main>
 
-      {/* Fixed Native-Style Bottom Navigation Bar */}
+      {/* Bottom Navigation Bar */}
       <nav
         aria-label="Mobile app navigation"
-        className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-lg z-40 border-t border-[#EAD8C5] dark:border-[#242424] bg-white/95 dark:bg-[#050505]/95 backdrop-blur-md pb-[max(0.5rem,env(safe-area-inset-bottom))] px-2 pt-1.5"
+        className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-md z-40 border-t border-[#CBD5E1] dark:border-[#1E293B] bg-white/95 dark:bg-[#0F172A]/95 backdrop-blur-md pb-[max(0.5rem,env(safe-area-inset-bottom))] px-2 pt-1.5"
       >
         <div className="grid grid-cols-5 gap-1">
           {[
-            { id: 'home' as MobileTab, label: 'Home', icon: Home },
-            { id: 'projects' as MobileTab, label: 'Projects', icon: FolderKanban },
-            { id: 'working' as MobileTab, label: 'Working', icon: Layers },
-            { id: 'team' as MobileTab, label: 'Team', icon: Users },
-            { id: 'gallery' as MobileTab, label: 'Gallery', icon: Images },
+            { id: 'home' as AppTab, label: t('nav.home'), icon: Home },
+            { id: 'services' as AppTab, label: t('nav.services'), icon: Briefcase },
+            { id: 'projects' as AppTab, label: t('nav.projects'), icon: FolderKanban },
+            { id: 'gallery' as AppTab, label: t('nav.gallery'), icon: Images },
+            { id: 'ai' as AppTab, label: 'AI', icon: Sparkles },
           ].map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id;
@@ -574,172 +796,364 @@ export const MobileAppShell: React.FC = () => {
                 onClick={() => setActiveTab(item.id)}
                 className={`flex flex-col items-center justify-center gap-0.5 py-2 rounded-2xl text-[10px] font-bold transition-all ${
                   active
-                    ? 'bg-[#181411] dark:bg-[#168BFF] text-white shadow-sm'
-                    : 'text-[#6E5A49] dark:text-[#A1A1AA]'
+                    ? 'bg-[#0F172A] dark:bg-[#0EA5E9] text-white shadow-sm'
+                    : 'text-[#64748B] dark:text-[#94A3B8]'
                 }`}
               >
-                <Icon className={`w-4 h-4 ${active ? 'text-[#D49B2A] dark:text-white' : ''}`} />
-                <span>{item.label}</span>
+                <Icon className={`w-4 h-4 ${active ? 'text-[#38BDF8] dark:text-white' : ''}`} />
+                <span className="truncate max-w-full px-0.5">{item.label}</span>
               </button>
             );
           })}
         </div>
       </nav>
 
-      {/* Full-Parity Slide-Out App Sidebar Drawer (Same Colored Icons as Website) */}
-      {drawerOpen && (
+      {/* Mobile Project Detail Sheet */}
+      {selectedProject && (
         <div
-          className="fixed inset-0 z-50 flex bg-black/60 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/65 backdrop-blur-sm"
           role="dialog"
           aria-modal="true"
-          aria-label="Full application navigation"
-          onClick={() => setDrawerOpen(false)}
+          onClick={() => setSelectedProject(null)}
         >
-          <aside
-            className="w-[82vw] max-w-xs h-full bg-white dark:bg-[#050505] border-r border-[#EAD8C5] dark:border-[#242424] flex flex-col shadow-2xl"
+          <div
+            className="w-full max-w-md max-h-[88vh] rounded-t-3xl bg-white dark:bg-[#0F172A] border-t border-[#CBD5E1] dark:border-[#1E293B] flex flex-col overflow-hidden shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-3 px-4 py-3.5 border-b border-[#EAD8C5] dark:border-[#242424]">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <img
-                  src={BUSINESS_CONFIG.logoSrc}
-                  alt="SR Associates"
-                  className="h-9 w-9 rounded-xl object-contain bg-white border border-[#EAD8C5] p-0.5"
-                />
-                <div className="min-w-0">
-                  <p className="font-display text-sm font-bold text-[#181411] dark:text-white truncate">
-                    SR Associates
-                  </p>
-                  <p className="text-[10px] text-[#8E7763] dark:text-[#A1A1AA] truncate">
-                    {user ? profile?.displayName || user.email : 'All Features Menu'}
-                  </p>
-                </div>
+            <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-[#E2E8F0] dark:border-[#1E293B]">
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-[#0284C7] dark:text-[#38BDF8]">
+                  {tr(selectedProject.projectType)}
+                  {selectedProject.status ? ` · ${tr(selectedProject.status)}` : ''}
+                </p>
+                <h2 className="font-display text-sm font-bold leading-snug">
+                  {tr(selectedProject.title)}
+                </h2>
               </div>
               <button
                 type="button"
-                onClick={() => setDrawerOpen(false)}
-                aria-label="Close menu"
-                className="h-8 w-8 rounded-lg border border-[#EAD8C5] dark:border-[#242424] flex items-center justify-center"
+                onClick={() => setSelectedProject(null)}
+                className="h-8 w-8 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] flex items-center justify-center shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 space-y-4 text-xs">
+              <div className="flex flex-wrap gap-3 text-[#64748B] dark:text-[#94A3B8]">
+                {selectedProject.location && (
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="w-3.5 h-3.5 text-[#0284C7]" /> {tr(selectedProject.location)}
+                  </span>
+                )}
+                {selectedProject.projectDate && (
+                  <span className="inline-flex items-center gap-1">
+                    <Calendar className="w-3.5 h-3.5 text-[#0284C7]" /> {selectedProject.projectDate}
+                  </span>
+                )}
+              </div>
+              {selectedProject.description && (
+                <p className="leading-relaxed whitespace-pre-line text-[#334155] dark:text-[#CBD5E1]">
+                  {tr(selectedProject.description)}
+                </p>
+              )}
+              {selectedProject.technicalDetails && (
+                <div className="rounded-xl bg-[#F8FAFC] dark:bg-[#020617] border border-[#E2E8F0] dark:border-[#1E293B] p-3">
+                  <p className="font-bold uppercase tracking-wider text-[10px] text-[#0284C7] mb-1">
+                    {t('projects.technicalDetails')}
+                  </p>
+                  <p className="whitespace-pre-line">{tr(selectedProject.technicalDetails)}</p>
+                </div>
+              )}
+              {selectedProject.siteImages.map((img, i) => (
+                <figure key={i} className="rounded-xl overflow-hidden border border-[#E2E8F0] dark:border-[#1E293B]">
+                  <AdaptiveImage src={img.url} alt={tr(img.caption || selectedProject.title)} maxHeightPx={280} />
+                  {img.caption && <figcaption className="p-2.5 text-[11px]">{tr(img.caption)}</figcaption>}
+                </figure>
+              ))}
+              {(selectedProject.videos || []).map((v, i) => (
+                <div key={i} className="rounded-xl overflow-hidden bg-black">
+                  <video src={v.url} controls preload="metadata" playsInline className="w-full aspect-video object-contain" />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* More Menu Drawer Sheet */}
+      {moreOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setMoreOpen(false)}
+        >
+          <div
+            className="w-full max-w-md max-h-[85vh] rounded-t-3xl bg-white dark:bg-[#0F172A] border-t border-[#CBD5E1] dark:border-[#1E293B] flex flex-col overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between px-5 py-4 border-b border-[#E2E8F0] dark:border-[#1E293B]">
+              <div className="flex items-center gap-2">
+                {moreView !== 'menu' && (
+                  <button
+                    type="button"
+                    onClick={() => setMoreView('menu')}
+                    className="text-xs font-bold text-[#0284C7] dark:text-[#38BDF8] pr-1"
+                  >
+                    ← {t('common.back')}
+                  </button>
+                )}
+                <h2 className="font-display text-sm font-bold capitalize">
+                  {moreView === 'menu' ? t('common.more') : tr(moreView)}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMoreOpen(false)}
+                aria-label={t('common.close')}
+                className="h-8 w-8 rounded-lg border border-[#E2E8F0] dark:border-[#1E293B] flex items-center justify-center"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
-              {SIDEBAR_NAV_GROUPS.map((sec) => (
-                <div key={sec.group} className="space-y-1">
-                  <p className="px-2 text-[10px] font-bold uppercase tracking-wider text-[#8E7763] dark:text-zinc-500">
-                    {sec.group}
-                  </p>
-                  {sec.items.map((item) => {
-                    const Icon = item.icon;
-                    return (
-                      <Link
-                        key={item.key}
-                        to={item.to}
-                        onClick={() => setDrawerOpen(false)}
-                        className="sr-sidebar-link flex items-center justify-between gap-2 rounded-xl px-2 py-2 text-xs font-semibold text-[#5A4839] dark:text-[#D4D4D8] hover:bg-[#FDF1E6] dark:hover:bg-[#111111] border border-transparent hover:border-[#EAD8C5] dark:hover:border-[#168BFF]/35"
-                      >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <span className={`h-7 w-7 shrink-0 rounded-lg flex items-center justify-center ${item.iconBgClass}`}>
-                            <Icon className={`w-4 h-4 ${item.iconColorClass}`} />
+            <div className="flex-1 overflow-y-auto p-4 space-y-3">
+              {moreView === 'menu' && (
+                <>
+                  <div className="space-y-1.5">
+                    {[
+                      { id: 'about' as MoreSheetView, label: tr('About Us'), icon: Info },
+                      { id: 'team' as MoreSheetView, label: t('nav.team'), icon: Users },
+                      { id: 'equipment' as MoreSheetView, label: t('nav.equipment'), icon: Wrench },
+                      { id: 'contact' as MoreSheetView, label: t('nav.contact'), icon: Phone },
+                      {
+                        id: 'settings' as MoreSheetView,
+                        label: `${t('common.language')} & ${t('common.appearance')}`,
+                        icon: Settings,
+                      },
+                    ].map((row) => {
+                      const Icon = row.icon;
+                      return (
+                        <button
+                          key={row.id}
+                          type="button"
+                          onClick={() => setMoreView(row.id)}
+                          className="w-full flex items-center justify-between rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#020617] px-4 py-3 text-xs font-bold"
+                        >
+                          <span className="flex items-center gap-3">
+                            <Icon className="w-4 h-4 text-[#0284C7] dark:text-[#38BDF8]" />
+                            {row.label}
                           </span>
-                          <span className="truncate">{item.label}</span>
-                        </div>
-                        {item.badge && (
-                          <span className="rounded-md bg-violet-100 dark:bg-violet-500/25 px-1.5 py-0.5 text-[9px] font-bold text-violet-700 dark:text-violet-300">
-                            {item.badge}
-                          </span>
-                        )}
-                      </Link>
-                    );
-                  })}
-                </div>
-              ))}
-
-              {isAdmin && (() => {
-                const AdminIcon = ADMIN_NAV_ITEM.icon;
-                return (
-                  <div className="pt-2 border-t border-[#EAD8C5] dark:border-[#242424]">
-                    <Link
-                      to={ADMIN_NAV_ITEM.to}
-                      onClick={() => setDrawerOpen(false)}
-                      className="flex items-center gap-2.5 rounded-xl border border-[#EAD8C5] dark:border-[#168BFF]/40 bg-[#FDF1E6] dark:bg-[#168BFF]/15 px-2.5 py-2.5 text-xs font-bold text-[#181411] dark:text-[#00C8FF]"
-                    >
-                      <span className={`h-7 w-7 shrink-0 rounded-lg flex items-center justify-center ${ADMIN_NAV_ITEM.iconBgClass}`}>
-                        <AdminIcon className={`w-4 h-4 ${ADMIN_NAV_ITEM.iconColorClass}`} />
-                      </span>
-                      <span>{ADMIN_NAV_ITEM.label} &amp; Operations</span>
-                    </Link>
+                          <ChevronRight className="w-4 h-4 text-[#94A3B8]" />
+                        </button>
+                      );
+                    })}
                   </div>
-                );
-              })()}
-            </div>
 
-            <div className="border-t border-[#EAD8C5] dark:border-[#242424] p-3">
-              {user ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    void signOutUser();
-                    setDrawerOpen(false);
-                  }}
-                  className="w-full flex items-center justify-center gap-2 rounded-xl border border-[#EAD8C5] dark:border-[#242424] py-2.5 text-xs font-bold text-[#181411] dark:text-white"
-                >
-                  <LogOut className="w-4 h-4" /> Sign Out
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    openAuthModal('login');
-                    setDrawerOpen(false);
-                  }}
-                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#181411] dark:bg-[#168BFF] py-2.5 text-xs font-bold text-white"
-                >
-                  <UserCheck className="w-4 h-4 text-[#D49B2A] dark:text-white" /> Sign In / Register
-                </button>
+                  <div className="pt-2 border-t border-[#E2E8F0] dark:border-[#1E293B] space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMoreOpen(false);
+                        navigate('/');
+                      }}
+                      className="w-full flex items-center justify-between rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] px-4 py-3 text-xs font-semibold"
+                    >
+                      <span className="flex items-center gap-3">
+                        <Globe className="w-4 h-4 text-[#0284C7] dark:text-[#38BDF8]" />
+                        {tr('Switch to Full Website')}
+                      </span>
+                      <ChevronRight className="w-4 h-4 text-[#94A3B8]" />
+                    </button>
+
+                    {isAdmin && (
+                      <Link
+                        to="/admin"
+                        onClick={() => setMoreOpen(false)}
+                        className="w-full flex items-center justify-between rounded-2xl bg-[#0F172A] dark:bg-[#0EA5E9] text-white px-4 py-3 text-xs font-bold"
+                      >
+                        <span className="flex items-center gap-3">
+                          <Shield className="w-4 h-4 text-[#38BDF8] dark:text-white" />
+                          {t('nav.admin')}
+                        </span>
+                        <ChevronRight className="w-4 h-4" />
+                      </Link>
+                    )}
+
+                    {user ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void signOutUser();
+                          setMoreOpen(false);
+                        }}
+                        className="w-full flex items-center justify-center gap-2 rounded-2xl border border-red-200 dark:border-red-500/30 py-3 text-xs font-bold text-red-600 dark:text-red-400"
+                      >
+                        <LogOut className="w-4 h-4" /> Sign Out ({profile?.displayName || user.email})
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          openAuthModal('login');
+                          setMoreOpen(false);
+                        }}
+                        className="w-full flex items-center justify-center gap-2 rounded-2xl border border-[#CBD5E1] dark:border-[#1E293B] py-3 text-xs font-bold"
+                      >
+                        <UserCheck className="w-4 h-4 text-[#0284C7] dark:text-[#38BDF8]" /> Sign In / Register
+                      </button>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {moreView === 'about' && (
+                <div className="space-y-3 text-xs leading-relaxed text-[#475569] dark:text-[#CBD5E1]">
+                  <p className="font-display text-base font-bold text-[#0F172A] dark:text-white">
+                    S.R. Associates — Land Surveyors
+                  </p>
+                  <p>
+                    {tr(
+                      'Providing accurate Leica TS10 Total Station, DGPS/GNSS, topographic contour, layout demarcation, and CAD/GIS surveying services across Daund, Pune District, and Maharashtra.'
+                    )}
+                  </p>
+                </div>
+              )}
+
+              {moreView === 'team' && (
+                <div className="space-y-2.5">
+                  {displayTeam.map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedMember(m);
+                        setMoreOpen(false);
+                      }}
+                      className="w-full text-left flex items-center gap-3 rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#020617] p-3"
+                    >
+                      <div className="h-14 w-14 shrink-0 rounded-xl overflow-hidden bg-white dark:bg-[#0F172A] flex items-center justify-center p-0.5">
+                        {m.photoData ? (
+                          <img src={m.photoData} alt={m.name} className="h-full w-full object-contain rounded-lg" />
+                        ) : (
+                          <span className="font-display text-sm font-bold">{getInitials(m.name)}</span>
+                        )}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="font-display text-sm font-bold truncate">{m.name}</p>
+                        <p className="text-[11px] font-semibold text-[#0284C7] dark:text-[#38BDF8]">
+                          {tr(m.roleTitle)}
+                        </p>
+                      </div>
+                      <ChevronRight className="w-4 h-4 text-[#94A3B8] shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {moreView === 'equipment' && <EquipmentShowcaseSection compact mobileLayout />}
+
+              {moreView === 'contact' && (
+                <div className="space-y-3 text-xs">
+                  <div className="rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#020617] p-4 space-y-2">
+                    <p className="font-bold text-[#0F172A] dark:text-white">
+                      {businessSettings.companyName || 'S.R. Associates'}
+                    </p>
+                    <p className="text-[#475569] dark:text-[#CBD5E1]">
+                      {businessSettings.address || 'Daund, Pune District, Maharashtra'}
+                    </p>
+                    <p className="font-semibold">{phoneDisplay}</p>
+                    {businessSettings.email && (
+                      <p className="text-[#64748B]">{businessSettings.email}</p>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <a
+                      href={`tel:${phoneDisplay.replace(/\s+/g, '')}`}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0EA5E9] py-2.5 text-xs font-bold text-white"
+                    >
+                      <Phone className="w-4 h-4" /> {t('common.call')}
+                    </a>
+                    <a
+                      href={buildWhatsAppLink(waDigits, BUSINESS_CONFIG.whatsappPrefill)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#0F172A] dark:bg-white/10 py-2.5 text-xs font-bold text-white"
+                    >
+                      <MessageCircle className="w-4 h-4 text-[#38BDF8]" /> {t('common.whatsapp')}
+                    </a>
+                  </div>
+                  <Link
+                    to="/contact"
+                    onClick={() => setMoreOpen(false)}
+                    className="flex items-center justify-center rounded-xl border border-[#CBD5E1] dark:border-[#1E293B] py-2.5 text-xs font-bold"
+                  >
+                    {tr('Request Quotation')}
+                  </Link>
+                </div>
+              )}
+
+              {moreView === 'settings' && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between rounded-2xl border border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#020617] p-3.5">
+                    <span className="text-xs font-bold">{t('common.appearance')}</span>
+                    <button
+                      type="button"
+                      onClick={toggleTheme}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-[#0F172A] dark:bg-[#0EA5E9] px-3 py-1.5 text-xs font-bold text-white"
+                    >
+                      {theme === 'dark' ? (
+                        <Sun className="w-3.5 h-3.5" />
+                      ) : (
+                        <Moon className="w-3.5 h-3.5" />
+                      )}
+                      {theme === 'dark' ? 'Light' : 'Dark'}
+                    </button>
+                  </div>
+
+                  <div className="space-y-2">
+                    <p className="text-xs font-bold flex items-center gap-1.5">
+                      <Languages className="w-4 h-4 text-[#0284C7] dark:text-[#38BDF8]" />{' '}
+                      {t('common.language')}
+                    </p>
+                    <div className="grid grid-cols-3 gap-2">
+                      {languageOptions.map((opt) => (
+                        <button
+                          key={opt.code}
+                          type="button"
+                          onClick={() => setLocale(opt.code)}
+                          className={`rounded-xl border py-2 text-xs font-bold transition-colors ${
+                            locale === opt.code
+                              ? 'border-[#0EA5E9] bg-[#0EA5E9] text-white'
+                              : 'border-[#E2E8F0] dark:border-[#1E293B] bg-[#F8FAFC] dark:bg-[#020617]'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
               )}
             </div>
-          </aside>
-        </div>
-      )}
-
-      {/* Mobile Admin Upload Sheet */}
-      {uploadOpen && isAdmin && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60 backdrop-blur-sm" role="dialog" aria-modal="true">
-          <form onSubmit={handleMobileUpload} className="w-full max-w-lg rounded-t-3xl bg-[#FFF9F2] dark:bg-[#0A0A0A] border-t border-[#EAD8C5] dark:border-[#242424] p-5 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-display text-base font-bold text-[#181411] dark:text-white">Publish Gallery Photo</h3>
-              <button type="button" onClick={() => setUploadOpen(false)} className="h-8 w-8 rounded-lg border border-[#EAD8C5] flex items-center justify-center"><X className="w-4 h-4" /></button>
-            </div>
-            {uploadPreview && <img src={uploadPreview} alt="Preview" className="w-full aspect-[4/3] object-cover rounded-2xl" />}
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              onChange={(e) => {
-                const f = e.target.files?.[0] || null;
-                setUploadFile(f);
-                if (f) setUploadPreview(URL.createObjectURL(f));
-              }}
-              className="w-full text-xs"
-            />
-            <input required value={uploadTitle} onChange={(e) => setUploadTitle(e.target.value)} placeholder="Photo title" className="w-full rounded-xl border border-[#EAD8C5] bg-white px-3 py-2.5 text-xs" />
-            <input value={uploadLocation} onChange={(e) => setUploadLocation(e.target.value)} placeholder="Location" className="w-full rounded-xl border border-[#EAD8C5] bg-white px-3 py-2.5 text-xs" />
-            <button type="submit" disabled={uploading} className="w-full rounded-2xl bg-[#181411] dark:bg-[#168BFF] py-3 text-xs font-bold text-white">
-              {uploading ? 'Publishing…' : 'Upload & Publish'}
-            </button>
-          </form>
+          </div>
         </div>
       )}
 
       <TeamMemberProfileModal member={selectedMember} onClose={() => setSelectedMember(null)} />
-      <PhotoDetailsModal
-        items={images}
-        activeIndex={photoIdx}
-        categoriesMap={catMap}
-        onClose={() => setPhotoIdx(null)}
-        onChangeIndex={setPhotoIdx}
+      <FullscreenImageViewer
+        items={syncedPhotos.map((p) => ({
+          id: p.id,
+          url: p.url,
+          title: tr(p.title),
+          category: tr(p.category),
+          location: p.location ? tr(p.location) : undefined,
+          date: p.date,
+          caption: p.caption ? tr(p.caption) : undefined,
+        }))}
+        activeIndex={viewerIndex}
+        onClose={() => setViewerIndex(null)}
+        onChangeIndex={setViewerIndex}
       />
     </div>
   );

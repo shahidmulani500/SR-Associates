@@ -1,7 +1,16 @@
 node_modules
 dist
+dist-server
 dist-ssr
+dev-dist
+android
+ios
+native-android
+.aistudio
 *.local
 .env
 .env.local
 .DS_Store
+*.tsbuildinfo
+*.log
+User Data.xlsx

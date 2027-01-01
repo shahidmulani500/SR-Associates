@@ -245,7 +245,7 @@ export const AdminDashboardPage: React.FC = () => {
   const [projObservations, setProjObservations] = useState<SqlObservation[]>([]);
   const [projNoteInput, setProjNoteInput] = useState('');
   const [obsStation, setObsStation] = useState('STN-1');
-  const [obsInstrument, setObsInstrument] = useState('Leica Total Station 16');
+  const [obsInstrument, setObsInstrument] = useState('Leica Total Station 10');
   const [obsEasting, setObsEasting] = useState('');
   const [obsNorthing, setObsNorthing] = useState('');
   const [obsRl, setObsRl] = useState('');

@@ -2,6 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Activity,
+  ArrowDown,
+  ArrowUp,
   Briefcase,
   Camera,
   Crosshair,
@@ -35,22 +37,26 @@ import {
   deleteMediaFromFirebaseStorage,
 } from '../../lib/firebaseStorage';
 import {
+  batchUpdateGallerySortOrder,
   createGalleryMediaDoc,
   deleteGalleryMediaDoc,
   fetchAllFirestoreMediaForAdmin,
   GALLERY_PORTFOLIO_CATEGORIES,
+  isVideoContentType,
   normalizeCategoryLabel,
   updateGalleryMediaDoc,
   type FirebaseGalleryMediaItem,
   type GalleryPortfolioCategory,
   type GallerySectionPlacement,
 } from '../../lib/galleryFirebase';
+import { AdminGalleryUploadBar } from './AdminGalleryUploadBar';
 import { TeamProfilesManager } from './TeamProfilesManager';
 import { EquipmentShowcaseManager } from './EquipmentShowcaseManager';
 import { ImageEditorModal, type EditedImageResult } from './ImageEditorModal';
 import { GalleryStudioAdmin } from './GalleryStudioAdmin';
 import { RealFieldworkManager } from './RealFieldworkManager';
 import { MediaLibraryManager } from './MediaLibraryManager';
+import { SurveyProjectsAdminPanel } from './SurveyProjectsAdminPanel';
 import { DesignAndAnimationStudio } from './DesignAndAnimationStudio';
 import {
   ContactQuotationEditor,
@@ -135,6 +141,11 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
   const [confirmDeleteGalId, setConfirmDeleteGalId] = useState<number | null>(null);
   const [confirmDeleteFbId, setConfirmDeleteFbId] = useState<string | null>(null);
   const [dragFbId, setDragFbId] = useState<string | null>(null);
+  const [dragOverFbId, setDragOverFbId] = useState<string | null>(null);
+  const [fbOrderDirty, setFbOrderDirty] = useState<boolean>(false);
+  const [savingOrder, setSavingOrder] = useState<boolean>(false);
+  const [dragSqlId, setDragSqlId] = useState<number | null>(null);
+  const [sqlOrderDirty, setSqlOrderDirty] = useState<boolean>(false);
   const [multiUploading, setMultiUploading] = useState<boolean>(false);
   const [multiSectionTarget, setMultiSectionTarget] = useState<GallerySectionPlacement>('gallery');
   const galFileRef = useRef<HTMLInputElement | null>(null);
@@ -479,15 +490,30 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
     }
   };
 
-  const handleDropFbReorder = async (targetId: string) => {
+  const moveFbItem = (id: string, direction: -1 | 1) => {
+    setFbMedia((prev) => {
+      const idx = prev.findIndex((m) => m.id === id);
+      const nextIdx = idx + direction;
+      if (idx < 0 || nextIdx < 0 || nextIdx >= prev.length) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(idx, 1);
+      copy.splice(nextIdx, 0, moved);
+      return copy.map((m, i) => ({ ...m, sortOrder: (i + 1) * 10 }));
+    });
+    setFbOrderDirty(true);
+  };
+
+  const handleDropFbReorder = (targetId: string) => {
     if (!dragFbId || dragFbId === targetId) {
       setDragFbId(null);
+      setDragOverFbId(null);
       return;
     }
     const fromIdx = fbMedia.findIndex((m) => m.id === dragFbId);
     const toIdx = fbMedia.findIndex((m) => m.id === targetId);
     if (fromIdx < 0 || toIdx < 0) {
       setDragFbId(null);
+      setDragOverFbId(null);
       return;
     }
     const reordered = [...fbMedia];
@@ -495,13 +521,73 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
     reordered.splice(toIdx, 0, moved);
     const updated = reordered.map((m, idx) => ({ ...m, sortOrder: (idx + 1) * 10 }));
     setFbMedia(updated);
+    setFbOrderDirty(true);
     setDragFbId(null);
+    setDragOverFbId(null);
+  };
+
+  const handleSaveFbOrder = async () => {
+    if (fbMedia.length === 0) return;
+    setSavingOrder(true);
     try {
-      await Promise.all(updated.map((m) => updateGalleryMediaDoc(m.id, { sortOrder: m.sortOrder })));
+      await batchUpdateGallerySortOrder(fbMedia.map((m) => m.id));
       invalidateGalleryCache();
-      pushToast('Gallery order saved.', 'success');
+      setFbOrderDirty(false);
+      pushToast('Gallery order saved across website & mobile app.', 'success');
     } catch (err) {
-      pushToast((err as Error).message || 'Could not persist new order.', 'error');
+      pushToast((err as Error).message || 'Could not save gallery order.', 'error');
+    } finally {
+      setSavingOrder(false);
+    }
+  };
+
+  const moveSqlItem = (id: number, direction: -1 | 1) => {
+    setImages((prev) => {
+      const idx = prev.findIndex((m) => m.id === id);
+      const nextIdx = idx + direction;
+      if (idx < 0 || nextIdx < 0 || nextIdx >= prev.length) return prev;
+      const copy = [...prev];
+      const [moved] = copy.splice(idx, 1);
+      copy.splice(nextIdx, 0, moved);
+      return copy.map((m, i) => ({ ...m, sortOrder: i + 1 }));
+    });
+    setSqlOrderDirty(true);
+  };
+
+  const handleDropSqlReorder = (targetId: number) => {
+    if (dragSqlId === null || dragSqlId === targetId) {
+      setDragSqlId(null);
+      return;
+    }
+    const fromIdx = images.findIndex((m) => m.id === dragSqlId);
+    const toIdx = images.findIndex((m) => m.id === targetId);
+    if (fromIdx < 0 || toIdx < 0) {
+      setDragSqlId(null);
+      return;
+    }
+    const reordered = [...images];
+    const [moved] = reordered.splice(fromIdx, 1);
+    reordered.splice(toIdx, 0, moved);
+    setImages(reordered.map((m, i) => ({ ...m, sortOrder: i + 1 })));
+    setSqlOrderDirty(true);
+    setDragSqlId(null);
+  };
+
+  const handleSaveSqlOrder = async () => {
+    if (images.length === 0) return;
+    setSavingOrder(true);
+    try {
+      await apiFetch('/api/admin/gallery/images/reorder', {
+        method: 'POST',
+        body: JSON.stringify({ orderedIds: images.map((m) => m.id) }),
+      });
+      invalidateGalleryCache();
+      setSqlOrderDirty(false);
+      pushToast('Server gallery order saved.', 'success');
+    } catch (err) {
+      pushToast((err as Error).message || 'Could not save order.', 'error');
+    } finally {
+      setSavingOrder(false);
     }
   };
 
@@ -678,41 +764,24 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
 
           {/* 2. PROJECTS */}
           {section === 'projects' && (
-            <div className="space-y-4">
+            <div className="space-y-6">
+              <SurveyProjectsAdminPanel />
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-5 shadow-sm">
                 <div>
-                  <h2 className="font-display text-lg font-bold text-[#181411] dark:text-white">Survey Projects ({projects.length})</h2>
-                  <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA]">Review active client jobs and open the full tracker to update milestones or assign surveyors.</p>
+                  <h2 className="font-display text-base font-bold text-[#181411] dark:text-white">Internal Client Jobs ({projects.length})</h2>
+                  <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA]">Open the operations tracker to manage private client milestones and field assignments.</p>
                 </div>
                 {onOpenFullProjects && (
                   <button
                     type="button"
                     onClick={onOpenFullProjects}
-                    className="inline-flex items-center gap-2 rounded-xl bg-[#181411] dark:bg-[#168BFF] px-4 py-2.5 text-xs font-bold text-white"
+                    className="inline-flex items-center gap-2 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#111] px-4 py-2 text-xs font-bold text-[#181411] dark:text-white"
                   >
-                    <Pencil className="w-3.5 h-3.5 text-[#D49B2A] dark:text-white" />
-                    Manage Full Projects
+                    <Pencil className="w-3.5 h-3.5 text-[#D49B2A] dark:text-[#38BDF8]" />
+                    Open Internal Tracker
                   </button>
                 )}
               </div>
-              {projects.length === 0 ? (
-                <div className="rounded-2xl border border-dashed border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-10 text-center text-xs text-[#6E5A49]">
-                  No project records yet. Click &ldquo;Manage Full Projects&rdquo; to create your first survey job.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {projects.slice(0, 9).map((p) => (
-                    <div key={p.id} className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-4 space-y-2 shadow-sm">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="font-bold text-[#B47B1B] dark:text-[#00C8FF]">{p.code}</span>
-                        <span className="rounded-lg bg-[#FDF1E6] dark:bg-[#111111] px-2 py-0.5 font-bold text-[#181411] dark:text-white tabular-nums">{p.progressPct}%</span>
-                      </div>
-                      <h3 className="font-display text-sm font-bold text-[#181411] dark:text-white truncate">{p.title}</h3>
-                      <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] truncate">{p.clientName} · {p.location}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
           )}
 
@@ -725,17 +794,22 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
           {/* 3B. GIS & LAND RESOURCES */}
           {section === 'gis_resources' && <GalleryStudioAdmin mode="gis-resources" />}
 
-          {/* 4. GALLERY (CURATED ITEMS + VERTICAL STREAM + FIREBASE/SQL + LAYOUT) */}
+          {/* 4. GALLERY (DIRECT PHOTO & VIDEO UPLOAD + DRAG/TOUCH SORT + LAYOUT) */}
           {section === 'gallery' && (
             <div className="space-y-6">
-              <GalleryItemsCuratedEditor />
+              <AdminGalleryUploadBar
+                existingCount={fbMedia.length + images.length}
+                onUploaded={loadStudio}
+                onToast={pushToast}
+              />
+
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-5 shadow-sm">
                 <div>
                   <h2 className="font-display text-lg font-bold text-[#181411] dark:text-white">
                     Gallery &amp; Fieldwork Manager ({images.length + fbMedia.length})
                   </h2>
                   <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA]">
-                    Upload multiple photos to Firebase Storage, drag cards to reorder, mark featured highlights, and customize the homepage layout below.
+                    Drag cards or use the arrow buttons to arrange photos and videos, then click Save Order to sync identically to the website and mobile app.
                   </p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -764,7 +838,7 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
                     className="inline-flex items-center gap-2 rounded-xl border border-[#EAD8C5] dark:border-[#168BFF]/50 bg-[#FDF1E6] dark:bg-[#168BFF]/15 px-3.5 py-2.5 text-xs font-bold text-[#181411] dark:text-[#38BDF8] disabled:opacity-60"
                   >
                     {multiUploading ? <Loader2 className="w-4 h-4 animate-spin" /> : <UploadCloud className="w-4 h-4" />}
-                    {multiUploading ? 'Uploading…' : 'Multi-Upload'}
+                    {multiUploading ? 'Uploading…' : 'Firebase Multi-Upload'}
                   </button>
                   <button
                     type="button"
@@ -772,77 +846,157 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
                     className="inline-flex items-center gap-2 rounded-xl bg-[#181411] hover:bg-[#2C241E] dark:bg-[#168BFF] px-4 py-2.5 text-xs font-bold text-white"
                   >
                     <Plus className="w-4 h-4 text-[#D49B2A] dark:text-white" />
-                    Add New Photo
+                    Add &amp; Crop Photo
                   </button>
                 </div>
               </div>
 
               {fbMedia.length > 0 && (
                 <div className="space-y-3">
-                  <p className="text-xs font-bold uppercase tracking-wider text-[#8C6521] dark:text-[#38BDF8]">
-                    Firebase Storage &amp; Firestore Media ({fbMedia.length}) · Drag cards to reorder
-                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#8C6521] dark:text-[#38BDF8]">
+                      Gallery Media ({fbMedia.length}) · Drag or use ↑↓ arrows to reorder
+                    </p>
+                    <button
+                      type="button"
+                      disabled={savingOrder || !fbOrderDirty}
+                      onClick={() => void handleSaveFbOrder()}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
+                        fbOrderDirty
+                          ? 'bg-[#0E7490] hover:bg-[#0B5F75] text-white shadow-sm'
+                          : 'border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-[#8E7763] dark:text-[#A1A1AA] opacity-70'
+                      }`}
+                    >
+                      {savingOrder ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                      {fbOrderDirty ? 'Save Order' : 'Order Saved'}
+                    </button>
+                  </div>
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                    {fbMedia.map((item) => (
-                      <article
-                        key={item.id}
-                        draggable
-                        onDragStart={() => setDragFbId(item.id)}
-                        onDragOver={(e) => e.preventDefault()}
-                        onDrop={() => void handleDropFbReorder(item.id)}
-                        className={`rounded-2xl border bg-white dark:bg-[#0A0A0A] overflow-hidden shadow-sm flex flex-col justify-between transition-all cursor-grab active:cursor-grabbing ${
-                          dragFbId === item.id
-                            ? 'border-[#D49B2A] dark:border-[#168BFF] opacity-70 scale-[0.98]'
-                            : 'border-[#EAD8C5] dark:border-[#242424]'
-                        }`}
-                      >
-                        <div>
-                          <div className="relative aspect-[4/3] w-full bg-[#F5EFE6] dark:bg-[#050505] overflow-hidden p-2 flex items-center justify-center">
-                            <img src={item.downloadUrl} alt={item.title} className="h-full w-full object-contain rounded-lg" />
-                            <span
-                              title="Drag to reorder"
-                              className="absolute top-3 left-3 inline-flex h-7 w-7 items-center justify-center rounded-lg bg-black/55 text-white"
-                            >
-                              <GripVertical className="w-3.5 h-3.5" />
-                            </span>
+                    {fbMedia.map((item, idx) => {
+                      const isVid = isVideoContentType(item.contentType, item.downloadUrl);
+                      return (
+                        <article
+                          key={item.id}
+                          draggable
+                          onDragStart={() => setDragFbId(item.id)}
+                          onDragOver={(e) => {
+                            e.preventDefault();
+                            if (dragFbId && dragFbId !== item.id) setDragOverFbId(item.id);
+                          }}
+                          onDragLeave={() => {
+                            if (dragOverFbId === item.id) setDragOverFbId(null);
+                          }}
+                          onDrop={() => void handleDropFbReorder(item.id)}
+                          onDragEnd={() => {
+                            setDragFbId(null);
+                            setDragOverFbId(null);
+                          }}
+                          className={`rounded-2xl border bg-white dark:bg-[#0A0A0A] overflow-hidden shadow-sm flex flex-col justify-between transition-all cursor-grab active:cursor-grabbing ${
+                            dragFbId === item.id
+                              ? 'border-[#D49B2A] dark:border-[#168BFF] opacity-60 scale-[0.98]'
+                              : dragOverFbId === item.id
+                              ? 'border-[#0E7490] ring-2 ring-[#0E7490]/40'
+                              : 'border-[#EAD8C5] dark:border-[#242424]'
+                          }`}
+                        >
+                          <div>
+                            <div className="relative aspect-[4/3] w-full bg-[#F5EFE6] dark:bg-[#050505] overflow-hidden p-2 flex items-center justify-center">
+                              {isVid ? (
+                                <video
+                                  src={item.downloadUrl}
+                                  controls
+                                  preload="metadata"
+                                  playsInline
+                                  className="h-full w-full object-contain rounded-lg bg-black"
+                                />
+                              ) : (
+                                <img
+                                  src={item.downloadUrl}
+                                  alt={item.title}
+                                  className="h-full w-full object-contain rounded-lg"
+                                />
+                              )}
+                              <span
+                                title="Drag to reorder"
+                                className="absolute top-3 left-3 inline-flex h-7 w-7 items-center justify-center rounded-lg bg-black/60 text-white"
+                              >
+                                <GripVertical className="w-3.5 h-3.5" />
+                              </span>
+                              <button
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (!dragFbId) void handleToggleFbFeatured(item);
+                                }}
+                                title={item.featured ? 'Featured (click to remove)' : 'Mark as featured'}
+                                aria-label={item.featured ? 'Remove featured' : 'Mark as featured'}
+                                className={`absolute top-3 right-3 inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
+                                  item.featured ? 'bg-amber-500 text-white' : 'bg-black/60 text-white/80 hover:text-white'
+                                }`}
+                              >
+                                <Star className={`w-3.5 h-3.5 ${item.featured ? 'fill-white' : ''}`} />
+                              </button>
+                            </div>
+                            <div className="p-4 space-y-1">
+                              <p className="text-[11px] font-medium text-[#8C6521] dark:text-[#38BDF8]">
+                                {isVid ? 'Video · ' : ''}{item.category} · {item.published ? 'Published' : 'Draft'} · #{idx + 1}
+                                {item.featured ? ' · Featured' : ''}
+                              </p>
+                              <h3 className="font-display text-sm font-bold text-[#181411] dark:text-white truncate">{item.title}</h3>
+                              <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] line-clamp-2">{item.caption || item.location}</p>
+                            </div>
+                          </div>
+                          <div className="border-t border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] p-3 flex flex-wrap items-center gap-1.5">
                             <button
                               type="button"
-                              onClick={() => void handleToggleFbFeatured(item)}
-                              title={item.featured ? 'Featured photo (click to remove)' : 'Mark as featured'}
-                              aria-label={item.featured ? 'Remove featured' : 'Mark as featured'}
-                              className={`absolute top-3 right-3 inline-flex h-7 w-7 items-center justify-center rounded-lg transition-colors ${
-                                item.featured ? 'bg-amber-500 text-white' : 'bg-black/55 text-white/80 hover:text-white'
-                              }`}
+                              disabled={idx === 0}
+                              onClick={() => moveFbItem(item.id, -1)}
+                              aria-label="Move earlier"
+                              title="Move up"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-[#181411] dark:text-white disabled:opacity-35"
                             >
-                              <Star className={`w-3.5 h-3.5 ${item.featured ? 'fill-white' : ''}`} />
+                              <ArrowUp className="w-3.5 h-3.5" />
                             </button>
-                          </div>
-                          <div className="p-4 space-y-1">
-                            <p className="text-[11px] font-medium text-[#8C6521] dark:text-[#38BDF8]">
-                              {item.category} · {item.published ? 'Published' : 'Draft'} · #{item.sortOrder}
-                              {item.featured ? ' · Featured' : ''}
-                            </p>
-                            <h3 className="font-display text-sm font-bold text-[#181411] dark:text-white truncate">{item.title}</h3>
-                            <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] line-clamp-2">{item.caption || item.location}</p>
-                          </div>
-                        </div>
-                        <div className="border-t border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] p-3 flex flex-wrap gap-2">
-                          <button type="button" onClick={() => openEditFbPhoto(item)} className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#181411] dark:bg-[#168BFF] px-3 py-2 text-xs font-bold text-white">
-                            <Pencil className="w-3.5 h-3.5" /> Edit / Order
-                          </button>
-                          {confirmDeleteFbId === item.id ? (
-                            <div className="flex items-center gap-1.5">
-                              <button type="button" onClick={() => void handleDeleteFbItem(item)} className="rounded-lg bg-red-600 px-2.5 py-1.5 text-[11px] font-bold text-white">Delete</button>
-                              <button type="button" onClick={() => setConfirmDeleteFbId(null)} className="rounded-lg border border-[#EAD8C5] px-2.5 py-1.5 text-[11px]">Cancel</button>
-                            </div>
-                          ) : (
-                            <button type="button" onClick={() => setConfirmDeleteFbId(item.id)} aria-label="Delete photo" className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-red-600">
-                              <Trash2 className="w-3.5 h-3.5" />
+                            <button
+                              type="button"
+                              disabled={idx === fbMedia.length - 1}
+                              onClick={() => moveFbItem(item.id, 1)}
+                              aria-label="Move later"
+                              title="Move down"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-[#181411] dark:text-white disabled:opacity-35"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
                             </button>
-                          )}
-                        </div>
-                      </article>
-                    ))}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (!dragFbId) openEditFbPhoto(item);
+                              }}
+                              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#181411] dark:bg-[#168BFF] px-3 py-1.5 text-xs font-bold text-white"
+                            >
+                              <Pencil className="w-3.5 h-3.5" /> Edit
+                            </button>
+                            {confirmDeleteFbId === item.id ? (
+                              <div className="flex items-center gap-1">
+                                <button type="button" onClick={() => void handleDeleteFbItem(item)} className="rounded-lg bg-red-600 px-2.5 py-1.5 text-[11px] font-bold text-white">Delete</button>
+                                <button type="button" onClick={() => setConfirmDeleteFbId(null)} className="rounded-lg border border-[#EAD8C5] px-2 py-1.5 text-[11px]">No</button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (!dragFbId) setConfirmDeleteFbId(item.id);
+                                }}
+                                aria-label="Delete item"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-red-600"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
                   </div>
                 </div>
               )}
@@ -852,51 +1006,125 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
                   <div className="mx-auto h-14 w-14 rounded-2xl bg-[#FDF1E6] dark:bg-[#111111] flex items-center justify-center text-[#B47B1B] dark:text-[#00C8FF]">
                     <Images className="w-7 h-7" />
                   </div>
-                  <p className="font-display text-base font-bold text-[#181411] dark:text-white">No photos published yet</p>
-                  <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA]">Click &ldquo;Add New Photo&rdquo; to publish your first genuine surveying project photograph.</p>
+                  <p className="font-display text-base font-bold text-[#181411] dark:text-white">No photos or videos published yet</p>
+                  <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA]">Use &ldquo;Upload Images&rdquo; or &ldquo;Upload Videos&rdquo; above to add genuine surveying media.</p>
                 </div>
               ) : images.length > 0 ? (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-                  {images.map((img) => (
-                    <article key={img.id} className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] overflow-hidden shadow-sm flex flex-col justify-between">
-                      <div>
-                        <div className="aspect-[4/3] w-full bg-[#FDF1E6] dark:bg-[#050505] overflow-hidden">
-                          <img src={img.imageUrl} alt={img.projectTitle} className="h-full w-full object-cover" />
-                        </div>
-                        <div className="p-4 space-y-1">
-                          <h3 className="font-display text-sm font-bold text-[#181411] dark:text-white truncate">{img.projectTitle}</h3>
-                          <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] line-clamp-2">{img.caption || img.location || 'Published gallery photo'}</p>
-                        </div>
-                      </div>
-                      <div className="border-t border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] p-3 flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => openEditPhoto(img)}
-                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#181411] dark:bg-[#168BFF] px-3 py-2 text-xs font-bold text-white"
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-xs font-bold uppercase tracking-wider text-[#8C6521] dark:text-[#38BDF8]">
+                      Uploaded Server Media ({images.length}) · Drag or use ↑↓ arrows to reorder
+                    </p>
+                    <button
+                      type="button"
+                      disabled={savingOrder || !sqlOrderDirty}
+                      onClick={() => void handleSaveSqlOrder()}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold transition-all ${
+                        sqlOrderDirty
+                          ? 'bg-[#0E7490] hover:bg-[#0B5F75] text-white shadow-sm'
+                          : 'border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-[#8E7763] dark:text-[#A1A1AA] opacity-70'
+                      }`}
+                    >
+                      {savingOrder ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
+                      {sqlOrderDirty ? 'Save Order' : 'Order Saved'}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {images.map((img, idx) => {
+                      const isVid = isVideoContentType(img.mimeType, img.imageUrl);
+                      return (
+                        <article
+                          key={img.id}
+                          draggable
+                          onDragStart={() => setDragSqlId(img.id)}
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={() => handleDropSqlReorder(img.id)}
+                          onDragEnd={() => setDragSqlId(null)}
+                          className={`rounded-2xl border bg-white dark:bg-[#0A0A0A] overflow-hidden shadow-sm flex flex-col justify-between cursor-grab active:cursor-grabbing ${
+                            dragSqlId === img.id
+                              ? 'border-[#D49B2A] opacity-60 scale-[0.98]'
+                              : 'border-[#EAD8C5] dark:border-[#242424]'
+                          }`}
                         >
-                          <Pencil className="w-3.5 h-3.5" /> Edit / Replace
-                        </button>
-                        {confirmDeleteGalId === img.id ? (
-                          <div className="flex items-center gap-1.5">
-                            <button type="button" onClick={() => void handleDeleteGalleryItem(img.id)} className="rounded-lg bg-red-600 px-2.5 py-1.5 text-[11px] font-bold text-white">Delete</button>
-                            <button type="button" onClick={() => setConfirmDeleteGalId(null)} className="rounded-lg border border-[#EAD8C5] px-2.5 py-1.5 text-[11px]">Cancel</button>
+                          <div>
+                            <div className="relative aspect-[4/3] w-full bg-[#FDF1E6] dark:bg-[#050505] overflow-hidden p-2 flex items-center justify-center">
+                              {isVid ? (
+                                <video
+                                  src={img.imageUrl}
+                                  controls
+                                  preload="metadata"
+                                  playsInline
+                                  className="h-full w-full object-contain rounded-lg bg-black"
+                                />
+                              ) : (
+                                <img src={img.imageUrl} alt={img.projectTitle} className="h-full w-full object-contain rounded-lg" />
+                              )}
+                              <span className="absolute top-3 left-3 inline-flex h-7 w-7 items-center justify-center rounded-lg bg-black/60 text-white">
+                                <GripVertical className="w-3.5 h-3.5" />
+                              </span>
+                            </div>
+                            <div className="p-4 space-y-1">
+                              <p className="text-[11px] font-medium text-[#8C6521] dark:text-[#38BDF8]">
+                                {isVid ? 'Video · ' : 'Photo · '}#{idx + 1} · {img.status || 'published'}
+                              </p>
+                              <h3 className="font-display text-sm font-bold text-[#181411] dark:text-white truncate">{img.projectTitle}</h3>
+                              <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA] line-clamp-2">{img.caption || img.location || 'Published gallery item'}</p>
+                            </div>
                           </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setConfirmDeleteGalId(img.id)}
-                            aria-label="Delete photo"
-                            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-red-600"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        )}
-                      </div>
-                    </article>
-                  ))}
+                          <div className="border-t border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] p-3 flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              disabled={idx === 0}
+                              onClick={() => moveSqlItem(img.id, -1)}
+                              aria-label="Move earlier"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-[#181411] dark:text-white disabled:opacity-35"
+                            >
+                              <ArrowUp className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={idx === images.length - 1}
+                              onClick={() => moveSqlItem(img.id, 1)}
+                              aria-label="Move later"
+                              className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-[#181411] dark:text-white disabled:opacity-35"
+                            >
+                              <ArrowDown className="w-3.5 h-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (dragSqlId === null) openEditPhoto(img);
+                              }}
+                              className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl bg-[#181411] dark:bg-[#168BFF] px-3 py-1.5 text-xs font-bold text-white"
+                            >
+                              <Pencil className="w-3.5 h-3.5" /> Edit
+                            </button>
+                            {confirmDeleteGalId === img.id ? (
+                              <div className="flex items-center gap-1">
+                                <button type="button" onClick={() => void handleDeleteGalleryItem(img.id)} className="rounded-lg bg-red-600 px-2.5 py-1.5 text-[11px] font-bold text-white">Delete</button>
+                                <button type="button" onClick={() => setConfirmDeleteGalId(null)} className="rounded-lg border border-[#EAD8C5] px-2 py-1.5 text-[11px]">No</button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  if (dragSqlId === null) setConfirmDeleteGalId(img.id);
+                                }}
+                                aria-label="Delete item"
+                                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] text-red-600"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
                 </div>
               ) : null}
 
+              <GalleryItemsCuratedEditor />
               <GalleryStudioAdmin mode="gallery-layout" />
             </div>
           )}
@@ -1017,7 +1245,7 @@ export const VisualAdminStudio: React.FC<VisualAdminStudioProps> = ({
             <div className="flex-1 min-h-0 p-5 space-y-4 text-xs overflow-y-auto">
               <div className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#050505] p-3 text-center space-y-2">
                 {galPreview ? (
-                  <img src={galPreview} alt="Preview" className="w-full aspect-[4/3] object-cover rounded-xl" />
+                  <img src={galPreview} alt="Preview" className="w-full aspect-[4/3] object-contain bg-[#F5EFE6] dark:bg-[#111] rounded-xl" />
                 ) : (
                   <div className="w-full aspect-[4/3] rounded-xl bg-[#FDF1E6] dark:bg-[#111111] flex flex-col items-center justify-center gap-1.5 text-[#8E7763] dark:text-[#A1A1AA]">
                     <Images className="w-8 h-8" />

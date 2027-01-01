@@ -57,9 +57,9 @@ const QUICK_PROMPTS: Array<{ label: string; agent: AgentId; text: string }> = [
     text: 'Prepare a draft quotation checklist for a 20 guntha boundary and contour survey near Daund, Pune.',
   },
   {
-    label: 'Trimble R12i vs Leica TS16',
+    label: 'Trimble R12i vs Leica TS10',
     agent: 'gis_analysis',
-    text: 'When should we use Trimble GPS R12i versus Leica Total Station 16 for a layout marking job?',
+    text: 'When should we use Trimble GPS R12i versus Leica Total Station 10 for a layout marking job?',
   },
   {
     label: 'Check project / request status',
@@ -1415,7 +1415,7 @@ export const SurveyGptPage: React.FC = () => {
                       void handleSend();
                     }
                   }}
-                  placeholder="Ask about boundary surveys, draft quotes, Trimble R12i / Leica TS16, GIS files…"
+                  placeholder="Ask about boundary surveys, draft quotes, Trimble R12i / Leica TS10, GIS files…"
                   className="flex-1 resize-none rounded-md border border-gridline bg-paper-pure px-3.5 py-2.5 text-sm text-navy max-h-28"
                 />
 

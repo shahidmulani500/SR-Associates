@@ -3,7 +3,6 @@ import {
   Archive,
   ArchiveRestore,
   Briefcase,
-  CheckCircle2,
   Download,
   Eye,
   FileDown,
@@ -23,7 +22,6 @@ import {
   Table2,
   Trash2,
   X,
-  XCircle,
 } from 'lucide-react';
 import { apiFetch } from '../../lib/api';
 import {
@@ -35,8 +33,6 @@ import {
   fetchAdminNotesMapFromFirestore,
   fetchAdminQuotationRequestsFromFirestore,
   formatReceiptDateTime,
-  getDecisionBadgeClass,
-  getDecisionLabel,
   getStatusBadgeClass,
   getStatusLabel,
   normalizeQuotationStatus,
@@ -70,8 +66,6 @@ interface QuotationRequestsAdminPanelProps {
 type SegmentTab =
   | 'all'
   | 'new_request'
-  | 'decision_accepted'
-  | 'decision_rejected'
   | 'contacted'
   | 'quotation_prepared'
   | 'quotation_sent'
@@ -80,10 +74,8 @@ type SegmentTab =
   | 'archived';
 
 const SEGMENT_TABS: Array<{ id: SegmentTab; label: string }> = [
-  { id: 'all', label: 'All Requests' },
-  { id: 'new_request', label: 'New Requests' },
-  { id: 'decision_accepted', label: 'Accepted' },
-  { id: 'decision_rejected', label: 'Rejected' },
+  { id: 'all', label: 'All Bookings' },
+  { id: 'new_request', label: 'New' },
   { id: 'contacted', label: 'Contacted' },
   { id: 'quotation_prepared', label: 'Quotation Prepared' },
   { id: 'quotation_sent', label: 'Quotation Sent' },
@@ -195,16 +187,13 @@ export const QuotationRequestsAdminPanel: React.FC<QuotationRequestsAdminPanelPr
   const [sortBy, setSortBy] = useState<'newest' | 'oldest' | 'name' | 'status'>('newest');
   const [viewMode, setViewMode] = useState<'cards' | 'table'>('cards');
 
-  // Selected request modals & decision dialog
+  // Selected request modals
   const [viewingRecord, setViewingRecord] = useState<QuotationRequestRecord | null>(null);
   const [noteDraft, setNoteDraft] = useState('');
   const [savingNote, setSavingNote] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [waRetryId, setWaRetryId] = useState<string | null>(null);
   const [exportBusyKey, setExportBusyKey] = useState<string | null>(null);
-
-  const [rejectModalRecord, setRejectModalRecord] = useState<QuotationRequestRecord | null>(null);
-  const [rejectReasonInput, setRejectReasonInput] = useState('');
 
   // Official Final Quotation Builder modal
   const [quoteModalRecord, setQuoteModalRecord] = useState<QuotationRequestRecord | null>(null);
@@ -373,8 +362,6 @@ export const QuotationRequestsAdminPanel: React.FC<QuotationRequestsAdminPanelPr
       } else {
         if (rec.archived) return false;
         if (segmentTab === 'new_request' && rec.status !== 'new_request') return false;
-        if (segmentTab === 'decision_accepted' && rec.decisionStatus !== 'accepted') return false;
-        if (segmentTab === 'decision_rejected' && rec.decisionStatus !== 'rejected') return false;
         if (segmentTab === 'contacted' && rec.status !== 'contacted') return false;
         if (segmentTab === 'quotation_prepared' && rec.status !== 'quotation_prepared') return false;
         if (segmentTab === 'quotation_sent' && rec.status !== 'quotation_sent') return false;
@@ -426,81 +413,10 @@ export const QuotationRequestsAdminPanel: React.FC<QuotationRequestsAdminPanelPr
     const active = mergedRecords.filter((r) => !r.archived);
     return {
       total: active.length,
-      pendingDecision: active.filter((r) => (r.decisionStatus || 'pending') === 'pending').length,
-      accepted: active.filter((r) => r.decisionStatus === 'accepted').length,
-      rejected: active.filter((r) => r.decisionStatus === 'rejected').length,
+      newRequests: active.filter((r) => r.status === 'new_request').length,
       completed: active.filter((r) => r.status === 'completed').length,
     };
   }, [mergedRecords]);
-
-  const handleDecision = async (
-    rec: QuotationRequestRecord,
-    decision: 'accepted' | 'rejected',
-    reason = ''
-  ) => {
-    setBusyId(rec.referenceId);
-    try {
-      let nextStatus: QuotationRequestStatus =
-        decision === 'accepted'
-          ? rec.status === 'new_request'
-            ? 'under_review'
-            : rec.status
-          : 'rejected';
-      let decisionAtIso = new Date().toISOString();
-      let decisionByName = 'Admin';
-
-      if (rec.id !== undefined) {
-        const res = await apiFetch<{
-          request?: {
-            status?: string;
-            decisionAt?: string;
-            decisionByName?: string;
-          };
-        }>(`/api/admin/requests/${encodeURIComponent(String(rec.id))}/decision`, {
-          method: 'POST',
-          body: JSON.stringify({ decision, reason: reason.trim() }),
-        });
-        if (res.request?.status) nextStatus = normalizeQuotationStatus(res.request.status);
-        if (res.request?.decisionAt) decisionAtIso = res.request.decisionAt;
-        if (res.request?.decisionByName) decisionByName = res.request.decisionByName;
-      }
-
-      if (rec.firestoreId) {
-        await updateQuotationRequestInFirestore(rec.firestoreId, {
-          decisionStatus: decision,
-          decisionReason: reason.trim(),
-          decisionAtIso,
-          decisionByName,
-          status: nextStatus,
-        });
-      }
-
-      pushToast(
-        decision === 'accepted'
-          ? `${rec.referenceId} accepted — customer portal updated live.`
-          : `${rec.referenceId} rejected — customer portal updated live.`,
-        decision === 'accepted' ? 'success' : 'warning'
-      );
-
-      if (viewingRecord && viewingRecord.referenceId === rec.referenceId) {
-        setViewingRecord({
-          ...viewingRecord,
-          decisionStatus: decision,
-          decisionReason: reason.trim() || undefined,
-          decisionAtIso,
-          decisionByName,
-          status: nextStatus,
-        });
-      }
-      setRejectModalRecord(null);
-      setRejectReasonInput('');
-      await Promise.all([onReload(), loadFirestoreExtras()]);
-    } catch (err) {
-      pushToast(err instanceof Error ? err.message : 'Decision update failed.', 'error');
-    } finally {
-      setBusyId(null);
-    }
-  };
 
   const handleRetryWhatsApp = async (rec: QuotationRequestRecord) => {
     if (rec.id === undefined) {
@@ -702,8 +618,6 @@ export const QuotationRequestsAdminPanel: React.FC<QuotationRequestsAdminPanelPr
           r.plotOrSurveyNumber || '',
           r.landArea ? `${r.landArea} ${r.areaUnit || ''}`.trim() : '',
           r.preferredDate || '',
-          getDecisionLabel(r.decisionStatus),
-          r.decisionReason || '',
           getStatusLabel(r.status),
           formatWaLabel(r.whatsappStatus).text,
           r.archived ? 'Yes' : 'No',
@@ -812,10 +726,10 @@ export const QuotationRequestsAdminPanel: React.FC<QuotationRequestsAdminPanelPr
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 className="font-display text-xl font-bold text-navy">
-              Upcoming Requests &amp; Bookings
+              Booking Requests &amp; Enquiries
             </h2>
             <p className="text-xs text-ink-muted mt-0.5">
-              Accept or reject incoming quotation receipts (syncing live to the customer portal), verify WhatsApp receipt delivery, and manage quotations &amp; project handovers.
+              Every customer submission appears immediately with its unique reference ID, contact details, WhatsApp delivery state, and export options.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -863,23 +777,15 @@ export const QuotationRequestsAdminPanel: React.FC<QuotationRequestsAdminPanelPr
           </div>
         </div>
 
-        {/* 5 KPI Summary Cards */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 text-xs">
+        {/* 3 Clean KPI Summary Cards */}
+        <div className="grid grid-cols-3 gap-2.5 text-xs">
           <div className="rounded-lg border border-gridline bg-paper px-3.5 py-2.5">
-            <span className="text-ink-subtle block text-[11px] font-semibold">Total Active</span>
+            <span className="text-ink-subtle block text-[11px] font-semibold">Total Bookings</span>
             <strong className="font-display text-xl text-navy tabular-nums">{kpiStats.total}</strong>
           </div>
-          <div className="rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50/60 dark:bg-amber-950/30 px-3.5 py-2.5">
-            <span className="text-amber-800 dark:text-amber-300 block text-[11px] font-semibold">Pending Decision</span>
-            <strong className="font-display text-xl text-amber-900 dark:text-amber-200 tabular-nums">{kpiStats.pendingDecision}</strong>
-          </div>
-          <div className="rounded-lg border border-emerald-200 dark:border-emerald-800 bg-emerald-50/60 dark:bg-emerald-950/30 px-3.5 py-2.5">
-            <span className="text-emerald-800 dark:text-emerald-300 block text-[11px] font-semibold">Accepted</span>
-            <strong className="font-display text-xl text-emerald-900 dark:text-emerald-200 tabular-nums">{kpiStats.accepted}</strong>
-          </div>
-          <div className="rounded-lg border border-rose-200 dark:border-rose-800 bg-rose-50/60 dark:bg-rose-950/30 px-3.5 py-2.5">
-            <span className="text-rose-800 dark:text-rose-300 block text-[11px] font-semibold">Rejected</span>
-            <strong className="font-display text-xl text-rose-900 dark:text-rose-200 tabular-nums">{kpiStats.rejected}</strong>
+          <div className="rounded-lg border border-sky-200 dark:border-sky-800 bg-sky-50/60 dark:bg-sky-950/30 px-3.5 py-2.5">
+            <span className="text-sky-800 dark:text-sky-300 block text-[11px] font-semibold">New Enquiries</span>
+            <strong className="font-display text-xl text-sky-900 dark:text-sky-200 tabular-nums">{kpiStats.newRequests}</strong>
           </div>
           <div className="rounded-lg border border-gridline bg-paper px-3.5 py-2.5">
             <span className="text-ink-subtle block text-[11px] font-semibold">Completed</span>
@@ -987,7 +893,6 @@ export const QuotationRequestsAdminPanel: React.FC<QuotationRequestsAdminPanelPr
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {filteredRecords.map((rec) => {
             const waInfo = formatWaLabel(rec.whatsappStatus);
-            const decision = rec.decisionStatus || 'pending';
             const isBusy = busyId === rec.referenceId;
             const isWaBusy = waRetryId === rec.referenceId;
 
@@ -999,7 +904,7 @@ export const QuotationRequestsAdminPanel: React.FC<QuotationRequestsAdminPanelPr
                 }`}
               >
                 <div className="space-y-3">
-                  {/* Top metadata row: clean typographic line + decision status */}
+                  {/* Top metadata row */}
                   <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <div className="flex flex-wrap items-center gap-2 text-xs text-ink-muted">
@@ -1017,14 +922,6 @@ export const QuotationRequestsAdminPanel: React.FC<QuotationRequestsAdminPanelPr
                         {rec.fullName} — {rec.surveyService}
                       </h3>
                     </div>
-
-                    <span
-                      className={`rounded-md border px-2.5 py-1 text-[11px] font-bold shrink-0 ${getDecisionBadgeClass(
-                        decision
-                      )}`}
-                    >
-                      {getDecisionLabel(decision)}
-                    </span>
                   </div>
 
                   {/* Contact & Plot summary */}
@@ -1071,40 +968,10 @@ export const QuotationRequestsAdminPanel: React.FC<QuotationRequestsAdminPanelPr
                   )}
                 </div>
 
-                {/* Primary Controls: Explicit Accept / Reject Receipt + Workflow + Exports */}
+                {/* Primary Controls: Workflow Status + Exports */}
                 <div className="space-y-2.5 border-t border-gridline pt-3">
                   <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={isBusy || decision === 'accepted'}
-                      onClick={() => void handleDecision(rec, 'accepted')}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold transition-colors ${
-                        decision === 'accepted'
-                          ? 'bg-emerald-600 text-white opacity-90 cursor-default'
-                          : 'bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-50'
-                      }`}
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
-                      {decision === 'accepted' ? 'Accepted' : 'Accept Receipt'}
-                    </button>
-
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => {
-                        setRejectModalRecord(rec);
-                        setRejectReasonInput(rec.decisionReason || '');
-                      }}
-                      className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold border transition-colors ${
-                        decision === 'rejected'
-                          ? 'border-rose-600 bg-rose-600 text-white'
-                          : 'border-rose-300 dark:border-rose-800 bg-rose-50 dark:bg-rose-950/40 text-rose-700 dark:text-rose-300 hover:bg-rose-100'
-                      }`}
-                    >
-                      <XCircle className="w-3.5 h-3.5" />
-                      {decision === 'rejected' ? 'Rejected' : 'Reject Receipt'}
-                    </button>
-
+                    <span className="text-[11px] font-semibold text-ink-subtle">Workflow Status:</span>
                     <select
                       aria-label={`Workflow status for ${rec.referenceId}`}
                       disabled={isBusy}
@@ -1195,7 +1062,6 @@ export const QuotationRequestsAdminPanel: React.FC<QuotationRequestsAdminPanelPr
                 <th className="py-2.5 pr-3">Customer</th>
                 <th className="py-2.5 pr-3">Mobile</th>
                 <th className="py-2.5 pr-3">Service</th>
-                <th className="py-2.5 pr-3">Decision</th>
                 <th className="py-2.5 pr-3">WhatsApp</th>
                 <th className="py-2.5 pr-3">Status</th>
                 <th className="py-2.5 text-right">Actions</th>
@@ -1204,7 +1070,6 @@ export const QuotationRequestsAdminPanel: React.FC<QuotationRequestsAdminPanelPr
             <tbody className="divide-y divide-gridline">
               {filteredRecords.map((rec) => {
                 const waInfo = formatWaLabel(rec.whatsappStatus);
-                const decision = rec.decisionStatus || 'pending';
                 return (
                   <tr key={rec.referenceId} className={rec.archived ? 'opacity-65 bg-paper/50' : ''}>
                     <td className="py-3 pr-3 font-mono font-bold text-navy whitespace-nowrap">
@@ -1227,37 +1092,6 @@ export const QuotationRequestsAdminPanel: React.FC<QuotationRequestsAdminPanelPr
                     </td>
                     <td className="py-3 pr-3 max-w-[170px]">
                       <p className="truncate font-medium text-navy">{rec.surveyService}</p>
-                    </td>
-                    <td className="py-3 pr-3 whitespace-nowrap">
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          disabled={busyId === rec.referenceId || decision === 'accepted'}
-                          onClick={() => void handleDecision(rec, 'accepted')}
-                          className={`rounded px-2 py-1 text-[11px] font-bold ${
-                            decision === 'accepted'
-                              ? 'bg-emerald-600 text-white'
-                              : 'border border-emerald-300 text-emerald-700 hover:bg-emerald-50'
-                          }`}
-                        >
-                          {decision === 'accepted' ? 'Accepted' : 'Accept'}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busyId === rec.referenceId}
-                          onClick={() => {
-                            setRejectModalRecord(rec);
-                            setRejectReasonInput(rec.decisionReason || '');
-                          }}
-                          className={`rounded px-2 py-1 text-[11px] font-bold ${
-                            decision === 'rejected'
-                              ? 'bg-rose-600 text-white'
-                              : 'border border-rose-300 text-rose-700 hover:bg-rose-50'
-                          }`}
-                        >
-                          {decision === 'rejected' ? 'Rejected' : 'Reject'}
-                        </button>
-                      </div>
                     </td>
                     <td className="py-3 pr-3 whitespace-nowrap">
                       <span className={`font-semibold text-[11px] ${waInfo.toneClass}`}>
@@ -1338,75 +1172,6 @@ export const QuotationRequestsAdminPanel: React.FC<QuotationRequestsAdminPanelPr
         </div>
       )}
 
-      {/* Reject Receipt Modal (with optional customer-visible reason) */}
-      {rejectModalRecord && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
-        >
-          <div className="w-full max-w-md rounded-2xl border border-gridline bg-paper-pure p-5 shadow-2xl space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="font-mono text-xs font-bold text-rose-600">
-                  {rejectModalRecord.referenceId}
-                </p>
-                <h3 className="font-display text-lg font-bold text-navy">
-                  Reject Quotation Receipt
-                </h3>
-                <p className="text-xs text-ink-muted mt-0.5">
-                  The customer&apos;s live receipt and portal screen will update immediately.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setRejectModalRecord(null)}
-                aria-label="Close reject dialog"
-                className="rounded-lg border border-gridline p-1.5 text-navy hover:border-peg"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-navy mb-1">
-                Reason / Note for Customer (Optional)
-              </label>
-              <textarea
-                rows={3}
-                value={rejectReasonInput}
-                onChange={(e) => setRejectReasonInput(e.target.value)}
-                placeholder="e.g. Outside current service district, or missing Gat/Survey number — please re-submit."
-                className="w-full rounded-md border border-gridline bg-paper px-3 py-2 text-xs text-navy"
-              />
-            </div>
-
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setRejectModalRecord(null)}
-                className="rounded-lg border border-gridline px-4 py-2 text-xs font-semibold text-navy"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={busyId === rejectModalRecord.referenceId}
-                onClick={() => void handleDecision(rejectModalRecord, 'rejected', rejectReasonInput)}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 px-4 py-2 text-xs font-bold text-white disabled:opacity-60"
-              >
-                {busyId === rejectModalRecord.referenceId ? (
-                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <XCircle className="w-3.5 h-3.5" />
-                )}
-                Confirm Reject Receipt
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Modal 1: Full Request Details + Branded Receipt Preview + Admin-Only Internal Notes */}
       {viewingRecord && (
         <div
@@ -1461,29 +1226,7 @@ export const QuotationRequestsAdminPanel: React.FC<QuotationRequestsAdminPanelPr
               {/* Left: Admin Controls & Strictly Admin-Only Internal Notes */}
               <div className="lg:col-span-4 space-y-4">
                 <div className="rounded-xl border border-gridline bg-paper-pure p-4 space-y-3 text-xs">
-                  <h4 className="font-display text-sm font-bold text-navy">Receipt Decision &amp; Dispatch</h4>
-
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      disabled={busyId === viewingRecord.referenceId || viewingRecord.decisionStatus === 'accepted'}
-                      onClick={() => void handleDecision(viewingRecord, 'accepted')}
-                      className="flex-1 inline-flex items-center justify-center gap-1 rounded-md bg-emerald-600 hover:bg-emerald-700 px-3 py-2 font-bold text-white disabled:opacity-55"
-                    >
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Accept Receipt
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyId === viewingRecord.referenceId}
-                      onClick={() => {
-                        setRejectModalRecord(viewingRecord);
-                        setRejectReasonInput(viewingRecord.decisionReason || '');
-                      }}
-                      className="flex-1 inline-flex items-center justify-center gap-1 rounded-md border border-rose-300 bg-rose-50 hover:bg-rose-100 px-3 py-2 font-bold text-rose-700"
-                    >
-                      <XCircle className="w-3.5 h-3.5" /> Reject
-                    </button>
-                  </div>
+                  <h4 className="font-display text-sm font-bold text-navy">WhatsApp Receipt Dispatch</h4>
 
                   <div className="rounded-lg border border-gridline bg-paper p-2.5 space-y-1">
                     <p className="text-[11px] font-semibold text-navy">

@@ -8,10 +8,12 @@ import {
   Eye,
   EyeOff,
   FolderOpen,
+  GripVertical,
   Loader2,
   Plus,
   RotateCcw,
   Save,
+  Star,
   Trash2,
   Upload,
   X,
@@ -24,6 +26,10 @@ import {
   DEFAULT_LEICA_PHOTOS,
   DEFAULT_TRIMBLE_PHOTOS,
   getEffectiveEquipmentShowcase,
+  getOrderedEquipmentList,
+  isBuiltInEquipmentId,
+  type BuiltInEquipmentId,
+  type EquipmentInstrumentConfig,
   type EquipmentPhotoSlide,
   type EquipmentShowcaseConfig,
 } from '../../config/equipmentShowcase';
@@ -38,11 +44,6 @@ import { MediaPickerModal } from './MediaPickerModal';
 const LazyGlbEquipmentViewer = lazy(() =>
   import('../three/LazyGlbEquipmentViewer').then((m) => ({
     default: m.LazyGlbEquipmentViewer,
-  }))
-);
-const LazyProceduralEquipmentViewer = lazy(() =>
-  import('../three/LazyProceduralEquipmentViewer').then((m) => ({
-    default: m.LazyProceduralEquipmentViewer,
   }))
 );
 
@@ -87,20 +88,33 @@ async function fileToCompressedDataUrl(file: File): Promise<string> {
 
 export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({ onUpdated }) => {
   const { cmsConfig, refreshCms, pushToast } = useApp();
-  const [activeKey, setActiveKey] = useState<'sokkia' | 'leica' | 'trimble'>('sokkia');
   const [draft, setDraft] = useState<EquipmentShowcaseConfig>(() =>
     getEffectiveEquipmentShowcase(cmsConfig.equipmentShowcase)
   );
+  const [activeKey, setActiveKey] = useState<string>(
+    () => getEffectiveEquipmentShowcase(cmsConfig.equipmentShowcase).featuredId || 'leica'
+  );
   const [saving, setSaving] = useState(false);
-  const [uploadingModelFor, setUploadingModelFor] = useState<'sokkia' | 'leica' | 'trimble' | null>(null);
-  const [modelMeta, setModelMeta] = useState<Partial<Record<'sokkia' | 'leica' | 'trimble', PersistedModelMeta>>>({});
+  const [uploadingModelFor, setUploadingModelFor] = useState<BuiltInEquipmentId | null>(null);
+  const [modelMeta, setModelMeta] = useState<Partial<Record<BuiltInEquipmentId, PersistedModelMeta>>>({});
   const [loadingModels, setLoadingModels] = useState(true);
-  const [previewTarget, setPreviewTarget] = useState<'sokkia' | 'leica' | 'trimble' | null>(null);
-  const [confirmDeleteModel, setConfirmDeleteModel] = useState<'sokkia' | 'leica' | 'trimble' | null>(null);
+  const [previewTarget, setPreviewTarget] = useState<BuiltInEquipmentId | null>(null);
+  const [confirmDeleteModel, setConfirmDeleteModel] = useState<BuiltInEquipmentId | null>(null);
   const [replaceIdx, setReplaceIdx] = useState<number | null>(null);
   const [equipCms, setEquipCms] = useState<EquipmentCmsConfig>(DEFAULT_EQUIPMENT_CMS);
   const [savingLayout, setSavingLayout] = useState(false);
-  const [pickerTarget, setPickerTarget] = useState<null | { kind: 'sliderReplace'; idx: number } | { kind: 'sliderAdd' } | { kind: 'stripImage'; id: 'leica' | 'trimble' | 'sokkia' }>(null);
+  const [pickerTarget, setPickerTarget] = useState<null | { kind: 'sliderReplace'; idx: number } | { kind: 'sliderAdd' } | { kind: 'stripImage'; id: BuiltInEquipmentId }>(null);
+  const [dragInstIdx, setDragInstIdx] = useState<number | null>(null);
+  const [dropInstIdx, setDropInstIdx] = useState<number | null>(null);
+  const [dragOrderIdx, setDragOrderIdx] = useState<number | null>(null);
+  const [dropOrderIdx, setDropOrderIdx] = useState<number | null>(null);
+  const [dragPhotoIdx, setDragPhotoIdx] = useState<number | null>(null);
+  const [dropPhotoIdx, setDropPhotoIdx] = useState<number | null>(null);
+  const [addingCustom, setAddingCustom] = useState(false);
+  const [newCustomName, setNewCustomName] = useState('');
+  const [newCustomManufacturer, setNewCustomManufacturer] = useState('');
+  const [newCustomModel, setNewCustomModel] = useState('');
+  const [newCustomCategory, setNewCustomCategory] = useState('');
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
   const addInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -116,7 +130,7 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
     setLoadingModels(true);
     try {
       const data = await apiFetch<{ models?: PersistedModelMeta[] }>('/api/equipment/models');
-      const map: Partial<Record<'sokkia' | 'leica' | 'trimble', PersistedModelMeta>> = {};
+      const map: Partial<Record<BuiltInEquipmentId, PersistedModelMeta>> = {};
       for (const m of data.models || []) {
         if (m.instrument === 'sokkia' || m.instrument === 'leica' || m.instrument === 'trimble') {
           map[m.instrument] = m;
@@ -134,23 +148,101 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
     void loadPersistedModels();
   }, [loadPersistedModels]);
 
-  const active = draft[activeKey];
+  const orderedList = getOrderedEquipmentList(draft);
+  const active: EquipmentInstrumentConfig =
+    orderedList.find((item) => item.id === activeKey) || draft.leica;
+  const activeIsBuiltIn = isBuiltInEquipmentId(active.id);
 
   const updateInstrumentFor = (
-    key: 'sokkia' | 'leica' | 'trimble',
-    patch: Partial<EquipmentShowcaseConfig['leica']>
+    key: string,
+    patch: Partial<EquipmentInstrumentConfig>
   ) => {
-    setDraft((prev) => ({
-      ...prev,
-      [key]: {
-        ...prev[key],
-        ...patch,
-      },
-    }));
+    setDraft((prev) => {
+      if (isBuiltInEquipmentId(key)) {
+        return {
+          ...prev,
+          [key]: {
+            ...prev[key],
+            ...patch,
+          },
+        };
+      }
+      return {
+        ...prev,
+        customInstruments: (prev.customInstruments || []).map((item) =>
+          item.id === key ? { ...item, ...patch } : item
+        ),
+      };
+    });
   };
 
-  const updateInstrument = (patch: Partial<typeof active>) => {
-    updateInstrumentFor(activeKey, patch);
+  const updateInstrument = (patch: Partial<EquipmentInstrumentConfig>) => {
+    updateInstrumentFor(active.id, patch);
+  };
+
+  const moveShowcaseOrder = (fromIdx: number, toIdx: number) => {
+    const list = getOrderedEquipmentList(draft);
+    if (toIdx < 0 || toIdx >= list.length || fromIdx === toIdx) return;
+    const nextOrder = list.map((x) => x.id);
+    const [moved] = nextOrder.splice(fromIdx, 1);
+    nextOrder.splice(toIdx, 0, moved);
+    setDraft((prev) => ({ ...prev, order: nextOrder }));
+  };
+
+  const handleCreateCustomEquipment = () => {
+    const name = newCustomName.trim();
+    if (!name) {
+      pushToast('Enter an equipment name first.', 'warning');
+      return;
+    }
+    const id = `custom-${Date.now()}`;
+    const newItem: EquipmentInstrumentConfig = {
+      id,
+      name,
+      shortName: name,
+      manufacturer: newCustomManufacturer.trim(),
+      model: newCustomModel.trim(),
+      category: newCustomCategory.trim() || 'Survey Equipment',
+      application: '',
+      accuracy: '',
+      capabilities: '',
+      gnssCapabilities: '',
+      subtitle: '',
+      highlightSpecs: [],
+      photos: [],
+      isCustom: true,
+      enable3DModel: false,
+      model3DUrl: '',
+    };
+    setDraft((prev) => ({
+      ...prev,
+      customInstruments: [...(prev.customInstruments || []), newItem],
+      order: [...(prev.order || ['leica', 'trimble', 'sokkia']), id],
+    }));
+    setActiveKey(id);
+    setAddingCustom(false);
+    setNewCustomName('');
+    setNewCustomManufacturer('');
+    setNewCustomModel('');
+    setNewCustomCategory('');
+    pushToast('Custom equipment added — add photos & details, then click Save & Publish.', 'info');
+  };
+
+  const handleDeleteCustomEquipment = (id: string) => {
+    if (isBuiltInEquipmentId(id)) return;
+    setDraft((prev) => {
+      const nextCustom = (prev.customInstruments || []).filter((item) => item.id !== id);
+      const nextOrder = (prev.order || ['leica', 'trimble', 'sokkia']).filter((x) => x !== id);
+      const nextFeatured = prev.featuredId === id ? nextOrder[0] || 'leica' : prev.featuredId;
+      return {
+        ...prev,
+        customInstruments: nextCustom,
+        order: nextOrder,
+        featuredId: nextFeatured,
+      };
+    });
+    if (activeKey === id) setActiveKey('leica');
+    pushToast('Custom equipment removed — click Save & Publish to apply live.', 'info');
   };
 
   const persistShowcaseConfig = async (nextConfig: EquipmentShowcaseConfig, successMessage: string) => {
@@ -181,7 +273,7 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
   };
 
   const deletePhoto = (index: number) => {
-    if (active.photos.length <= 1) {
+    if (activeIsBuiltIn && active.photos.length <= 1) {
       pushToast('Keep at least 1 photograph for this instrument.', 'warning');
       return;
     }
@@ -210,7 +302,7 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
     try {
       const dataUrl = await fileToCompressedDataUrl(file);
       const newSlide: EquipmentPhotoSlide = {
-        id: `${activeKey}-${Date.now()}`,
+        id: `${active.id}-${Date.now()}`,
         url: dataUrl,
         title: `${active.shortName} Photo ${active.photos.length + 1}`,
         caption: `Real field photograph of ${active.name}.`,
@@ -223,15 +315,25 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
   };
 
   const handleResetDefaults = () => {
+    if (!isBuiltInEquipmentId(active.id)) {
+      pushToast('Reset applies to built-in instruments (Leica, Trimble, SOKKIA).', 'info');
+      return;
+    }
     const defaultPhotos =
-      activeKey === 'sokkia'
+      active.id === 'sokkia'
         ? DEFAULT_SOKKIA_PHOTOS
-        : activeKey === 'leica'
+        : active.id === 'leica'
         ? DEFAULT_LEICA_PHOTOS
         : DEFAULT_TRIMBLE_PHOTOS;
-    const defaultInst = DEFAULT_EQUIPMENT_SHOWCASE[activeKey];
+    const defaultInst = DEFAULT_EQUIPMENT_SHOWCASE[active.id];
     updateInstrument({
       name: defaultInst.name,
+      manufacturer: defaultInst.manufacturer,
+      model: defaultInst.model,
+      category: defaultInst.category,
+      application: defaultInst.application,
+      capabilities: defaultInst.capabilities,
+      gnssCapabilities: defaultInst.gnssCapabilities,
       subtitle: defaultInst.subtitle,
       photos: defaultPhotos,
     });
@@ -310,7 +412,7 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
           key === 'sokkia'
             ? 'SOKKIA Auto Level'
             : key === 'leica'
-            ? 'Leica Total Station'
+            ? 'Leica TS10'
             : 'Trimble GPS'
         } 3D model uploaded & enabled`
       );
@@ -452,11 +554,42 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
             .map((inst, idx, arr) => (
               <div
                 key={inst.id}
-                className="rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFFDF9] dark:bg-[#0F0F0F] p-3 space-y-2.5"
+                draggable
+                onDragStart={() => setDragInstIdx(idx)}
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setDropInstIdx(idx);
+                }}
+                onDragLeave={() => setDropInstIdx((cur) => (cur === idx ? null : cur))}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  if (dragInstIdx !== null && dragInstIdx !== idx) {
+                    const copy = [...arr];
+                    const [m] = copy.splice(dragInstIdx, 1);
+                    copy.splice(idx, 0, m);
+                    setEquipCms({
+                      ...equipCms,
+                      instruments: copy.map((x, i) => ({ ...x, sortOrder: i + 1 })),
+                    });
+                  }
+                  setDragInstIdx(null);
+                  setDropInstIdx(null);
+                }}
+                onDragEnd={() => {
+                  setDragInstIdx(null);
+                  setDropInstIdx(null);
+                }}
+                className={`rounded-xl border bg-[#FFFDF9] dark:bg-[#0F0F0F] p-3 space-y-2.5 cursor-grab active:cursor-grabbing transition-all ${
+                  dropInstIdx === idx && dragInstIdx !== idx
+                    ? 'border-[#B47B1B] dark:border-[#38BDF8] ring-2 ring-[#B47B1B]/35'
+                    : dragInstIdx === idx
+                    ? 'opacity-45 border-dashed border-[#B47B1B]'
+                    : 'border-[#EAD8C5] dark:border-[#242424]'
+                }`}
               >
                 <div className="flex items-center justify-between">
-                  <span className="font-display text-sm font-bold text-[#181411] dark:text-white uppercase">
-                    #{idx + 1} · {inst.id}
+                  <span className="inline-flex items-center gap-1 font-display text-sm font-bold text-[#181411] dark:text-white uppercase">
+                    <GripVertical className="w-3.5 h-3.5 text-[#8E7763]" />#{idx + 1} · {inst.id === 'leica' ? 'Leica TS10' : inst.id}
                   </span>
                   <div className="flex items-center gap-1">
                     <button
@@ -563,7 +696,7 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
                 Interactive 3D Models (.glb / .gltf)
               </h2>
               <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA]">
-                Interactive built-in 3D previews are active right away for both instruments. Upload a custom verified .glb or .gltf CAD model anytime to override the default 3D view.
+                3D View appears on the public showcase only when a verified .glb or .gltf model file is uploaded and enabled for an instrument. Real photographs are always shown otherwise.
               </p>
             </div>
           </div>
@@ -586,7 +719,7 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
               key === 'sokkia'
                 ? 'SOKKIA Auto Level 3D Model'
                 : key === 'leica'
-                ? 'Leica Total Station 3D Model'
+                ? 'Leica TS10 3D Model'
                 : 'Trimble GPS 3D Model';
 
             return (
@@ -620,7 +753,7 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
                       ) : hasModel ? (
                         'Uploaded · Hidden'
                       ) : (
-                        'Built-in 3D Active'
+                        'Photo Only'
                       )}
                     </span>
                   </div>
@@ -641,13 +774,7 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
                     </div>
                   ) : (
                     <div className="rounded-xl border border-dashed border-[#EAD8C5] dark:border-[#242424] bg-white/60 dark:bg-[#0A0A0A] px-3 py-3 text-[11px] text-[#6E5A49] dark:text-[#A1A1AA]">
-                      Using the built-in interactive 3D{' '}
-                      {key === 'sokkia'
-                        ? 'SOKKIA Auto Level'
-                        : key === 'leica'
-                        ? 'Leica Total Station'
-                        : 'Trimble GNSS/RTK'}{' '}
-                      preview. Upload your own .glb / .gltf file anytime to replace it.
+                      No verified 3D model uploaded yet. The public showcase displays real photographs only until a .glb / .gltf file is uploaded and enabled.
                     </div>
                   )}
                 </div>
@@ -750,18 +877,26 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
         </div>
       </div>
 
-      {/* Top Controls Bar for Equipment Photos */}
+      {/* Top Controls Bar for Equipment Showcase */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-5 shadow-sm">
         <div>
           <h2 className="font-display text-lg font-bold text-[#181411] dark:text-white">
-            Homepage Equipment Photos ({active.photos.length})
+            Featured Equipment &amp; Specifications ({orderedList.length} instruments)
           </h2>
           <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA]">
-            Organize, replace, add, or reorder the real SOKKIA Auto Level, Leica Total Station, and Trimble GPS photographs shown on the website and mobile app.
+            Choose the featured default instrument, reorder display sequence, add custom equipment, edit verified specs, and manage photographs.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setAddingCustom((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#111111] px-3.5 py-2 text-xs font-bold text-[#181411] dark:text-white hover:border-[#D49B2A]"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            Add Equipment
+          </button>
           <button
             type="button"
             onClick={() => addInputRef.current?.click()}
@@ -770,14 +905,16 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
             <Plus className="w-3.5 h-3.5" />
             Add Photo
           </button>
-          <button
-            type="button"
-            onClick={handleResetDefaults}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#050505] px-3.5 py-2 text-xs font-semibold text-[#6E5A49] dark:text-[#A1A1AA] hover:text-[#181411] dark:hover:text-white"
-          >
-            <RotateCcw className="w-3.5 h-3.5" />
-            Reset 7 Defaults
-          </button>
+          {activeIsBuiltIn && (
+            <button
+              type="button"
+              onClick={handleResetDefaults}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#050505] px-3.5 py-2 text-xs font-semibold text-[#6E5A49] dark:text-[#A1A1AA] hover:text-[#181411] dark:hover:text-white"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset Defaults
+            </button>
+          )}
           <button
             type="button"
             disabled={saving}
@@ -790,43 +927,314 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
         </div>
       </div>
 
-      {/* Instrument Selector (SOKKIA, Leica & Trimble) */}
-      <div className="inline-flex flex-wrap rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-1 gap-1">
-        {(['sokkia', 'leica', 'trimble'] as const).map((key) => {
-          const item = draft[key];
-          const isSelected = activeKey === key;
-          return (
+      {/* Inline Add Custom Equipment Creator */}
+      {addingCustom && (
+        <div className="rounded-2xl border border-[#D49B2A]/50 bg-[#FFFDF8] dark:bg-[#0F0F0F] p-5 space-y-3 text-xs">
+          <div className="flex items-center justify-between">
+            <h3 className="font-display text-sm font-bold text-[#181411] dark:text-white">
+              Add New Survey Equipment
+            </h3>
             <button
-              key={key}
               type="button"
-              onClick={() => setActiveKey(key)}
-              className={`rounded-xl px-4 py-2 text-xs font-bold transition-all ${
-                isSelected
-                  ? 'bg-[#181411] dark:bg-[#168BFF] text-white shadow-sm'
-                  : 'text-[#6E5A49] dark:text-[#A1A1AA] hover:text-[#181411] dark:hover:text-white'
+              onClick={() => setAddingCustom(false)}
+              className="h-8 w-8 rounded-lg border border-[#EAD8C5] dark:border-[#242424] flex items-center justify-center"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <input
+              value={newCustomName}
+              onChange={(e) => setNewCustomName(e.target.value)}
+              placeholder="Equipment name *"
+              className="rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#050505] px-3 py-2"
+            />
+            <input
+              value={newCustomManufacturer}
+              onChange={(e) => setNewCustomManufacturer(e.target.value)}
+              placeholder="Manufacturer"
+              className="rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#050505] px-3 py-2"
+            />
+            <input
+              value={newCustomModel}
+              onChange={(e) => setNewCustomModel(e.target.value)}
+              placeholder="Model"
+              className="rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#050505] px-3 py-2"
+            />
+            <input
+              value={newCustomCategory}
+              onChange={(e) => setNewCustomCategory(e.target.value)}
+              placeholder="Category (e.g. Drone / LiDAR)"
+              className="rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#050505] px-3 py-2"
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setAddingCustom(false)}
+              className="rounded-xl border border-[#EAD8C5] dark:border-[#242424] px-3.5 py-2 font-semibold"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={handleCreateCustomEquipment}
+              className="rounded-xl bg-[#181411] dark:bg-[#168BFF] px-4 py-2 font-bold text-white"
+            >
+              Create Equipment
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Drag-and-Drop Instrument Selector & Featured Picker */}
+      <div className="flex flex-wrap gap-2">
+        {orderedList.map((item, idx) => {
+          const isSelected = active.id === item.id;
+          const isFeatured = draft.featuredId === item.id;
+          return (
+            <div
+              key={item.id}
+              draggable
+              onDragStart={() => setDragOrderIdx(idx)}
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDropOrderIdx(idx);
+              }}
+              onDragLeave={() => setDropOrderIdx((cur) => (cur === idx ? null : cur))}
+              onDrop={(e) => {
+                e.preventDefault();
+                if (dragOrderIdx !== null && dragOrderIdx !== idx) {
+                  moveShowcaseOrder(dragOrderIdx, idx);
+                }
+                setDragOrderIdx(null);
+                setDropOrderIdx(null);
+              }}
+              onDragEnd={() => {
+                setDragOrderIdx(null);
+                setDropOrderIdx(null);
+              }}
+              className={`inline-flex items-center gap-1 rounded-2xl border p-1 cursor-grab active:cursor-grabbing transition-all ${
+                dropOrderIdx === idx && dragOrderIdx !== idx
+                  ? 'border-[#B47B1B] ring-2 ring-[#B47B1B]/35'
+                  : isSelected
+                  ? 'border-[#181411] dark:border-[#168BFF] bg-white dark:bg-[#0A0A0A]'
+                  : 'border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A]'
               }`}
             >
-              {item.name} ({item.photos.length})
-            </button>
+              <button
+                type="button"
+                onClick={() => setActiveKey(item.id)}
+                className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-bold transition-all ${
+                  isSelected
+                    ? 'bg-[#181411] dark:bg-[#168BFF] text-white shadow-sm'
+                    : 'text-[#6E5A49] dark:text-[#A1A1AA] hover:text-[#181411] dark:hover:text-white'
+                }`}
+              >
+                <GripVertical className="w-3.5 h-3.5 opacity-60" />
+                {isFeatured && <Star className="w-3.5 h-3.5 text-[#D4B07A] fill-[#D4B07A]" />}
+                <span>
+                  {item.name} ({item.photos.length})
+                </span>
+              </button>
+              <div className="flex items-center">
+                <button
+                  type="button"
+                  disabled={idx === 0}
+                  onClick={() => moveShowcaseOrder(idx, idx - 1)}
+                  title="Move earlier"
+                  className="h-9 w-9 sm:h-7 sm:w-7 inline-flex items-center justify-center rounded-lg hover:bg-[#FFF9F2] dark:hover:bg-[#161616] disabled:opacity-30"
+                >
+                  <ArrowUp className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  disabled={idx === orderedList.length - 1}
+                  onClick={() => moveShowcaseOrder(idx, idx + 1)}
+                  title="Move later"
+                  className="h-9 w-9 sm:h-7 sm:w-7 inline-flex items-center justify-center rounded-lg hover:bg-[#FFF9F2] dark:hover:bg-[#161616] disabled:opacity-30"
+                >
+                  <ArrowDown className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
           );
         })}
       </div>
 
-      {/* Ordered Visual Photo Cards */}
+      {/* Selected Instrument Details & Verified Technical Specifications Editor */}
+      <div className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] p-5 space-y-4 shadow-sm text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EAD8C5] dark:border-[#242424] pb-3">
+          <div>
+            <h3 className="font-display text-base font-bold text-[#181411] dark:text-white">
+              {active.name} — Details &amp; Verified Specifications
+            </h3>
+            <p className="text-[#6E5A49] dark:text-[#A1A1AA]">
+              Only filled specification fields appear on the public showcase. Leave Accuracy blank unless verified by manufacturer datasheet.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setDraft((prev) => ({ ...prev, featuredId: active.id }))}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 font-bold border transition-colors ${
+                draft.featuredId === active.id
+                  ? 'border-[#D4B07A] bg-[#D4B07A]/20 text-[#8A611C] dark:text-[#F3D9AD]'
+                  : 'border-[#EAD8C5] dark:border-[#242424] text-[#6E5A49] dark:text-[#A1A1AA] hover:border-[#D4B07A]'
+              }`}
+            >
+              <Star className={`w-3.5 h-3.5 ${draft.featuredId === active.id ? 'fill-[#D4B07A] text-[#D4B07A]' : ''}`} />
+              {draft.featuredId === active.id ? 'Featured Default' : 'Set as Featured'}
+            </button>
+            {!activeIsBuiltIn && (
+              <button
+                type="button"
+                onClick={() => handleDeleteCustomEquipment(active.id)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-red-300 dark:border-red-500/40 px-3 py-2 font-bold text-red-600 dark:text-red-400"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                Delete Equipment
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          <label className="space-y-1">
+            <span className="font-semibold text-[#6E5A49] dark:text-[#A1A1AA]">Display Name</span>
+            <input
+              value={active.name}
+              onChange={(e) => updateInstrument({ name: e.target.value })}
+              className="w-full rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="font-semibold text-[#6E5A49] dark:text-[#A1A1AA]">Short Selector Label</span>
+            <input
+              value={active.shortName}
+              onChange={(e) => updateInstrument({ shortName: e.target.value })}
+              className="w-full rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="font-semibold text-[#6E5A49] dark:text-[#A1A1AA]">Category</span>
+            <input
+              value={active.category || ''}
+              onChange={(e) => updateInstrument({ category: e.target.value })}
+              placeholder="e.g. Total Stations"
+              className="w-full rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="font-semibold text-[#6E5A49] dark:text-[#A1A1AA]">Manufacturer</span>
+            <input
+              value={active.manufacturer || ''}
+              onChange={(e) => updateInstrument({ manufacturer: e.target.value })}
+              placeholder="e.g. Leica Geosystems"
+              className="w-full rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="font-semibold text-[#6E5A49] dark:text-[#A1A1AA]">Model</span>
+            <input
+              value={active.model || ''}
+              onChange={(e) => updateInstrument({ model: e.target.value })}
+              placeholder="e.g. TS10"
+              className="w-full rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="font-semibold text-[#6E5A49] dark:text-[#A1A1AA]">Accuracy (optional verified)</span>
+            <input
+              value={active.accuracy || ''}
+              onChange={(e) => updateInstrument({ accuracy: e.target.value })}
+              placeholder="Leave blank if unverified"
+              className="w-full rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2"
+            />
+          </label>
+          <label className="space-y-1 sm:col-span-2 lg:col-span-1">
+            <span className="font-semibold text-[#6E5A49] dark:text-[#A1A1AA]">Primary Application</span>
+            <input
+              value={active.application || ''}
+              onChange={(e) => updateInstrument({ application: e.target.value })}
+              placeholder="Field use cases"
+              className="w-full rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="font-semibold text-[#6E5A49] dark:text-[#A1A1AA]">Measurement Capabilities</span>
+            <input
+              value={active.capabilities || ''}
+              onChange={(e) => updateInstrument({ capabilities: e.target.value })}
+              placeholder="Key verified capability"
+              className="w-full rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2"
+            />
+          </label>
+          <label className="space-y-1">
+            <span className="font-semibold text-[#6E5A49] dark:text-[#A1A1AA]">GNSS Capabilities (if applicable)</span>
+            <input
+              value={active.gnssCapabilities || ''}
+              onChange={(e) => updateInstrument({ gnssCapabilities: e.target.value })}
+              placeholder="Optional GNSS workflow"
+              className="w-full rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2"
+            />
+          </label>
+          <label className="space-y-1 sm:col-span-2 lg:col-span-3">
+            <span className="font-semibold text-[#6E5A49] dark:text-[#A1A1AA]">Description</span>
+            <textarea
+              rows={2}
+              value={active.subtitle}
+              onChange={(e) => updateInstrument({ subtitle: e.target.value })}
+              placeholder="Concise professional description"
+              className="w-full rounded-lg border border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] px-3 py-2"
+            />
+          </label>
+        </div>
+      </div>
+
+      {/* Ordered Visual Photo Cards (Mouse Drag-and-Drop + Touch Arrows) */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {active.photos.map((photo, idx) => (
           <article
             key={photo.id}
-            className="rounded-2xl border border-[#EAD8C5] dark:border-[#242424] bg-white dark:bg-[#0A0A0A] overflow-hidden shadow-sm flex flex-col"
+            draggable
+            onDragStart={() => setDragPhotoIdx(idx)}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDropPhotoIdx(idx);
+            }}
+            onDragLeave={() => setDropPhotoIdx((cur) => (cur === idx ? null : cur))}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (dragPhotoIdx !== null && dragPhotoIdx !== idx) {
+                const next = [...active.photos];
+                const [item] = next.splice(dragPhotoIdx, 1);
+                next.splice(idx, 0, item);
+                updateInstrument({ photos: next });
+              }
+              setDragPhotoIdx(null);
+              setDropPhotoIdx(null);
+            }}
+            onDragEnd={() => {
+              setDragPhotoIdx(null);
+              setDropPhotoIdx(null);
+            }}
+            className={`rounded-2xl border bg-white dark:bg-[#0A0A0A] overflow-hidden shadow-sm flex flex-col cursor-grab active:cursor-grabbing transition-all ${
+              dropPhotoIdx === idx && dragPhotoIdx !== idx
+                ? 'border-[#B47B1B] dark:border-[#38BDF8] ring-2 ring-[#B47B1B]/35'
+                : dragPhotoIdx === idx
+                ? 'opacity-45 border-dashed border-[#B47B1B]'
+                : 'border-[#EAD8C5] dark:border-[#242424]'
+            }`}
           >
-            <div className="relative h-48 w-full bg-[#FFF9F2] dark:bg-[#050505] border-b border-[#EAD8C5] dark:border-[#242424] flex items-center justify-center p-2">
+            <div className="relative h-52 w-full bg-[#111216] border-b border-[#EAD8C5] dark:border-[#242424] flex items-center justify-center overflow-hidden">
               <img
                 src={photo.url}
                 alt={photo.title}
-                className="max-h-full max-w-full object-contain"
+                className="h-full w-full object-contain object-center pointer-events-none"
               />
-              <span className="absolute top-2.5 left-2.5 rounded-lg bg-[#181411] px-2 py-0.5 text-[10px] font-bold text-[#D49B2A] tabular-nums">
-                #{idx + 1}
+              <span className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 rounded-lg bg-[#181411] px-2 py-0.5 text-[10px] font-bold text-[#D49B2A] tabular-nums">
+                <GripVertical className="w-3 h-3" />#{idx + 1}
               </span>
             </div>
 
@@ -951,12 +1359,17 @@ export const EquipmentShowcaseManager: React.FC<{ onUpdated?: () => void }> = ({
                     onReturnToPhotos={() => setPreviewTarget(null)}
                   />
                 ) : (
-                  <LazyProceduralEquipmentViewer
-                    instrumentId={previewTarget}
-                    title={draft[previewTarget].name}
-                    fallbackPhotoUrl={draft[previewTarget].photos[0]?.url}
-                    onReturnToPhotos={() => setPreviewTarget(null)}
-                  />
+                  <div className="flex h-full w-full flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-[#EAD8C5] dark:border-[#242424] bg-[#FFF9F2] dark:bg-[#050505] p-6 text-center">
+                    <Box className="w-8 h-8 text-[#B47B1B] opacity-70" />
+                    <div className="space-y-1 max-w-sm">
+                      <p className="text-sm font-bold text-[#181411] dark:text-white">
+                        No Verified 3D Model Uploaded
+                      </p>
+                      <p className="text-xs text-[#6E5A49] dark:text-[#A1A1AA]">
+                        Upload a verified .glb or .gltf CAD model for {draft[previewTarget].name} to enable interactive 3D viewing on the public showcase.
+                      </p>
+                    </div>
+                  </div>
                 )}
               </Suspense>
             </div>

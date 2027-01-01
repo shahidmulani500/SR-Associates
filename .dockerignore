@@ -7,6 +7,8 @@ node_modules
 android
 ios
 native-android
+dist
+dist-server
 dev-dist
 *.tsbuildinfo
 *.log
@@ -20,3 +22,5 @@ public/assets/aistudio/Screenshot_*.png
 public/assets/aistudio/screen*.png
 public/assets/aistudio/*.pdf
 public/assets/aistudio/*.md
+*.bak
+*.tmp

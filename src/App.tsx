@@ -25,7 +25,6 @@ import { ToastContainer } from './components/ui/ToastContainer';
 import { OfflineIndicator } from './components/ui/OfflineIndicator';
 import { ErrorBoundary } from './components/ui/ErrorBoundary';
 import { HeroSection } from './components/sections/HeroSection';
-import { AssignedSectionGallery } from './components/gallery/AssignedSectionGallery';
 import { NotFoundPage } from './components/sections/NotFoundPage';
 import { AppProvider, useApp } from './contexts/AppContext';
 import { useSwipe } from './hooks/useSwipe';
@@ -72,9 +71,6 @@ const ServicesSection = lazy(() =>
 const ToolsSection = lazy(() =>
   import('./components/sections/ToolsSection').then((m) => ({ default: m.ToolsSection }))
 );
-const DeliverablesSection = lazy(() =>
-  import('./components/sections/DeliverablesSection').then((m) => ({ default: m.DeliverablesSection }))
-);
 const PeopleSection = lazy(() =>
   import('./components/sections/PeopleSection').then((m) => ({ default: m.PeopleSection }))
 );
@@ -95,6 +91,9 @@ const GisLandHubPage = lazy(() =>
 );
 const GalleryPage = lazy(() =>
   import('./pages/GalleryPage').then((m) => ({ default: m.GalleryPage }))
+);
+const SurveyProjectsPage = lazy(() =>
+  import('./pages/SurveyProjectsPage').then((m) => ({ default: m.SurveyProjectsPage }))
 );
 const MobileAppShell = lazy(() =>
   import('./components/mobile-app/MobileAppShell').then((m) => ({ default: m.MobileAppShell }))
@@ -701,21 +700,7 @@ function AppShell() {
               <Route path="/instrument-lab" element={<InstrumentLabSection content={content} />} />
               <Route path="/tools" element={<ToolsSection />} />
               <Route path="/gallery" element={<GalleryPage />} />
-              <Route
-                path="/projects"
-                element={
-                  <>
-                    <GalleryPage />
-                    <AssignedSectionGallery
-                      section="projects"
-                      eyebrow="Assigned Field Records"
-                      heading="Project Site Showcase"
-                    />
-                    <DeliverablesSection />
-                    <PeopleSection content={content} gallerySection="team" />
-                  </>
-                }
-              />
+              <Route path="/projects" element={<SurveyProjectsPage />} />
               <Route
                 path="/team"
                 element={<PeopleSection content={content} gallerySection={['about', 'team']} fullPage />}

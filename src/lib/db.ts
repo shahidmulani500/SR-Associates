@@ -872,8 +872,8 @@ export async function seedInitialEquipmentAndStaff(): Promise<number> {
       notes: 'Primary GNSS/RTK receiver for boundary control & large-area mapping.',
     },
     {
-      name: 'Leica Total Station 16',
-      model: 'Leica TS16 Robotic/Manual Total Station',
+      name: 'Leica Total Station 10',
+      model: 'Leica TS10 Manual Total Station',
       category: 'total_station',
       status: 'available',
       notes: 'Primary optical total station for high-precision stakeout, contours & layout marking.',
@@ -899,7 +899,7 @@ export async function seedInitialEquipmentAndStaff(): Promise<number> {
       name: 'Sohel Shaikh',
       role: 'Senior Surveyor',
       phone: '+91 85520 08921',
-      specialization: 'Leica Total Station 16 & Layout Stakeout',
+      specialization: 'Leica Total Station 10 & Layout Stakeout',
       active: true,
     },
     {

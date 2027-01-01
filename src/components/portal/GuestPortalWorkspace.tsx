@@ -973,7 +973,7 @@ export const GuestPortalWorkspace: React.FC = () => {
                       </div>
                       <div>
                         <span className="text-ink-subtle block">Equipment</span>
-                        <strong className="text-navy">{projectForExport.assignedEquipment || 'Trimble R12i / Leica TS16'}</strong>
+                        <strong className="text-navy">{projectForExport.assignedEquipment || 'Trimble R12i / Leica TS10'}</strong>
                       </div>
                       <div>
                         <span className="text-ink-subtle block">Schedule</span>

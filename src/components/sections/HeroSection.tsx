@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Layers, Sparkles, Compass } from 'lucide-react';
+import { ArrowRight, Layers, Sparkles } from 'lucide-react';
 import type { LocaleBundle } from '../../content';
 import { useApp } from '../../contexts/AppContext';
 import {
@@ -87,15 +87,6 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ content }) => {
       ? cmsConfig.heroSecondaryCta
       : heroCfg.secondaryCtaLabel || 'Explore Our Work';
 
-  const metaNote =
-    heroCfg.metaNote !== DEFAULT_HERO_INTRO_CMS.hero.metaNote
-      ? heroCfg.metaNote
-      : isEn && cmsConfig.heroMetaNote
-      ? cmsConfig.heroMetaNote
-      : isEn
-      ? heroCfg.metaNote
-      : content.site.hero.metaNote;
-
   const isDark =
     theme === 'dark' ||
     (theme === 'system' &&
@@ -142,7 +133,7 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ content }) => {
         style={{ background: 'radial-gradient(circle, var(--accent-secondary) 0%, var(--accent-peg) 55%, transparent 75%)' }}
       />
 
-      <div className={`relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-10 sm:py-12 lg:py-14 space-y-10 ${animClass}`}>
+      <div className={`relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-6 sm:py-7 lg:py-7 space-y-5 ${animClass}`}>
         <div
           className={`flex flex-col gap-6 ${
             centered ? 'items-center text-center' : 'lg:flex-row lg:items-end justify-between'
@@ -208,23 +199,9 @@ export const HeroSection: React.FC<HeroSectionProps> = ({ content }) => {
           </div>
         </div>
 
-        {/* Real Equipment Showcase */}
+        {/* Premium Featured Equipment Showcase */}
         {heroCfg.showEquipmentShowcase !== false && (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#EAD8C5] dark:border-[#242424] pt-5">
-              <div className="flex items-center gap-2 text-xs text-[#6E5A49] dark:text-[#A1A1AA]">
-                <Compass className="w-4 h-4 text-[#B47B1B] dark:text-[#168BFF] shrink-0" />
-                <span className="font-display font-bold text-[#181411] dark:text-white">
-                  {heroCfg.equipmentHeaderLabel || 'Primary Survey Equipment'}
-                </span>
-                <span aria-hidden="true">·</span>
-                <span>{heroCfg.equipmentHeaderSub || 'Leica Total Station & Trimble GPS / GNSS'}</span>
-              </div>
-              <p className="text-[11px] text-[#8E7763] dark:text-[#A1A1AA]">{metaNote}</p>
-            </div>
-
-            <EquipmentShowcaseSection />
-          </div>
+          <EquipmentShowcaseSection />
         )}
       </div>
     </section>

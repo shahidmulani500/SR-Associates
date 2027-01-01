@@ -82,7 +82,7 @@ export const AssignedSectionGallery: React.FC<AssignedSectionGalleryProps> = mem
       return null;
     }
 
-    const fitMode = prefs.imageFit === 'contain' ? 'contain' : 'cover';
+    const fitMode = prefs.imageFit === 'cover' ? 'cover' : 'contain';
 
     return (
       <section
