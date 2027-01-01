@@ -98,7 +98,7 @@ export const FieldworkImageCard: React.FC<FieldworkImageCardProps> = memo(({
     >
       {/* Edge-to-Edge Media Frame */}
       <div
-        className={`relative w-full ${isOverlay ? 'h-full flex-1' : ''} ${aspectClass} bg-[#EAE3D8] dark:bg-[#111620] overflow-hidden flex items-center justify-center`}
+        className={`relative w-full ${isOverlay ? `h-full flex-1 ${aspectClass}` : fitMode === 'contain' ? '' : aspectClass} bg-[#EAE3D8] dark:bg-[#111620] overflow-hidden flex items-center justify-center`}
       >
         {!imgFailed ? (
           <img
@@ -110,9 +110,9 @@ export const FieldworkImageCard: React.FC<FieldworkImageCardProps> = memo(({
             onLoad={() => setImgLoaded(true)}
             onError={() => setImgFailed(true)}
             style={{ objectPosition: item.focalPosition || 'center' }}
-            className={`h-full w-full transition-[opacity,transform] duration-300 ease-out group-hover:scale-[1.03] ${
+            className={`transition-[opacity,transform] duration-300 ease-out group-hover:scale-[1.02] ${
               imgLoaded ? 'opacity-100' : 'opacity-0'
-            } ${fitMode === 'contain' ? 'object-contain' : 'object-cover'}`}
+            } ${fitMode === 'contain' && !isOverlay ? 'block w-full h-auto object-contain' : fitMode === 'contain' ? 'h-full w-full object-contain' : 'h-full w-full object-cover'}`}
           />
         ) : (
           <div className="flex flex-col items-center justify-center gap-2 p-6 text-center text-[#6E5A49] dark:text-[#94A3B8]">
@@ -154,15 +154,7 @@ export const FieldworkImageCard: React.FC<FieldworkImageCardProps> = memo(({
           </div>
         )}
 
-        {/* Below-Caption Hover Scrim */}
-        {!isOverlay && showCaption && item.caption && (
-          <div className="pointer-events-none hidden sm:flex absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/45 to-transparent p-4 pt-10 opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-            <p className="text-xs text-white/95 line-clamp-2 leading-relaxed">
-              {item.caption}
-            </p>
-          </div>
-        )}
-
+        {/* Below-Caption clean description (no hover overlap) */}
         {/* Clean Expand Affordance */}
         <span
           aria-hidden="true"
@@ -176,7 +168,19 @@ export const FieldworkImageCard: React.FC<FieldworkImageCardProps> = memo(({
       {!isOverlay && showCaption && (
         <div className="flex-1 flex flex-col justify-between gap-2 p-4 border-t border-[#EAD8C5]/80 dark:border-[#1E2532]">
           <div className="space-y-1">
-            <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#8C6521] dark:text-[#38BDF8] truncate">
+            <h3
+              className={`font-display font-bold text-[#181411] dark:text-white leading-snug ${
+                featured ? 'text-lg sm:text-xl' : 'text-sm sm:text-base'
+              }`}
+            >
+              {item.title}
+            </h3>
+            {item.caption && (
+              <p className="text-xs sm:text-[13px] text-[#5B4B3D] dark:text-[#94A3B8] leading-relaxed">
+                {item.caption}
+              </p>
+            )}
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-[#8C6521] dark:text-[#38BDF8] truncate pt-0.5">
               <span>{item.category}</span>
               {item.date && (
                 <>
@@ -185,18 +189,6 @@ export const FieldworkImageCard: React.FC<FieldworkImageCardProps> = memo(({
                 </>
               )}
             </div>
-            <h3
-              className={`font-display font-bold text-[#181411] dark:text-white leading-snug line-clamp-2 ${
-                featured ? 'text-lg sm:text-xl' : 'text-sm sm:text-base'
-              }`}
-            >
-              {item.title}
-            </h3>
-            {item.caption && (
-              <p className="text-xs text-[#5B4B3D] dark:text-[#94A3B8] line-clamp-2 leading-relaxed sm:hidden">
-                {item.caption}
-              </p>
-            )}
           </div>
 
           <div className="flex items-center justify-between gap-2 pt-2 text-[11px] text-[#6E5A49] dark:text-[#94A3B8]">

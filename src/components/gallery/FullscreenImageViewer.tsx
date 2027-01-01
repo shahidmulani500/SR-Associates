@@ -175,6 +175,7 @@ export const FullscreenImageViewer: React.FC<FullscreenImageViewerProps> = ({
         )}
 
         <img
+          key={active.id}
           src={active.url}
           alt={active.title}
           referrerPolicy="no-referrer"
@@ -182,7 +183,7 @@ export const FullscreenImageViewer: React.FC<FullscreenImageViewerProps> = ({
           style={{
             transform: `scale(${zoom})`,
             transformOrigin: 'center center',
-            transition: 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1)',
+            transition: 'transform 180ms cubic-bezier(0.16, 1, 0.3, 1), opacity 220ms ease',
           }}
           className="max-h-full max-w-full w-auto h-auto object-contain rounded-lg bg-[#0A0C10] shadow-2xl cursor-zoom-in"
         />
@@ -192,24 +193,33 @@ export const FullscreenImageViewer: React.FC<FullscreenImageViewerProps> = ({
             type="button"
             onClick={goNext}
             aria-label="Next image"
-            className="fixed sm:absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-black/75 text-white hover:bg-white/20"
+            className="fixed sm:absolute right-2 sm:right-4 top-1/2 -translate-y-1/2 z-10 inline-flex h-11 w-11 items-center justify-center rounded-full border border-white/25 bg-black/75 text-white hover:bg-white/20 transition-colors"
           >
             <ChevronRight className="w-5 h-5" data-keep-color="true" />
           </button>
         )}
       </div>
 
-      {/* Caption Bar */}
-      {active.caption && (
-        <div
-          className="pt-3 border-t border-white/15 text-center"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <p className="text-xs sm:text-sm text-white/80 max-w-3xl mx-auto leading-relaxed">
+      {/* Dedicated Title, Description & Metadata Panel Below Photograph */}
+      <div
+        className="pt-3 border-t border-white/15 max-w-4xl mx-auto w-full text-center space-y-1"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <p className="font-display text-sm sm:text-base font-bold text-white">
+          {active.title}
+        </p>
+        {active.caption && (
+          <p className="text-xs sm:text-sm text-white/80 leading-relaxed max-h-20 overflow-y-auto">
             {active.caption}
           </p>
-        </div>
-      )}
+        )}
+        {(active.category || active.location || active.date) && (
+          <p className="text-[11px] text-white/60">
+            {[active.category, active.location, active.date].filter(Boolean).join(' · ')}
+            {items.length > 1 ? ` · ${activeIndex + 1} / ${items.length}` : ''}
+          </p>
+        )}
+      </div>
     </div>,
     document.body
   );

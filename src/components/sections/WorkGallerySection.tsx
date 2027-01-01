@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Expand,
+  Gauge,
   Pause,
   Play,
 } from 'lucide-react';
@@ -85,9 +86,25 @@ export const WorkGallerySection: React.FC<WorkGallerySectionProps> = ({
   const [fsItems, setFsItems] = useState<GalleryDisplayItem[]>([]);
   const [selectedCat, setSelectedCat] = useState<string>('All');
   const [userPaused, setUserPaused] = useState(false);
+  const [isInteracting, setIsInteracting] = useState(false);
+  const [speedPreset, setSpeedPreset] = useState<'slow' | 'normal' | 'fast'>('normal');
+  const [osReducedMotion, setOsReducedMotion] = useState(false);
   const [activeFeaturedIdx, setActiveFeaturedIdx] = useState(0);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
+  const hTrackRef = useRef<HTMLDivElement | null>(null);
+  const hOffsetRef = useRef(0);
+  const hTargetOffsetRef = useRef<number | null>(null);
+  const hTouchStartX = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    setOsReducedMotion(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setOsReducedMotion(e.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
 
   const activeSettings = previewSettings || settings;
   const activeMotion = previewMotion || motion;
@@ -228,10 +245,14 @@ export const WorkGallerySection: React.FC<WorkGallerySectionProps> = ({
     activeSettings,
     (activeMotion.imageFlowSpeed || 1) * (activeMotion.galleryAnimSpeed || 1)
   );
-  const isFlowPlaying = activeSettings.autoPlay && !userPaused && activeSettings.continuousLoop;
+  const isFlowPlaying =
+    activeSettings.autoPlay &&
+    !userPaused &&
+    !isInteracting &&
+    !osReducedMotion &&
+    activeSettings.continuousLoop;
 
-  const hAnimClass =
-    activeSettings.movementDirection === 'right' ? 'sr-flow-right' : 'sr-flow-left';
+  const hAnimDirection = activeSettings.movementDirection === 'right' ? -1 : 1;
   const vPrimaryClass =
     activeSettings.movementDirection === 'down' ? 'sr-flow-down' : 'sr-flow-up';
   const vAltClass = vPrimaryClass === 'sr-flow-up' ? 'sr-flow-down' : 'sr-flow-up';
@@ -245,8 +266,83 @@ export const WorkGallerySection: React.FC<WorkGallerySectionProps> = ({
       ? 'sr-enter-slide-in'
       : 'sr-enter-fade-up';
 
-  // Never duplicate items when count is small: if admin uploaded N images, show those N images only!
-  const canAnimateLoop = filteredItems.length >= 6 && isFlowPlaying;
+  // Loop horizontal seamlessly when >= 3 items so speed & prev/next controls always feel alive!
+  const canAnimateLoop =
+    effectiveStyle === 'flow-horizontal'
+      ? filteredItems.length >= 2 && activeSettings.continuousLoop
+      : filteredItems.length >= 6 && isFlowPlaying;
+
+  // Position-preserving requestAnimationFrame horizontal flow driver
+  // Changing Slow/Normal/Fast adjusts velocity immediately with ZERO jump or flicker!
+  const speedMultiplier =
+    speedPreset === 'slow' ? 0.45 : speedPreset === 'fast' ? 2.1 : 1.0;
+
+  useEffect(() => {
+    if (effectiveStyle !== 'flow-horizontal' || !canAnimateLoop) return;
+    let rafId = 0;
+    let lastTs = performance.now();
+
+    const step = (ts: number) => {
+      const dt = Math.min(64, ts - lastTs) / 1000;
+      lastTs = ts;
+      const track = hTrackRef.current;
+      if (track) {
+        const halfWidth = track.scrollWidth / 2;
+        if (halfWidth > 0) {
+          if (hTargetOffsetRef.current !== null) {
+            const diff = hTargetOffsetRef.current - hOffsetRef.current;
+            if (Math.abs(diff) < 0.75) {
+              hOffsetRef.current = hTargetOffsetRef.current;
+              hTargetOffsetRef.current = null;
+            } else {
+              hOffsetRef.current += diff * Math.min(1, dt * 10);
+            }
+          } else if (isFlowPlaying) {
+            const basePxPerSec =
+              52 * (activeMotion.imageFlowSpeed || 1) * (activeMotion.galleryAnimSpeed || 1);
+            hOffsetRef.current += basePxPerSec * speedMultiplier * dt * hAnimDirection;
+          }
+          // Wrap cleanly into [0, halfWidth)
+          while (hOffsetRef.current >= halfWidth) {
+            hOffsetRef.current -= halfWidth;
+            if (hTargetOffsetRef.current !== null) hTargetOffsetRef.current -= halfWidth;
+          }
+          while (hOffsetRef.current < 0) {
+            hOffsetRef.current += halfWidth;
+            if (hTargetOffsetRef.current !== null) hTargetOffsetRef.current += halfWidth;
+          }
+          track.style.transform = `translate3d(-${hOffsetRef.current.toFixed(2)}px, 0, 0)`;
+        }
+      }
+      rafId = requestAnimationFrame(step);
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [
+    activeMotion.galleryAnimSpeed,
+    activeMotion.imageFlowSpeed,
+    canAnimateLoop,
+    effectiveStyle,
+    hAnimDirection,
+    isFlowPlaying,
+    speedMultiplier,
+  ]);
+
+  const stepHorizontalByCard = useCallback(
+    (dir: -1 | 1) => {
+      if (effectiveStyle === 'flow-horizontal' && canAnimateLoop) {
+        const cardStride = (compactPreview ? 260 : 340) + 18;
+        const current = hTargetOffsetRef.current ?? hOffsetRef.current;
+        hTargetOffsetRef.current = current + dir * cardStride;
+      } else if (filteredItems.length > 1) {
+        setActiveFeaturedIdx((i) => (i + dir + filteredItems.length) % filteredItems.length);
+        const targetIdx = (activeFeaturedIdx + dir + filteredItems.length) % filteredItems.length;
+        setViewerIndex(targetIdx);
+      }
+    },
+    [activeFeaturedIdx, canAnimateLoop, compactPreview, effectiveStyle, filteredItems.length]
+  );
 
   // Distribute exact uploaded items cleanly across columns without duplicating when < 6 items
   const verticalColumns = useMemo(() => {
@@ -313,7 +409,6 @@ export const WorkGallerySection: React.FC<WorkGallerySectionProps> = ({
 
   const renderCard = (item: GalleryDisplayItem, originalIdx: number, styleOverrides?: React.CSSProperties) => {
     const tiltMax = Math.max(0, Math.min(8, activeSettings.tiltIntensity));
-    const captionMode = item.captionPosition || 'below';
     const customAspectClass =
       effectiveStyle === 'editorial-bento' ? resolveCardAspectClass(item.aspectRatio) : '';
     const isFlowLoop = effectiveStyle === 'flow-vertical' || (effectiveStyle === 'flow-horizontal' && canAnimateLoop);
@@ -376,56 +471,41 @@ export const WorkGallerySection: React.FC<WorkGallerySectionProps> = ({
             imgClassName="group-hover:scale-[var(--sr-card-zoom)] transition-transform duration-300"
           />
 
-          {captionMode === 'overlay' && (
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-0"
-              style={{
-                background: `linear-gradient(to top, rgba(4, 8, 15, ${Math.min(0.92, activeSettings.overlayOpacity)}) 0%, rgba(4, 8, 15, ${Math.min(0.35, activeSettings.overlayOpacity * 0.4)}) 50%, transparent 100%)`,
-              }}
-            />
-          )}
-
           <span
             aria-hidden="true"
             className="absolute top-2.5 right-2.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white border border-white/15 opacity-85 group-hover:opacity-100 transition-opacity"
           >
             <Expand className="w-3.5 h-3.5" data-keep-color="true" />
           </span>
-
-          {captionMode === 'overlay' && (
-            <div className="absolute inset-x-0 bottom-0 p-3.5 text-left text-white space-y-0.5">
-              <p className="text-[10px] font-semibold tracking-wide" style={{ color: resolvedTheme === 'light' ? '#FDE68A' : palette.accentColor }}>
-                {labelFor(item.category)}
-              </p>
-              <h3 className="font-display text-sm font-bold leading-snug line-clamp-1">
-                {tr(item.title)}
-              </h3>
-              {item.caption && !compactPreview && (
-                <p className="text-[11px] text-white/80 line-clamp-1 opacity-90 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity duration-200">
-                  {tr(item.caption)}
-                </p>
-              )}
-            </div>
-          )}
         </div>
 
-        {captionMode === 'below' && (
-          <div className="px-3 py-2.5 text-left space-y-0.5 border-t" style={{ borderColor: palette.cardBorder }}>
-            <p className="text-[10px] font-semibold tracking-wider uppercase truncate" style={{ color: palette.accentColor }}>
-              {labelFor(item.category)}
-              {item.location ? ` · ${tr(item.location)}` : ''}
+        {/* Clean Title, Description & Category strictly BELOW every photograph */}
+        <div
+          className="px-3.5 py-3 text-left space-y-1 border-t"
+          style={{ borderColor: palette.cardBorder }}
+        >
+          <h3
+            className="font-display text-sm font-bold leading-snug"
+            style={{ color: palette.headingColor }}
+          >
+            {tr(item.title)}
+          </h3>
+          {item.caption && !compactPreview && (
+            <p
+              className="text-xs leading-relaxed line-clamp-2"
+              style={{ color: palette.captionColor }}
+            >
+              {tr(item.caption)}
             </p>
-            <h3 className="font-display text-xs sm:text-sm font-bold leading-snug line-clamp-1" style={{ color: palette.headingColor }}>
-              {tr(item.title)}
-            </h3>
-            {item.caption && !compactPreview && (
-              <p className="text-[11px] line-clamp-1" style={{ color: palette.captionColor }}>
-                {tr(item.caption)}
-              </p>
-            )}
-          </div>
-        )}
+          )}
+          <p
+            className="text-[10px] font-semibold tracking-wider uppercase truncate pt-0.5"
+            style={{ color: palette.accentColor }}
+          >
+            {labelFor(item.category)}
+            {item.location ? ` · ${tr(item.location)}` : ''}
+          </p>
+        </div>
       </article>
     );
   };
@@ -467,26 +547,93 @@ export const WorkGallerySection: React.FC<WorkGallerySectionProps> = ({
             {tr(activeSettings.subtitle)}
           </p>
 
-          <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
-            {effectiveStyle !== 'editorial-bento' && (
-              <button
-                type="button"
-                onClick={() => setUserPaused((p) => !p)}
-                aria-label={isFlowPlaying ? 'Pause gallery flow' : 'Play gallery flow'}
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-2">
+            {effectiveStyle !== 'editorial-bento' && filteredItems.length > 0 && (
+              <div
                 style={{
                   borderColor: palette.cardBorder,
                   backgroundColor: palette.cardBackground,
-                  color: palette.headingColor,
                 }}
-                className="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap"
+                className="inline-flex flex-wrap items-center gap-1 rounded-xl border p-1 shadow-sm"
               >
-                {isFlowPlaying ? (
-                  <Pause className="w-3.5 h-3.5" style={{ color: palette.accentColor }} data-keep-color="true" />
-                ) : (
-                  <Play className="w-3.5 h-3.5" style={{ color: palette.accentColor }} data-keep-color="true" />
+                <button
+                  type="button"
+                  onClick={() => stepHorizontalByCard(-1)}
+                  aria-label="Previous photograph"
+                  title="Previous photograph"
+                  style={{ color: palette.headingColor }}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                >
+                  <ChevronLeft className="w-4 h-4" data-keep-color="true" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setUserPaused((p) => !p)}
+                  aria-label={userPaused ? 'Resume motion' : 'Pause motion'}
+                  style={{
+                    color: palette.headingColor,
+                  }}
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold hover:bg-black/5 dark:hover:bg-white/10 transition-colors whitespace-nowrap"
+                >
+                  {userPaused || osReducedMotion ? (
+                    <Play className="w-3.5 h-3.5" style={{ color: palette.accentColor }} data-keep-color="true" />
+                  ) : (
+                    <Pause className="w-3.5 h-3.5" style={{ color: palette.accentColor }} data-keep-color="true" />
+                  )}
+                  <span>{userPaused || osReducedMotion ? 'Resume' : 'Pause'}</span>
+                </button>
+
+                {effectiveStyle === 'flow-horizontal' && (
+                  <div
+                    role="group"
+                    aria-label="Horizontal flow speed"
+                    className="inline-flex items-center gap-0.5 border-l pl-1"
+                    style={{ borderColor: palette.cardBorder }}
+                  >
+                    <Gauge
+                      className="w-3.5 h-3.5 mx-1 opacity-70 hidden sm:inline"
+                      style={{ color: palette.accentColor }}
+                      data-keep-color="true"
+                    />
+                    {(['slow', 'normal', 'fast'] as const).map((preset) => {
+                      const active = speedPreset === preset;
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => {
+                            setSpeedPreset(preset);
+                            if (userPaused) setUserPaused(false);
+                          }}
+                          style={
+                            active
+                              ? {
+                                  backgroundColor: palette.accentColor,
+                                  color: resolvedTheme === 'light' ? '#FFFFFF' : '#050A12',
+                                }
+                              : { color: palette.captionColor }
+                          }
+                          className="h-7 rounded-md px-2.5 text-[11px] font-semibold capitalize transition-colors whitespace-nowrap"
+                        >
+                          {preset}
+                        </button>
+                      );
+                    })}
+                  </div>
                 )}
-                <span>{isFlowPlaying ? 'Pause Motion' : 'Play Motion'}</span>
-              </button>
+
+                <button
+                  type="button"
+                  onClick={() => stepHorizontalByCard(1)}
+                  aria-label="Next photograph"
+                  title="Next photograph"
+                  style={{ color: palette.headingColor }}
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition-colors"
+                >
+                  <ChevronRight className="w-4 h-4" data-keep-color="true" />
+                </button>
+              </div>
             )}
 
             {activeSettings.showButton && !compactPreview && (
@@ -564,23 +711,40 @@ export const WorkGallerySection: React.FC<WorkGallerySectionProps> = ({
           <>
             {effectiveStyle === 'flow-horizontal' && (
               <div
-                className={`relative overflow-hidden ${canAnimateLoop ? 'sr-flow-mask-h' : ''} ${
-                  activeSettings.pauseOnHover ? 'sr-flow-hover-pause' : ''
-                } ${entranceClass}`}
+                onMouseEnter={() => setIsInteracting(true)}
+                onMouseLeave={() => setIsInteracting(false)}
+                onFocus={() => setIsInteracting(true)}
+                onBlur={() => setIsInteracting(false)}
+                onTouchStart={(e) => {
+                  setIsInteracting(true);
+                  hTouchStartX.current = e.touches[0]?.clientX ?? null;
+                }}
+                onTouchEnd={(e) => {
+                  if (hTouchStartX.current !== null) {
+                    const endX = e.changedTouches[0]?.clientX ?? hTouchStartX.current;
+                    const delta = endX - hTouchStartX.current;
+                    hTouchStartX.current = null;
+                    if (Math.abs(delta) > 40) {
+                      stepHorizontalByCard(delta < 0 ? 1 : -1);
+                    }
+                  }
+                  setTimeout(() => setIsInteracting(false), 600);
+                }}
+                className={`relative overflow-hidden ${canAnimateLoop ? 'sr-flow-mask-h' : ''} ${entranceClass}`}
               >
                 <div
+                  ref={canAnimateLoop ? hTrackRef : undefined}
                   className={
                     canAnimateLoop
-                      ? `sr-flow-track-h ${hAnimClass}`
+                      ? 'flex w-max items-start will-change-transform'
                       : 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 justify-items-stretch items-start'
                   }
                   style={{
                     gap: '18px',
-                    animationDuration: canAnimateLoop ? `${durationSec}s` : undefined,
                   }}
                 >
                   {(canAnimateLoop ? [...filteredItems, ...filteredItems] : filteredItems).map((item, idx) =>
-                    renderCard(item, idx, canAnimateLoop ? { width: compactPreview ? '240px' : '320px' } : { width: '100%' })
+                    renderCard(item, idx, canAnimateLoop ? { width: compactPreview ? '260px' : '340px' } : { width: '100%' })
                   )}
                 </div>
               </div>

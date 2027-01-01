@@ -13,6 +13,7 @@ import {
 import { useApp } from '../../contexts/AppContext';
 import type { RealFieldworkFullConfig, RealFieldworkItem } from '../../types/cmsControl';
 import { FullscreenImageViewer } from '../gallery/FullscreenImageViewer';
+import { AdaptiveImage } from '../ui/AdaptiveImage';
 import type { FieldworkCardItem } from '../gallery/FieldworkImageCard';
 import type { GalleryCategoryItem, GalleryImageItem } from '../../types/platform';
 
@@ -48,7 +49,6 @@ export const RealFieldworkSection: React.FC<RealFieldworkSectionProps> = ({
   const [apiImages, setApiImages] = useState<GalleryImageItem[]>([]);
   const [fsItems, setFsItems] = useState<RenderedFieldworkCard[]>([]);
   const [viewerIndex, setViewerIndex] = useState<number | null>(null);
-  const [broken, setBroken] = useState<Record<string, boolean>>({});
 
   const activeConfig = useMemo<RealFieldworkFullConfig>(() => {
     if (previewFullConfig) return previewFullConfig;
@@ -188,31 +188,6 @@ export const RealFieldworkSection: React.FC<RealFieldworkSectionProps> = ({
       ? activeConfig.darkColors || DEFAULT_REAL_FIELDWORK_FULL_CONFIG.darkColors
       : activeConfig.lightColors || DEFAULT_REAL_FIELDWORK_FULL_CONFIG.lightColors;
 
-  const resolveAspectClass = (ratio?: string): string => {
-    switch (ratio) {
-      case '16/9':
-        return 'aspect-video';
-      case '16/10':
-        return 'aspect-[16/10]';
-      case '3/2':
-        return 'aspect-[3/2]';
-      case '1/1':
-        return 'aspect-square';
-      case '3/4':
-        return 'aspect-[3/4]';
-      case '21/9':
-        return 'aspect-[21/9]';
-      case '4/3':
-        return 'aspect-[4/3]';
-      case 'auto':
-        return '';
-      default:
-        return '';
-    }
-  };
-
-  const sectionAspectStyle = resolveAspectClass(activeConfig.aspectRatio) || 'aspect-[4/3]';
-
   const colsClass =
     activeConfig.columnsDesktop === 2
       ? 'lg:grid-cols-2'
@@ -229,7 +204,7 @@ export const RealFieldworkSection: React.FC<RealFieldworkSectionProps> = ({
       ? 'sr-enter-slide-in'
       : '';
 
-  const renderTile = (item: RenderedFieldworkCard, idx: number, tall = false, horizontal = false) => {
+  const renderTile = (item: RenderedFieldworkCard, idx: number, _tall = false, _horizontal = false) => {
     const st = item.style || DEFAULT_PER_IMAGE_STYLE;
     const widthPct = Math.max(40, Math.min(100, st.widthPct || 100));
     const alignMargin =
@@ -244,24 +219,7 @@ export const RealFieldworkSection: React.FC<RealFieldworkSectionProps> = ({
     const cardRadius =
       typeof st.borderRadiusPx === 'number' ? st.borderRadiusPx : activeConfig.borderRadiusPx;
     const imgPadding = st.paddingPx && st.paddingPx > 0 ? `${st.paddingPx}px` : undefined;
-    const objectFitMode = st.objectFit || 'contain';
-    const captionMode = st.captionPosition || activeConfig.captionPosition || 'below';
-    const isOverlay = captionMode === 'overlay' && !horizontal;
-    const zoomScale = st.zoomIntensity ?? activeConfig.hoverZoomIntensity ?? 1.03;
-    const shadowAlpha = st.shadowIntensity ?? activeConfig.hoverShadowIntensity ?? 0.25;
-    const itemAspectClass = resolveAspectClass(st.aspectRatio);
-
-    const containerClass = horizontal
-      ? 'sm:w-[44%] aspect-[4/3] sm:aspect-auto sm:min-h-[190px] shrink-0'
-      : st.heightPx && st.heightPx > 0
-      ? ''
-      : itemAspectClass
-      ? itemAspectClass
-      : st.aspectRatio === 'auto'
-      ? 'aspect-[4/3]'
-      : tall
-      ? 'flex-1 min-h-[300px] lg:min-h-[420px]'
-      : sectionAspectStyle;
+    const shadowAlpha = st.shadowIntensity ?? activeConfig.hoverShadowIntensity ?? 0.2;
 
     return (
       <article
@@ -280,80 +238,42 @@ export const RealFieldworkSection: React.FC<RealFieldworkSectionProps> = ({
           borderRadius: `${cardRadius}px`,
           backgroundColor: pal.cardBg,
           borderColor: pal.cardBorder,
-          boxShadow: shadowAlpha > 0 ? `0 12px 28px -14px rgba(0, 0, 0, ${shadowAlpha})` : undefined,
-          ['--sr-fw-zoom' as string]: String(zoomScale),
+          boxShadow: shadowAlpha > 0 ? `0 10px 26px -14px rgba(0, 0, 0, ${shadowAlpha})` : undefined,
         }}
-        className={`group h-full overflow-hidden border transition-all cursor-pointer flex ${
-          horizontal ? 'flex-col sm:flex-row' : 'flex-col'
-        } ${alignMargin}`}
+        className={`group overflow-hidden border transition-all cursor-pointer flex flex-col hover:border-[#B88435] dark:hover:border-[#38BDF8] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#B88435] ${alignMargin}`}
       >
+        {/* Full-width zero-crop photograph container */}
         <div
-          className={`relative overflow-hidden ${isOverlay ? 'flex-1 h-full' : ''} ${containerClass}`}
+          className="relative w-full overflow-hidden"
           style={{
-            height: st.heightPx && st.heightPx > 0 ? `${st.heightPx}px` : undefined,
             padding: imgPadding,
-            backgroundColor: resolvedTheme === 'light' ? '#EAE3D8' : '#111827',
+            backgroundColor: resolvedTheme === 'light' ? '#EFE8DC' : '#0E131D',
           }}
         >
-          {!broken[item.url] ? (
-            <img
-              src={item.url}
-              alt={item.altText || item.title}
-              loading="lazy"
-              decoding="async"
-              referrerPolicy="no-referrer"
-              onError={() => setBroken((p) => ({ ...p, [item.url]: true }))}
-              style={{
-                objectFit: objectFitMode,
-                objectPosition: item.focalPosition || 'center',
-                borderRadius: st.paddingPx ? `${Math.max(4, cardRadius - 4)}px` : undefined,
-              }}
-              className="w-full h-full transition-transform duration-300 ease-out group-hover:scale-[var(--sr-fw-zoom)]"
-            />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center p-4 text-xs" style={{ color: pal.descriptionColor }}>
-              {item.title}
-            </div>
-          )}
-
-          {isOverlay && st.showCaption !== false && (
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent p-5 pt-14 flex flex-col justify-end gap-1 text-white">
-              <p className="text-[11px] font-semibold tracking-wider uppercase text-amber-300 dark:text-sky-300">
-                {item.category}
-              </p>
-              <h3 className="font-display text-base sm:text-lg font-bold leading-snug">
-                {item.title}
-              </h3>
-              {activeConfig.showCaptions && item.caption && (
-                <p className="text-xs text-white/85 leading-relaxed line-clamp-2">
-                  {item.caption}
-                </p>
-              )}
-              {activeConfig.showLocations && item.location && (
-                <p className="inline-flex items-center gap-1.5 text-[11px] text-white/75 pt-0.5">
-                  <MapPin className="w-3 h-3 shrink-0" />
-                  <span className="truncate">{item.location}</span>
-                </p>
-              )}
-            </div>
-          )}
+          <AdaptiveImage
+            src={item.url}
+            alt={item.altText || item.title}
+            initialAspect="4 / 3"
+            naturalFlow
+            loading={idx < 4 ? 'eager' : 'lazy'}
+            className="w-full"
+            imgClassName="transition-transform duration-300 ease-out group-hover:scale-[1.02]"
+          />
 
           <span
             aria-hidden="true"
-            className="absolute top-3 right-3 inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white border border-white/15 opacity-80 group-hover:opacity-100 transition-opacity"
+            className="absolute top-3 right-3 inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/60 text-white border border-white/15 opacity-85 group-hover:opacity-100 transition-opacity"
           >
             <Expand className="w-3.5 h-3.5" data-keep-color="true" />
           </span>
         </div>
 
-        {!isOverlay && st.showCaption !== false && (
-          <div className="p-5 flex-1 flex flex-col justify-center gap-2">
-            <p
-              className="text-[11px] font-semibold tracking-wider uppercase"
-              style={{ color: pal.eyebrowColor }}
-            >
-              {item.category}
-            </p>
+        {/* Clean stacked title, description & category strictly BELOW the photograph */}
+        {st.showCaption !== false && (
+          <div
+            className="px-4 py-4 sm:px-5 flex flex-col gap-1.5 border-t"
+            style={{ borderColor: pal.cardBorder }}
+          >
             <h3
               className="font-display text-base sm:text-lg font-bold leading-snug"
               style={{ color: pal.headingColor }}
@@ -362,31 +282,35 @@ export const RealFieldworkSection: React.FC<RealFieldworkSectionProps> = ({
             </h3>
             {activeConfig.showCaptions && item.caption && (
               <p
-                className="text-xs sm:text-sm leading-relaxed line-clamp-2"
+                className="text-xs sm:text-sm leading-relaxed"
                 style={{ color: pal.descriptionColor }}
               >
                 {item.caption}
               </p>
             )}
-            {activeConfig.showLocations && item.location && (
-              <p
-                className="inline-flex items-center gap-1.5 text-[11px] pt-1"
-                style={{ color: pal.descriptionColor }}
-              >
-                <MapPin className="w-3 h-3 shrink-0" />
-                <span className="truncate">{item.location}</span>
-              </p>
-            )}
+            <div
+              className="flex flex-wrap items-center gap-x-2.5 gap-y-1 pt-1 text-[11px] font-medium"
+              style={{ color: pal.eyebrowColor }}
+            >
+              <span className="uppercase tracking-wider">{item.category}</span>
+              {activeConfig.showLocations && item.location && (
+                <>
+                  <span aria-hidden="true" style={{ color: pal.descriptionColor }}>·</span>
+                  <span
+                    className="inline-flex items-center gap-1"
+                    style={{ color: pal.descriptionColor }}
+                  >
+                    <MapPin className="w-3 h-3 shrink-0" />
+                    <span>{item.location}</span>
+                  </span>
+                </>
+              )}
+            </div>
           </div>
         )}
       </article>
     );
   };
-
-  const primary = fieldworkItems[0];
-  const topRight = fieldworkItems.slice(1, 3);
-  const wideRight = fieldworkItems[3];
-  const remainder = fieldworkItems.slice(4);
 
   return (
     <section
@@ -428,42 +352,12 @@ export const RealFieldworkSection: React.FC<RealFieldworkSectionProps> = ({
           >
             No published fieldwork photographs right now. Publish or restore photos in Admin → Website Control Centre → Real Fieldwork.
           </div>
-        ) : activeConfig.layoutMode === 'editorial' && fieldworkItems.length >= 4 ? (
-          <div className="space-y-6">
-            <div
-              className="grid grid-cols-1 lg:grid-cols-12 items-stretch"
-              style={{ gap: `${activeConfig.gapPx}px` }}
-            >
-              <div className="lg:col-span-5">{renderTile(primary, 0, true, false)}</div>
-              <div
-                className="lg:col-span-7 flex flex-col justify-between"
-                style={{ gap: `${activeConfig.gapPx}px` }}
-              >
-                <div
-                  className="grid grid-cols-1 sm:grid-cols-2 items-stretch"
-                  style={{ gap: `${activeConfig.gapPx}px` }}
-                >
-                  {topRight.map((it, i) => renderTile(it, i + 1, false, false))}
-                </div>
-                {wideRight && <div>{renderTile(wideRight, 3, false, true)}</div>}
-              </div>
-            </div>
-
-            {remainder.length > 0 && (
-              <div
-                className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-2 items-stretch"
-                style={{ gap: `${activeConfig.gapPx}px` }}
-              >
-                {remainder.map((it, i) => renderTile(it, i + 4, false, true))}
-              </div>
-            )}
-          </div>
         ) : (
           <div
-            className={`grid grid-cols-1 sm:grid-cols-2 ${colsClass} items-stretch`}
-            style={{ gap: `${activeConfig.gapPx}px` }}
+            className={`grid grid-cols-1 sm:grid-cols-2 ${colsClass} items-start`}
+            style={{ gap: `${Math.max(16, activeConfig.gapPx || 20)}px` }}
           >
-            {fieldworkItems.map((it, i) => renderTile(it, i, false, false))}
+            {fieldworkItems.map((it, i) => renderTile(it, i))}
           </div>
         )}
       </div>
